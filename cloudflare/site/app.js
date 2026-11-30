@@ -49,7 +49,6 @@ function plantImage(record) {
     return wrapper;
   }
   const image = document.createElement("img");
-  image.src = imageUrl;
   image.alt = "Fotografia di " + (text(record.taxon_name) || "pianta");
   image.loading = "lazy";
   image.decoding = "async";
@@ -57,6 +56,7 @@ function plantImage(record) {
   image.addEventListener("error", () => {
     wrapper.replaceChildren(node("span", "", "Fotografia non disponibile"));
   }, { once: true });
+  image.src = imageUrl;
   wrapper.append(image);
   return wrapper;
 }
@@ -73,7 +73,7 @@ function plantCard(record) {
   const subtitle = botanicalName(record);
   if (subtitle) content.append(node("p", "plant-subtitle", subtitle));
   const category = text(record.category);
-  if (category) content.append(node("p", "plant-subtitle", category));
+  if (category) content.append(node("p", "plant-category", category));
   const description = text(record.summary) || text(record.taxon_description);
   if (description) content.append(node("p", "plant-description", description));
   if (text(record.code)) content.append(node("span", "plant-code", "#" + record.code));

@@ -9,6 +9,141 @@ let selected = "specimens", cursor = null, busy = false, generation = 0;
 let detailRevision = 0, writing = false, loggingOut = false;
 const detailBaselines = new WeakMap();
 const seenIds = new Set(), seenCursors = new Set();
+let panel = "inventory", inventoryRows = [];
+let dashboardRevision = 0;
+const filterDrafts = new Map();
+
+function activate(button, active) {
+  button.setAttribute("aria-pressed", String(active));
+  button.classList.toggle("button-primary", active);
+  button.classList.toggle("button-secondary", !active);
+}
+function showPanel(next, focus = true) {
+  if (writing || loggingOut || next === panel) return;
+  if (panel === "inventory" && !mayReplaceDetail()) return;
+  if (panel === "inventory") clearDetails();
+  panel = next;
+  for (const name of ["dashboard","inventory","create"]) {
+    $(name+"-panel").hidden = name !== next;
+    activate($("show-"+name), name === next);
+  }
+  if (next === "dashboard") loadDashboard();
+  if (next === "create") refreshTaxa();
+  if (focus) $(next === "inventory" ? "admin-list-title" : next === "create" ? "admin-create-title" : "dashboard-title").focus();
+}
+function chooseCreate(id) {
+  if (writing || loggingOut) return;
+  for (const button of owner.querySelectorAll("[data-create]")) {
+    const active = button.dataset.create === id;
+    activate(button, active);
+    $(button.dataset.create).hidden = !active;
+  }
+}
+$("show-dashboard").addEventListener("click", () => showPanel("dashboard"));
+$("show-inventory").addEventListener("click", () => showPanel("inventory"));
+$("show-create").addEventListener("click", () => showPanel("create"));
+for (const button of owner.querySelectorAll("[data-create]")) button.addEventListener("click", () => chooseCreate(button.dataset.create));
+$("dashboard-retry").addEventListener("click", loadDashboard);
+
+async function loadDashboard() {
+  const stamp = ++dashboardRevision;
+  const status = $("dashboard-status");
+  const retry = $("dashboard-retry");
+  const metrics = ["metric-plants","metric-public","metric-private"].map($);
+  for (const el of metrics) el.textContent = "—";
+  status.textContent = "Lettura inventario…";
+  retry.hidden = true;
+  const ids = new Set(), cursors = new Set();
+  let next = null, published = 0;
+  try {
+    do {
+      const params = new URLSearchParams({limit:"40"});
+      if(next) params.set("cursor",next);
+      const data = await api("/api/v1/admin/specimens?"+params);
+      if(stamp !== dashboardRevision || panel !== "dashboard") return;
+      if(!Array.isArray(data.items) || !(data.nextCursor === null || typeof data.nextCursor === "string") ||
+        data.items.some(item=>!item || typeof item.id!=="string" || !Object.hasOwn(item,"published_at"))) throw new Error("invalid_response");
+      for(const row of data.items) {
+        if(ids.has(row.id)) continue;
+        ids.add(row.id);
+        if(row.published_at !== null) published++;
+      }
+      next=data.nextCursor;
+      if(next && cursors.has(next)) throw new Error("invalid_cursor");
+      if(next) cursors.add(next);
+    } while(next && ids.size < 800 && cursors.size < 20);
+    const suffix=next ? "+" : "";
+    metrics[0].textContent=ids.size+suffix;
+    metrics[1].textContent=published+suffix;
+    metrics[2].textContent=(ids.size-published)+suffix;
+    status.textContent=next ? "Riepilogo parziale: limite di lettura raggiunto." : "Riepilogo dell'inventario al momento della lettura.";
+  }catch{
+    if(stamp !== dashboardRevision || panel !== "dashboard")return;
+    status.textContent="Riepilogo non disponibile.";
+    retry.hidden=false;
+  }
+}
+function filterValues() {
+  return {query:$("inventory-query").value, sort:$("inventory-sort").value, publication:$("inventory-publication").value};
+}
+function syncInventoryFilters() {
+  const f=filterDrafts.get(selected)||{query:"",sort:"recent",publication:""};
+  $("inventory-query").value=f.query;
+  $("inventory-sort").value=f.sort;
+  $("inventory-publication").value=f.publication;
+  $("inventory-publication").hidden=selected!=="specimens";
+  $("inventory-publication-label").hidden=selected!=="specimens";
+}
+function renderInventory() {
+  const f=filterValues();
+  const q=f.query.trim().toLocaleLowerCase("it");
+  let rows=inventoryRows.filter(row=>{
+    const searchable=[label(row,selected),row.code,row.code?"#"+row.code:"",row.taxon_name,row.cultivar_name,row.scientific_name,row.category].filter(Boolean).join(" ").toLocaleLowerCase("it");
+    return searchable.includes(q) && (!f.publication || selected!=="specimens" ||
+      (Object.hasOwn(row,"published_at") && (f.publication==="public" ? Boolean(row.published_at) : row.published_at===null)));
+  });
+  if(f.sort==="name")rows=rows.slice().sort((a,b)=>label(a,selected).localeCompare(label(b,selected),"it"));
+  const type=selected;
+  const nodes=rows.map(item=>{
+    const li=document.createElement("li"), button=document.createElement("button");
+    button.type="button";button.className="admin-row";
+    const title=document.createElement("strong");
+    title.textContent=label(item,type);
+    button.append(title);
+    button.setAttribute("aria-label",label(item,type));
+    const meta=[item.code?"#"+item.code:"",item.taxon_name!==title.textContent?item.taxon_name:"",item.cultivar_name,item.scientific_name,item.category,
+      type==="specimens" && Object.hasOwn(item,"published_at")?(item.published_at?"Pubblicata":"Privata"):""].filter(Boolean);
+    if(meta.length){const sub=document.createElement("span");sub.className="admin-row-meta";sub.textContent=meta.join(" · ");button.append(sub);}
+    button.addEventListener("click",()=>showDetail(item.id,type));
+    li.append(button);return li;
+  });
+  list.replaceChildren(...nodes);
+  $("inventory-filter-status").textContent=rows.length+" di "+inventoryRows.length+" risultati caricati"+(cursor?" · altre pagine disponibili":"")+".";
+}
+for(const id of ["inventory-query","inventory-sort","inventory-publication"]){
+  $(id).addEventListener(id==="inventory-query"?"input":"change",()=>{filterDrafts.set(selected,filterValues());renderInventory();});
+}
+const fieldNames = {
+ code:"Codice identificativo", name:"Nome comune", scientific_name:"Nome scientifico",
+ kind:"Tipo botanico", category:"Categoria", description:"Descrizione", growth_habit:"Portamento",
+ light:"Esposizione", water:"Irrigazione", pollination:"Impollinazione", cold_min_c:"Temperatura minima (°C)",
+ cold_notes:"Note sulla resistenza al freddo", cold_source_url:"Fonte della temperatura",
+ taxon_name:"Specie", cultivar_name:"Cultivar", display_label:"Etichetta", life_stage:"Stato della pianta",
+ propagation_method:"Metodo di propagazione", source_details:"Provenienza", private_location:"Posizione privata",
+ internal_notes:"Note interne", image_url:"Foto", sown_on:"Data semina", created_at:"Creata il",
+ updated_at:"Ultimo aggiornamento", published_at:"Pubblicata il", publication_summary:"Descrizione pubblica",
+ publication_photo_url:"Foto pubblica", seed_lot_label:"Lotto di semina", label:"Nome lotto",
+ source_cultivar_label:"Cultivar del frutto sorgente", private_notes:"Note private", fruit_notes:"Caratteristiche del frutto"
+};
+function fieldDisplay(key,value){
+  if(key==="kind")return ({unverified:"Non verificato",species:"Specie",hybrid:"Ibrido"})[value]||String(value);
+  if(key==="code")return "#"+value;
+  if(key.endsWith("_at") && typeof value==="string"){
+    const date=new Date(value);
+    if(Number.isFinite(date.getTime()))return date.toLocaleString("it-IT");
+  }
+  return String(value);
+}
 
 function message(text) { listStatus.textContent = text; }
 function clearDetails() {
@@ -55,14 +190,15 @@ async function showDetail(id, type) {
     if (stamp !== detailRevision) return;
     $("admin-detail-title").textContent = label(data, type);
     for (const [key, value] of Object.entries(data)) {
-      if (value === null || value === "" || key === "id") continue;
+      if (value === null || value === "" || !Object.hasOwn(fieldNames,key)) continue;
       const dt = document.createElement("dt"), dd = document.createElement("dd");
-      dt.textContent = key.replaceAll("_", " ");
-      dd.textContent = String(value);
+      dt.textContent = fieldNames[key];
+      dd.textContent = fieldDisplay(key,value);
       detailFields.append(dt, dd);
     }
     renderEditForms(data, type);
     if (type === "specimens") renderJournal(data);
+    if (type === "taxa") renderTaxonCultivars(data);
     trackDetailForms();
     details.hidden = false;
     details.scrollIntoView({ block: "nearest", behavior: "auto" });
@@ -92,19 +228,14 @@ async function loadPage() {
     for (const item of data.items) {
       if (seenIds.has(item.id)) continue;
       seenIds.add(item.id);
-      const li = document.createElement("li"), button = document.createElement("button");
-      button.type = "button";
-      button.className = "admin-row";
-      button.textContent = label(item, type);
-      button.addEventListener("click", () => showDetail(item.id, type));
-      li.append(button);
-      list.append(li);
+      inventoryRows.push(item);
     }
     if (cursor) seenCursors.add(cursor);
     cursor = data.nextCursor;
     more.textContent = "Carica altre";
     more.hidden = !cursor;
-    message(list.children.length ? "Risultati: " + list.children.length : "Nessun elemento registrato.");
+    renderInventory();
+    message(inventoryRows.length ? "" : "Nessun elemento registrato.");
   } catch (error) {
     if (stamp === generation) {
       message(error.message === "access_denied" ? "Sessione scaduta. Ricarica per accedere." :
@@ -126,6 +257,9 @@ function selectType(type, preserveDetail = false) {
   busy = false;
   selected = type;
   cursor = null;
+  inventoryRows = [];
+  syncInventoryFilters();
+  $("inventory-filter-status").textContent = "";
   seenIds.clear();
   seenCursors.clear();
   list.replaceChildren();
@@ -133,9 +267,7 @@ function selectType(type, preserveDetail = false) {
   for (const [id, value] of [["show-specimens","specimens"], ["show-taxa","taxa"], ["show-lots","seed-lots"]]) {
     const active = value === type;
     const button = $(id);
-    button.setAttribute("aria-pressed", String(active));
-    button.classList.toggle("button-primary", active);
-    button.classList.toggle("button-secondary", !active);
+    activate(button, active);
   }
   $("admin-list-title").textContent = type === "taxa" ? "Specie e cultivar" :
     type === "seed-lots" ? "Lotti di semina" : "Le mie piante";
@@ -170,7 +302,6 @@ $("logout").addEventListener("click", async () => {
     owner.hidden = false;
     status.textContent = "Accesso verificato.";
     selectType("specimens");
-    refreshTaxa();
   } catch (error) {
     guest.hidden = false;
     status.textContent = error.message === "access_denied" ?
@@ -190,7 +321,7 @@ function lockWrite(form) {
   const selectors = details.contains(form) ? "form input, form select, form textarea, form button" : "input, select, textarea, button";
   const controls = new Set([
     ...(details.contains(form) ? details : form).querySelectorAll(selectors),
-    ...owner.querySelectorAll('button[type="submit"], .admin-actions button, #close-detail, .admin-row, #load-more')
+    ...owner.querySelectorAll('button[type="submit"], .admin-actions button, .admin-tabs button, #close-detail, .admin-row, #load-more')
   ]);
   const enabled = [...controls].filter(control => !control.disabled);
   for (const control of enabled) control.disabled = true;
@@ -343,7 +474,8 @@ formSpecimen.addEventListener("submit", async event => {
   formSpecimen.elements.namedItem("display_label").value = "";
   formSpecimen.elements.namedItem("private_location").value = "";
   formSpecimen.elements.namedItem("internal_notes").value = "";
-  if (selected === "specimens") selectType("specimens", true);
+  selectType("specimens", true);
+  showPanel("inventory");
 });
 
 function field(form, key, value, labelText, multiline = false) {
@@ -351,9 +483,9 @@ function field(form, key, value, labelText, multiline = false) {
   lbl.textContent = labelText;
   const control = document.createElement(multiline ? "textarea" : "input");
   control.name = key;
-  control.id = "edit-" + key;
+  control.id = form.dataset.fieldPrefix ? form.dataset.fieldPrefix + "-" + key : "edit-" + key;
   const maxLengths={name:120,kind:100,label:120,source_details:2000,
-    source_cultivar_label:200,private_notes:10000,internal_notes:10000,
+    source_cultivar_label:200,private_notes:10000,internal_notes:10000,fruit_notes:3000,
     display_label:180,private_location:500,note:10000,scientific_name:180,
     category:120,description:3000,light:300,water:300,pollination:1000,
     life_stage:80,image_url:2048,summary:2500,photo_url:2048};
@@ -373,6 +505,54 @@ function formAction(form, text) {
   btn.className = "button button-primary";
   btn.textContent = text;
   form.append(btn);
+}
+function renderTaxonCultivars(taxon) {
+  const section=document.createElement("section");
+  section.className="admin-edit-form cultivar-section";
+  const title=document.createElement("h3");title.textContent="Cultivar della specie";
+  const note=document.createElement("p");note.setAttribute("role","status");
+  const reload=document.createElement("button");reload.type="button";reload.className="button button-secondary";
+  reload.textContent="Carica cultivar";reload.hidden=false;
+  const forms=document.createElement("div");forms.className="cultivar-forms";
+  section.append(title,note,reload,forms);details.append(section);
+  reload.addEventListener("click",async()=>{
+    if(!mayReplaceDetail())return;
+    reload.disabled=true;
+    note.textContent="Caricamento…";
+    try{
+      const data=await api("/api/v1/admin/cultivars?taxon_id="+encodeURIComponent(taxon.id));
+      if(!section.isConnected)return;
+      if(!Array.isArray(data.items)||data.items.some(item=>!item||item.taxon_id!==taxon.id||!Number.isSafeInteger(item.version)))throw new Error("invalid_response");
+      const next=data.items.map(item=>{
+        const form=document.createElement("form");form.className="admin-form";form.dataset.fieldPrefix="cultivar-"+item.id;
+        const heading=document.createElement("h3");heading.textContent=item.name;form.append(heading);
+        field(form,"name",item.name,"Nome cultivar");
+        field(form,"fruit_notes",item.fruit_notes,"Caratteristiche del frutto",true);
+        formAction(form,"Salva cultivar esistente");
+        form.addEventListener("submit",async event=>{
+          event.preventDefault();
+          const fields=Object.fromEntries(new FormData(form));
+          const saved=await sendWrite(form,"/api/v1/admin/cultivars/"+encodeURIComponent(item.id),
+            {version:item.version,name:String(fields.name).trim(),fruit_notes:String(fields.fruit_notes).trim()||null},"PATCH");
+          if(!saved)return;
+          if(!Number.isSafeInteger(saved.version)){writeMessage("Salvataggio da verificare. Ricarica la scheda.");form.querySelector('button[type="submit"]').disabled=true;return;}
+          item.version=saved.version;
+          heading.textContent=String(fields.name).trim();
+          detailBaselines.set(form,formSnapshot(form));
+        });
+        detailBaselines.set(form,formSnapshot(form));
+        return form;
+      });
+      // Do not discard other unsaved forms or an edit typed while the list was loading.
+      if([...forms.querySelectorAll("form")].some(form=>detailBaselines.get(form)!==formSnapshot(form))) {
+        note.textContent="Le modifiche non salvate sono state conservate.";return;
+      }
+      forms.replaceChildren(...next);
+      note.textContent=next.length?next.length+" cultivar registrate.":"Nessuna cultivar registrata.";
+      reload.textContent="Aggiorna cultivar";
+    }catch{if(section.isConnected)note.textContent="Cultivar non disponibili. Riprova.";}
+    finally{if(section.isConnected)reload.disabled=false;}
+  });
 }
 function renderEditForms(data, type) {
   if (!Number.isSafeInteger(data.version)) return;

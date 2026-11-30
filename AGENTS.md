@@ -23,6 +23,7 @@ Repository pubblico `gernotfound/piante`; catalogo pubblico e gestionale privato
 - Niente credenziali reali, Kinde secret, token, cookie, password, JSON di service account o dati personali in Git, issue, PR e log. Cloudflare secrets e password si impostano nel provider.
 - Chiudere tutte le API admin senza configurazione o sessione valida. Per scritture usare CSRF/origin, validazione stretta, binding SQL, atomicità, versionamento/CAS. Non bypassare fallimenti allargando accessi.
 - Test: `npm run check`, `npm run build`, `npm test`, `npm run test:browser`, `npm run build:cloudflare:cf` e `npm run test:cloudflare` con Miniflare installato in CI. La Canonical Verification include CodeQL e gate integrati.
+- Il proprietario ha autorizzato il deployment degli aggiornamenti Piantee il 30/11/2026: dopo merge autorizzato e Canonical Verification post-merge riuscita sullo SHA remoto, pubblicare sempre gli aggiornamenti applicativi sul solo Worker Piantee e verificare versione/asset/smoke live. Il merge da solo non conclude un aggiornamento. Non applicare migrazioni o modifiche ai dati reali senza mandato specifico. Se l'automazione non è configurata o il rilascio è bloccato, dichiararlo esplicitamente.
 - Pubblicazione target `https://piantee.califano-ger.workers.dev` direttamente, senza sito dev pubblico. Non pubblicare un sito Hello World o un Worker incompleto; testare sito e autenticazione live dopo deploy.
 - Remote Desktop Commander e Firecrawl disabilitati senza autorizzazione operativa esplicita in questa chat.
 
