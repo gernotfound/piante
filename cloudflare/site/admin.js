@@ -321,7 +321,7 @@ function lockWrite(form) {
   const selectors = details.contains(form) ? "form input, form select, form textarea, form button" : "input, select, textarea, button";
   const controls = new Set([
     ...(details.contains(form) ? details : form).querySelectorAll(selectors),
-    ...owner.querySelectorAll('button[type="submit"], .admin-actions button, .admin-tabs button, #close-detail, .admin-row, #load-more')
+    ...owner.querySelectorAll('button[type="submit"], .admin-navigation button, .admin-tabs button, #close-detail, .admin-row, #load-more')
   ]);
   const enabled = [...controls].filter(control => !control.disabled);
   for (const control of enabled) control.disabled = true;

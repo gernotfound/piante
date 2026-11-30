@@ -124,8 +124,6 @@ h3 { font-size: 1.38rem; line-height: 1.22; margin: 0; }
 .admin-shell h1 { max-width: none; font-size: clamp(2rem, 6vw, 3rem); line-height: 1.12; margin: 0 0 22px; }
 .admin-shell h2 { font-size: clamp(1.4rem, 4vw, 1.9rem); }
 .admin-status { margin-block: 18px; color: #48644e; line-height: 1.5; }
-.admin-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 24px 0 30px; }
-.admin-actions .button { flex: 1 1 150px; }
 .admin-list { list-style: none; padding: 0; display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; }
 .admin-list li { min-width: 0; }
 .admin-row { width: 100%; min-height: 52px; padding: 14px; text-align: left; background: white;
@@ -141,7 +139,6 @@ h3 { font-size: 1.38rem; line-height: 1.22; margin: 0; }
   .admin-list { grid-template-columns: repeat(2, minmax(0,1fr)); }
 }
 
-.admin-create { margin: 0; }
 .admin-forms { display: block; max-width: 720px; }
 .admin-form { display: flex; flex-direction: column; gap: 10px; min-width: 0;
   background: white; border: 1px solid var(--sage); border-radius: 16px; padding: 20px; margin-bottom: 12px; }

@@ -549,11 +549,13 @@ test("admin: scrittura in corso protegge input e logout; fallimento conserva il 
     await pending;
     assert.equal(await name.isDisabled(),true);
     assert.equal(await page.getByRole("button",{name:"Esci"}).isDisabled(),true);
+    assert.equal(await page.locator(".admin-navigation button:disabled").count(),4);
     release();
     await page.getByText("Salvataggio non riuscito. I campi compilati sono stati conservati.").waitFor();
     assert.equal(await name.inputValue(),"Avocado");
     assert.equal(await name.isEnabled(),true);
     assert.equal(await page.getByRole("button",{name:"Esci"}).isEnabled(),true);
+    assert.equal(await page.locator(".admin-navigation button:disabled").count(),0);
   } finally {if(release)release();await page.close();}
 });
 
