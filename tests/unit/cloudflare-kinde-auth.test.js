@@ -8,6 +8,7 @@ const ISSUER = "https://piantee-tests.kinde.com";
 const OWNER = "kp_piantee_test_owner_1";
 const CLIENT = "piantee-only-client";
 const SECRET = Buffer.alloc(32, 21).toString("base64url");
+const KEY_ID = "aa:bb:cc:dd";
 
 async function fixture(t) {
   const pair = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048,
@@ -16,13 +17,13 @@ async function fixture(t) {
   const env = { KINDE_ISSUER: ISSUER, KINDE_SITE_ORIGIN: SITE,
     KINDE_CLIENT_ID: CLIENT, KINDE_CLIENT_SECRET: "synthetic-client-secret",
     KINDE_OWNER_SUB: OWNER, KINDE_SESSION_KEY: SECRET };
-  let authorizeUrl, claims = {}, jwksBroken = false, tokenBroken = false;
+  let authorizeUrl, claims = {}, jwksBroken = false, tokenBroken = false, tokenKeyId = KEY_ID;
   const originalFetch = globalThis.fetch;
   let tokenRequests = 0, jwksRequests = 0;
   const b64 = value => Buffer.from(JSON.stringify(value)).toString("base64url");
   async function signedId() {
     const now = Math.floor(Date.now() / 1000);
-    const header = b64({ alg: "RS256", typ: "JWT", kid: "piantee-test-key" });
+    const header = b64({ alg: "RS256", typ: "JWT", kid: tokenKeyId });
     const payload = b64({ iss: ISSUER, aud: [ISSUER], azp: CLIENT, sub: OWNER,
       iat: now - 2, exp: now + 600,
       nonce: authorizeUrl.searchParams.get("nonce"), ...claims });
@@ -50,7 +51,7 @@ async function fixture(t) {
       jwksRequests++;
       assert.equal(options.redirect, "error");
       return jwksBroken ? new Response("offline", { status: 503 }) :
-        Response.json({ keys: [{ kty: "RSA", n: jwk.n, e: jwk.e, kid: "piantee-test-key",
+        Response.json({ keys: [{ kty: "RSA", n: jwk.n, e: jwk.e, kid: KEY_ID,
           alg: "RS256", use: "sig" }] });
     }
     throw Error("Unexpected request to " + target);
@@ -77,11 +78,11 @@ async function fixture(t) {
   }
   return { env, req, dispatch, start, finish,
     setClaims: v => { claims = v; }, setBadJwks: v => { jwksBroken = v; },
-    setBadToken: v => { tokenBroken = v; },
+    setBadToken: v => { tokenBroken = v; }, setTokenKeyId: v => { tokenKeyId = v; },
     count: () => ({ tokenRequests, jwksRequests }) };
 }
 
-test("Kinde: authorization code + PKCE + nonce + owner Kinde verificati", async t => {
+test("Kinde: ID token con kid che contiene due punti, PKCE, nonce e owner verificati", async t => {
   const f = await fixture(t);
   assert.equal((await f.dispatch("/api/v1/admin/session")).status, 403);
   const pending = await f.start();
@@ -129,6 +130,11 @@ test("Kinde: sub diverso, email non verificata e nonce errato non creano session
   f.setBadJwks(false);
   f.setBadToken(true);
   assert.equal((await f.finish(await f.start())).status, 403);
+  f.setBadToken(false);
+  for (const id of ["", "unexpected", "x".repeat(129)]) {
+    f.setTokenKeyId(id);
+    assert.equal((await f.finish(await f.start())).status, 403);
+  }
 });
 
 test("Kinde: state mancante o manipolato, cookie falso, origine alternativa e config assente negati", async t => {
