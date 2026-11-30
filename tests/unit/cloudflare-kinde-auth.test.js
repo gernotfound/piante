@@ -17,8 +17,8 @@ async function fixture(t) {
   const env = { KINDE_ISSUER: ISSUER, KINDE_SITE_ORIGIN: SITE,
     KINDE_CLIENT_ID: CLIENT, KINDE_CLIENT_SECRET: "synthetic-client-secret",
     KINDE_OWNER_SUB: OWNER, KINDE_SESSION_KEY: SECRET };
-  let authorizeUrl, claims = {}, jwksBroken = false, tokenBroken = false,
-    tokenFault = null, tokenKeyId = KEY_ID;
+  let authorizeUrl, claims = {}, jwksBroken = false, jwksFault = null,
+    tokenBroken = false, tokenFault = null, tokenKeyId = KEY_ID;
   const originalFetch = globalThis.fetch;
   let tokenRequests = 0, jwksRequests = 0;
   const b64 = value => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -52,12 +52,27 @@ async function fixture(t) {
       } };
       if (tokenFault === "redirect") return Response.redirect(ISSUER + "/login", 302);
       if (tokenFault === "json") return new Response("not-json", { status: 200 });
-      return tokenBroken ? Response.json({ error: "invalid_grant" }, { status: 400 }) :
-        Response.json({ id_token: await signedId() });
+      if (tokenBroken) return Response.json({ error: "invalid_grant" }, { status: 400 });
+      const idToken = await signedId();
+      return Response.json({ id_token: tokenFault === "signature" ?
+        idToken.replace(/\.([A-Za-z0-9_-]+)$/, (_, sig) =>
+          "." + (sig[0] === "A" ? "B" : "A") + sig.slice(1)) : idToken });
     }
     if (target === ISSUER + "/.well-known/jwks") {
       jwksRequests++;
-      assert.equal(options.redirect, "error");
+      // Production on compatibilityDate 2026-08-06 rejects redirect:"error" before fetch.
+      assert.equal(options.redirect, "manual");
+      if (jwksFault === "fetch") throw Error("synthetic JWKS fetch failure");
+      if (jwksFault === "response") return {};
+      if (jwksFault === "redirect") return Response.redirect(ISSUER + "/untrusted", 302);
+      if (jwksFault === "body") return { ok: true, status: 200, text: async () => {
+        throw Error("synthetic JWKS read failure");
+      } };
+      if (jwksFault === "json") return new Response("invalid JSON", { status: 200 });
+      if (jwksFault === "format") return Response.json({ keys: {} });
+      if (jwksFault === "null_key") return Response.json({ keys: [null] });
+      if (jwksFault === "import") return Response.json({ keys: [{ kty: "RSA",
+        kid: KEY_ID, alg: "RS256", use: "sig", n: "!!!", e: "AQAB" }] });
       return jwksBroken ? new Response("offline", { status: 503 }) :
         Response.json({ keys: [{ kty: "RSA", n: jwk.n, e: jwk.e, kid: KEY_ID,
           alg: "RS256", use: "sig" }] });
@@ -87,6 +102,7 @@ async function fixture(t) {
   return { env, req, dispatch, start, finish,
     state: () => authorizeUrl.searchParams.get("state"),
     setClaims: v => { claims = v; }, setBadJwks: v => { jwksBroken = v; },
+    setJwksFault: v => { jwksFault = v; },
     setBadToken: v => { tokenBroken = v; }, setTokenKeyId: v => { tokenKeyId = v; },
     setTokenFault: v => { tokenFault = v; },
     count: () => ({ tokenRequests, jwksRequests }) };
@@ -202,6 +218,40 @@ test("Kinde: callback distingue le fasi del rifiuto senza registrare dati OAuth"
   }
 });
 
+test("Kinde: JWKS non segue redirect; errori di rete, parsing e import falliscono chiusi", async t => {
+  const f = await fixture(t);
+  const messages = [];
+  t.mock.method(console, "warn", message => messages.push(JSON.parse(message)));
+  const realImport = crypto.subtle.importKey;
+  t.mock.method(crypto.subtle, "importKey", (format, material, ...args) => {
+    if (format === "jwk" && material.n === "!!!") throw Error("synthetic key import failure");
+    return realImport.call(crypto.subtle, format, material, ...args);
+  });
+  for (const [fault, reason] of [
+    ["fetch", "jwks_fetch_exception"], ["response", "jwks_response_invalid"],
+    ["redirect", "jwks_redirect"], ["body", "jwks_body_exception"],
+    ["json", "jwks_json_invalid"], ["format", "jwks_format"],
+    ["null_key", "jwks_key"], ["import", "jwks_key_import_exception"]
+  ]) {
+    f.setJwksFault(fault);
+    const response = await f.finish(await f.start());
+    assert.equal(response.status, 403, fault);
+    assert.deepEqual(await response.json(), { error: { code: "authentication_failed" } });
+    assert.equal(response.headers.getSetCookie().some(c =>
+      c.startsWith("__Host-piantee_session=")), false);
+    assert.ok(response.headers.getSetCookie().some(c =>
+      c.startsWith("__Host-piantee_flow=;")));
+    assert.equal(messages.at(-1)?.reason, reason);
+  }
+  f.setJwksFault(null);
+  assert.equal((await f.finish(await f.start())).status, 303);
+  assert.deepEqual(messages.map(({ event, reason }) => ({ event, reason })), [
+    "jwks_fetch_exception", "jwks_response_invalid", "jwks_redirect", "jwks_body_exception",
+    "jwks_json_invalid", "jwks_format", "jwks_key", "jwks_key_import_exception"
+  ].map(reason => ({ event: "piantee_kinde_callback_rejected", reason })));
+  for (const message of messages) assert.deepEqual(Object.keys(message).sort(), ["event", "reason"]);
+});
+
 test("Kinde: eccezioni di rete, lettura, JSON e sessione hanno diagnostica distinta e falliscono chiuse", async t => {
   const f = await fixture(t);
   const messages = [];
@@ -209,7 +259,7 @@ test("Kinde: eccezioni di rete, lettura, JSON e sessione hanno diagnostica disti
   for (const [fault, reason] of [
     ["fetch", "token_fetch_exception"], ["response", "token_response_invalid"],
     ["body", "token_body_exception"], ["json", "token_json_invalid"],
-    ["redirect", "token_exchange_redirect"]
+    ["redirect", "token_exchange_redirect"], ["signature", "id_token_signature"]
   ]) {
     f.setTokenFault(fault);
     const response = await f.finish(await f.start());
@@ -230,7 +280,7 @@ test("Kinde: eccezioni di rete, lettura, JSON e sessione hanno diagnostica disti
   assert.equal((await f.finish(pending)).status, 403);
   assert.deepEqual(messages, [
     "token_fetch_exception", "token_response_invalid", "token_body_exception",
-    "token_json_invalid", "token_exchange_redirect", "session_create_exception"
+    "token_json_invalid", "token_exchange_redirect", "id_token_signature", "session_create_exception"
   ].map(reason => ({ event: "piantee_kinde_callback_rejected", reason })));
 });
 
