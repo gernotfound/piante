@@ -1,3 +1,12 @@
+## 30/11/2026 — ripresa onboarding Kinde e verifica infrastruttura
+
+- **Kinde, USER-REPORTED:** il proprietario conferma di aver verificato l'email con Kinde e di avere la password già memorizzata. Non è stata acquisita né divulgata la password; un login applicativo riuscito resta da provare. Il precedente stato `unverified`/0 accessi è storico (18/11), non una verifica corrente.
+- **GitHub, VERIFIED:** `main` `652599776c96eb057ee0eb294935241ab14f476b`; PR #54 e #55 integrate; PR #56 ancora draft. La CI della #56 allo SHA `8be9d45217fc46a4e508b21c1a9b6e7e30e2c6a2` ha 46/47 test unitari riusciti: un test di alterazione del cookie Kinde modifica l'ultimo carattere base64url, che può differire solo nei bit di padding senza cambiare la firma decodificata. La correzione candidata altera invece bit significativi della firma, senza modificare il Worker.
+- **Cloudflare, VERIFIED READ-ONLY:** `piantee-db` esiste e contiene la view `public_catalog` e i trigger `public_listing_version_*` della migration v2. Nessun Worker `piantee` nell'account, che ospita anche Worker e D1 TheLogBook; nessuna risorsa dell'altro progetto è stata modificata.
+- **PENDING:** read-back dei callback e delle policy Kinde, provisioning sicuro dei sei binding/secret del Worker, gate sul candidato, pubblicazione diretta del sito finale dopo autorizzazione specifica e prove reali login/catalogo/gestionale. Non confondere la verifica email con un login dell'app o un deploy.
+
+---
+
 ## Kinde Piantee — unico utente applicativo creato (18/11/2026)
 
 **Evidenza:** screenshot del profilo utente nella console `piantee.kinde.com`, accompagnato dalla conferma del proprietario di aver creato e salvato l'account da `Users`. La schermata mostra un ID Kinde assegnato, un'identità email primaria contrassegnata **unverified**, `Sign ins: 0` e nessun accesso precedente. Si tratta di un **utente finale dell'app**, non di un membro del team Kinde. L'identificativo utente e l'email, essendo dati personali/identificativi, **non sono riportati in documentazione o issue pubbliche**; non usare l'email come prova sufficiente per autorizzare l'owner.

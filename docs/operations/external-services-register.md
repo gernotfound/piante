@@ -1,5 +1,11 @@
 # Registro dei servizi esterni — Piante
 
+## 30/11/2026 — Kinde e Cloudflare, read-back e residui
+
+- **Kinde, conferma proprietario:** email dell'unico utente finale verificata tramite Kinde; password già disponibile al proprietario. Nessun segreto o identificativo personale è riportato qui. Rimangono da verificare direttamente i quattro URI OAuth, la policy di self-signup, i metodi attivi, il flag Live e il primo accesso dal Worker.
+- **Cloudflare, API GET:** stesso account che ospita TheLogBook; D1 `piantee-db` presente, con tabelle e trigger della migration v2; nessun Worker Piantee pubblicato. Nessuna risorsa, binding, dato o secret è stato modificato. Le quote restano condivise fra i progetti.
+- **GitHub, read-back:** `main` `652599776c96eb057ee0eb294935241ab14f476b`; PR #56 draft, CI SHA `8be9d452` fallita per un test Kinde che altera bit non significativi dell'ultima cifra base64url del cookie. Il candidato modifica il test, non la verifica HMAC applicativa; gate e smoke dell'esatta versione finale ancora necessari.
+
 ## Kinde Piantee — unico utente applicativo creato (18/11/2026)
 
 **Evidenza:** screenshot del profilo utente nella console `piantee.kinde.com`, accompagnato dalla conferma del proprietario di aver creato e salvato l'account da `Users`. La schermata mostra un ID Kinde assegnato, un'identità email primaria contrassegnata **unverified**, `Sign ins: 0` e nessun accesso precedente. Si tratta di un **utente finale dell'app**, non di un membro del team Kinde. L'identificativo utente e l'email, essendo dati personali/identificativi, **non sono riportati in documentazione o issue pubbliche**; non usare l'email come prova sufficiente per autorizzare l'owner.
