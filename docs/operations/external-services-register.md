@@ -1,5 +1,10 @@
 # Registro dei servizi esterni — Piante
 
+## 30/11/2026 — PR #70 integrata (TEST/CONTESTO, NESSUN NUOVO WORKER)
+
+- **GitHub:** [PR #70](https://github.com/gernotfound/piante/pull/70) squash-merged su `main` `5a1cbc424f38e730e97e686e616dfc4c047de4e0`. Ha cambiato solo test logout/CSRF e documentazione, non codice applicativo Worker, D1, Kinde, secret o configurazioni Cloudflare. La [CI candidata #46451413632](https://github.com/gernotfound/piante/actions/runs/46451413632) è risultata success 6/6; per il gate post-merge verificare [run #46454320235](https://github.com/gernotfound/piante/actions/runs/46454320235) sull'esatto SHA nuovo.
+- **Runtime:** resta il Worker `piantee` v7 già verificato per login e sessione admin. Logout/rientro reale, CRUD produttivo e restore **non dimostrati**. La sezione seguente che chiama #70 «draft» è un checkpoint storico precedente al merge. [CF-09 #42](https://github.com/gernotfound/piante/issues/42) mantiene il lavoro residuo.
+
 ## 30/11/2026 — CF-09: collaudo logout, regressioni isolate candidate (NON DEPLOYED)
 
 - **Stato di partenza:** `main` `0cc376ad9b846310e54981f4678325fb58fc46ad`; Worker `piantee` v7 ancora pubblicato. Nel Chrome reale collegato, `/admin` mostra ancora `Accesso verificato.`. Nessun logout reale eseguito, nessun dato amministrativo creato o alterato.
