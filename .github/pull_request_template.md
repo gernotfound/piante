@@ -23,4 +23,4 @@ Descrivere cosa cambia e perché, distinguendo modifiche estetiche, funzionali e
 - [ ] Dopo il merge: controllati nuovo SHA di `main` e CI post-merge; deployment del solo Worker `piantee` con autorizzazione separata, se necessario
 - [ ] Distinti prove locali, CI, Worker pubblicato e comportamento nel browser reale
 
-> Il repository è pubblico: non registrare token, cookie, valori dei secret Kinde/Cloudflare, dati personali o credenziali amministrative. Il precedente progetto Firebase è stato eliminato dall'owner (al 30/11/2026 risultava ancora recuperabile): nessuna riconfigurazione o riattivazione del legacy da questa PR.
+> Il repository è pubblico: non registrare token, cookie, valori dei secret Kinde/Cloudflare, dati personali o credenziali amministrative.

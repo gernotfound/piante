@@ -1,6 +1,6 @@
 # Piantee — modello dati D1
 
-**Modello adottato:** SQL Cloudflare D1 `piantee-db` in giurisdizione UE, indipendente da Firestore e dagli account Firebase. Schema nei file `cloudflare/migrations/0001_initial.sql` e `0002_publication_version.sql`; test in `tests/contracts/cloudflare-schema.test.js` e `tests/native/cloudflare-runtime.test.js`. Secondo il read-back provider del 18/11/2026 entrambe le migration sono state applicate. La query read-only del 30/11/2026 ha rilevato **zero record in tutte le dieci tabelle**: fotografia datata, non garanzia futura.
+**Modello adottato:** SQL Cloudflare D1 `piantee-db` in giurisdizione UE. Schema nei file `cloudflare/migrations/0001_initial.sql` e `0002_publication_version.sql`; test in `tests/contracts/cloudflare-schema.test.js` e `tests/native/cloudflare-runtime.test.js`. Secondo il read-back provider del 18/11/2026 entrambe le migration sono state applicate. La query read-only del 30/11/2026 ha rilevato **zero record in tutte le dieci tabelle**: fotografia datata, non garanzia futura.
 
 ## Tabelle e visibilità
 

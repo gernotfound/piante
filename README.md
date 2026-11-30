@@ -6,7 +6,7 @@ Catalogo botanico pubblico e gestionale personale con una sola identità amminis
 
 - `cloudflare/site/`: sito pubblico e area privata Mobile First (320 px). Catalogo anonimo tramite API pubblica; gestione owner di specie, cultivar, esemplari, pubblicazioni, lotti e diario (PR #54 e #55 già integrate).
 - `cloudflare/worker/`: API isolate con controlli di sessione Kinde su tutte le route private.
-- `cloudflare/migrations/0001_initial.sql`: schema D1 per specie, cultivar, esemplari, codici riservati, lotti, diario e pubblicazioni. Nessun import Firebase.
+- `cloudflare/migrations/0001_initial.sql`: schema D1 per specie, cultivar, esemplari, codici riservati, lotti, diario e pubblicazioni. Nessuna importazione di dati preesistenti.
 - `cloudflare.config.ts`: Worker `piantee`, D1 `piantee-db`, configurazione Kinde separata da TheLogBook.
 - `tests/`: unit/contratti, browser E2E, Worker+D1 nativi con workerd. `scripts/`: build Cloudflare con allowlist e controlli sugli asset privati.
 
