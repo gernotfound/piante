@@ -257,8 +257,8 @@ export default {
       }
     }
 
-    // Asset-first static routing is configured separately in CF-02. When the
-    // asset binding is not present, do not claim to serve a valid application.
+    // Static Assets serve public files; without their binding, never claim to
+    // serve a valid application when the Worker receives a non-API request.
     if (env?.ASSETS && typeof env.ASSETS.fetch === "function") {
       return env.ASSETS.fetch(request);
     }
