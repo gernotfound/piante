@@ -234,6 +234,11 @@ async function loadCategories() {
   }
 }
 
+function temperature(value) {
+  return typeof value === "number" && Number.isFinite(value)
+    ? new Intl.NumberFormat("it-IT", { maximumFractionDigits: 2 }).format(value) + " °C" : "";
+}
+
 function detailField(label, value) {
   const valueText = text(value);
   if (!valueText) return null;
@@ -266,6 +271,10 @@ async function showDetails(id) {
       ["Caratteristiche del frutto", item.cultivar_fruit_notes],
       ["Crescita", item.growth_habit],
       ["Luce", item.light], ["Acqua", item.water],
+      ["Impollinazione della specie o gruppo", item.taxon_pollination],
+      ["Temperatura minima indicata per la specie o gruppo", temperature(item.taxon_cold_min_c)],
+      ["Impollinazione della cultivar", item.cultivar_pollination],
+      ["Temperatura minima indicata per la cultivar", temperature(item.cultivar_cold_min_c)],
       ["Codice identificativo", text(item.code) ? "#" + item.code : ""]
     ]) {
       const section = detailField(label, value);
