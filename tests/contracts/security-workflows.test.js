@@ -33,3 +33,18 @@ test("Dipendenze aggiornate settimanalmente", () => {
   assert.match(depends, /package-ecosystem: github-actions/);
   assert.equal((depends.match(/interval: weekly/g) || []).length, 2);
 });
+
+test("Il rilascio usa solo main verificato e lo stesso pacchetto, senza credenziali nelle PR", () => {
+  const deployment = ci.slice(ci.indexOf("  deploy:\n"));
+  assert.match(deployment, /needs: \[canonical, cloudflare-package\]/);
+  assert.match(deployment, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(deployment, /github\.event_name != 'pull_request'/);
+  assert.match(deployment, /needs\.canonical\.result == 'success'/);
+  assert.match(deployment, /environment: piantee-production/);
+  assert.match(deployment, /sha256sum -c piantee-output\.sha256/);
+  assert.match(deployment, /deploy --prebuilt --no-provision/);
+  assert.match(deployment, /verify-live-release\.mjs preflight/);
+  assert.match(deployment, /verify-live-release\.mjs postdeploy/);
+  assert.doesNotMatch(deployment, /--force|secrets-file|migrations apply/);
+  assert.doesNotMatch(ci.slice(0,ci.indexOf("  deploy:\n")), /PIANTEE_CLOUDFLARE_API_TOKEN/);
+});
