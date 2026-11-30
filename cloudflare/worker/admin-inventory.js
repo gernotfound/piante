@@ -149,7 +149,7 @@ export function isAdminInventoryPath(path) {
     /^\/api\/v1\/admin\/(?:specimens|taxa)\/[A-Za-z0-9_-]{1,96}$/.test(path);
 }
 
-// Only the Worker calls this, after successful Access JWT verification.
+// Only the Worker calls this, after successful Kinde owner-session verification.
 // Route allowlists are mirrored here to avoid any unexpected private SQL read.
 export async function readAdminInventory(db, path, searchParams) {
   const specimenId = path.startsWith(PATHS.specimens + "/")
