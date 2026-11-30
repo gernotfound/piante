@@ -165,19 +165,20 @@ export async function handleKindeAuth(request, env, {
   }
   if (request.method !== "GET") return json("method_not_allowed", 405);
   const flow = await open(cfg, readCookie(request, FLOW));
-  const invalid = reason => {
+  const invalid = (reason, clearFlow = true) => {
     // Fixed, non-identifying failure categories support live diagnosis without OAuth material.
     console.warn(JSON.stringify({ event: "piantee_kinde_callback_rejected", reason }));
     const response = json("authentication_failed", 403);
-    response.headers.append("Set-Cookie", cookie(FLOW, "", 0));
+    if (clearFlow) response.headers.append("Set-Cookie", cookie(FLOW, "", 0));
     return response;
   };
   if (!flow || flow.purpose !== "flow" || !Number.isSafeInteger(flow.exp) ||
       typeof flow.nonce !== "string" || typeof flow.verifier !== "string") return invalid("flow_cookie");
   if (flow.exp <= now || flow.exp > now + MAX_FLOW) return invalid("flow_expired");
+  // A stale tab must not erase the newer, still-valid login flow's cookie.
   if (url.searchParams.getAll("state").length !== 1 ||
-      url.searchParams.getAll("code").length !== 1 ||
-      url.searchParams.get("state") !== flow.state) return invalid("state_or_code");
+      url.searchParams.get("state") !== flow.state) return invalid("state_mismatch", false);
+  if (url.searchParams.getAll("code").length !== 1) return invalid("code_missing");
   const code = url.searchParams.get("code");
   if (!/^[A-Za-z0-9._~-]{1,2048}$/.test(code)) return invalid("code_format");
   try {
