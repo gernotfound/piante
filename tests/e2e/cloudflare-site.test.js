@@ -580,6 +580,13 @@ test("gestionale responsive: pannelli, bozze, filtri locali, dashboard e modific
     for(const width of [320,390,768,1024,1440]){
       await page.setViewportSize({width,height:740});
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      const layout = await page.evaluate(() => ({
+        forms: getComputedStyle(document.querySelector(".admin-forms")).display,
+        navigation: getComputedStyle(document.querySelector(".admin-navigation")).position
+      }));
+      assert.equal(layout.forms, "block", "I moduli rimangono un solo pannello alla larghezza " + width);
+      assert.equal(layout.navigation, width >= 1000 ? "sticky" : "fixed",
+        "La navigazione deve seguire il dispositivo alla larghezza " + width);
     }
     await page.setViewportSize({width:320,height:740});
     await page.locator("#inventory-query").fill("#DEF456");

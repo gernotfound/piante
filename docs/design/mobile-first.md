@@ -1,6 +1,6 @@
 # Piantee — linee guida Mobile First
 
-**Prodotto:** catalogo botanico commerciale e gestionale privato, senza checkout, pagamenti, prezzi o disponibilità inventati. I valori non confermati e i recapiti non verificati non si mostrano. La fonte di verità del layout effettivamente implementato è `cloudflare/site/`, non un vecchio progetto Firebase.
+**Prodotto:** catalogo botanico commerciale e gestionale privato, senza checkout, pagamenti, prezzi o disponibilità inventati. I valori non confermati e i recapiti non verificati non si mostrano. La fonte di verità del layout effettivamente implementato è `cloudflare/site/`.
 
 ## Identità visiva
 
@@ -28,4 +28,4 @@ Usare immagini autentiche del singolo esemplare, soltanto da URL HTTPS confermat
 
 In CI: `npm run check`, `npm test`, `npm run test:browser`, `npm run test:cloudflare` e packaging Cloudflare, CodeQL e Canonical Verification sullo SHA candidato. I test browser isolati verificano viewport da 320 a 1440 CSS px e alcune regressioni del catalogo e dell'area privata; non provano schermi fisici, login Kinde reale o scritture D1 live.
 
-Prima di dichiarare conclusa una release UX: controllare visivamente almeno 320/360/390/430/768/1024/1440 px, zoom e tastiera, menu, moduli con dati non salvati, pagina vuota/errore, filtro URL, login/logout e interazioni touch. Dichiarare esplicitamente qualsiasi controllo non svolto. Nessun riferimento alle vecchie Firestore Rules, proiezioni `privatePlants`/`catalogProjection` o pipeline Firebase Hosting è applicabile all'architettura corrente.
+Prima di dichiarare conclusa una release UX: controllare visivamente almeno 320/360/390/430/768/1024/1440 px, zoom e tastiera, menu, moduli con dati non salvati, pagina vuota/errore, filtro URL, login/logout e interazioni touch. Dichiarare esplicitamente qualsiasi controllo non svolto.
