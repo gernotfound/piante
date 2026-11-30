@@ -74,7 +74,7 @@ test("vetrina mobile e desktop senza overflow; scheda dettaglio e chiusura", asy
         return;
       }
       await route.fulfill(json(path.endsWith("/plant-000")
-        ? specimen(0) : { items: [specimen(0)], nextCursor: null }));
+        ? { ...specimen(0), taxon_cold_min_c: 0, taxon_pollination: "Impollinazione incrociata" } : { items: [specimen(0)], nextCursor: null }));
     });
     await page.goto(url + "/", { waitUntil: "networkidle" });
     await page.locator(".plant-card").first().waitFor();
@@ -89,6 +89,8 @@ test("vetrina mobile e desktop senza overflow; scheda dettaglio e chiusura", asy
     // Il dialog si apre prima della risposta HTTP: attendere il dettaglio effettivo,
     // non scambiare lo stato di caricamento per un risultato definitivo.
     await page.locator("#dialog-body").getByText("#A00000", { exact: true }).waitFor();
+    await page.locator("#dialog-body").getByText("0 °C", { exact: true }).waitFor();
+    await page.locator("#dialog-body").getByText("Impollinazione incrociata", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Chiudi dettagli" }).click();
     assert.equal(await page.locator("#plant-dialog").evaluate(element => element.open), false);
     assert.deepEqual(errors, []);
@@ -487,16 +489,21 @@ test("admin: cambio sezione e dettagli concorrenti ignorano le risposte obsolete
     await page.route("**/api/v1/admin/specimens/plant-1", async route => {
       started();
       await new Promise(resolve => { release = resolve; });
-      await route.fulfill(json({id:"plant-1",display_label:"Prima pianta",internal_notes:"Dettaglio obsoleto"}));
+      await route.fulfill(json({id:"plant-1",display_label:"Prima pianta",internal_notes:"Dettaglio obsoleto",version:1}));
     });
     await page.route("**/api/v1/admin/specimens/plant-2", route =>
-      route.fulfill(json({id:"plant-2",display_label:"Seconda pianta",internal_notes:"Dettaglio corrente"})));
+      route.fulfill(json({id:"plant-2",display_label:"Seconda pianta",internal_notes:"Dettaglio corrente",version:1})));
     await page.route("**/api/v1/admin/specimens/*/journal?*", route => route.fulfill(json({items:[],nextCursor:null})));
     await page.goto(url+"/admin.html");
     await page.getByRole("button",{name:"Prima pianta"}).click();
     await pending;
     await page.getByRole("button",{name:"Seconda pianta"}).click();
-    await page.getByText("Dettaglio corrente").waitFor();
+    await page.locator("#admin-detail-fields").getByText("Dettaglio corrente").waitFor();
+    await page.locator("#edit-display_label").fill("Modifica non salvata");
+    page.once("dialog", dialog=>dialog.dismiss());
+    await page.getByRole("button",{name:"Chiudi dettaglio"}).click();
+    assert.equal(await page.locator("#edit-display_label").inputValue(),"Modifica non salvata");
+    page.once("dialog", dialog=>dialog.accept());
     await page.getByRole("button",{name:"Chiudi dettaglio"}).click();
     const response = page.waitForResponse("**/api/v1/admin/specimens/plant-1");
     release();

@@ -185,6 +185,27 @@ let taxaRevision = 0;
 let cultivarRevision = 0;
 
 function writeMessage(value) { writeStatus.textContent = value; }
+function lockWrite(form) {
+  writing = true;
+  const selectors = details.contains(form) ? "form input, form select, form textarea, form button" : "input, select, textarea, button";
+  const controls = new Set([
+    ...(details.contains(form) ? details : form).querySelectorAll(selectors),
+    ...owner.querySelectorAll('button[type="submit"], .admin-actions button, #close-detail, .admin-row, #load-more')
+  ]);
+  const enabled = [...controls].filter(control => !control.disabled);
+  for (const control of enabled) control.disabled = true;
+  return () => {
+    writing = false;
+    for (const control of enabled) control.disabled = false;
+    syncAssociationControls();
+  };
+}
+let cultivarPending = false, lotPending = false;
+function syncAssociationControls() {
+  const locked = writing && $("new-specimen-taxon").disabled;
+  $("new-specimen-cultivar").disabled = locked || cultivarPending;
+  $("new-specimen-lot").disabled = locked || lotPending;
+}
 function writeError(error) {
   if (error.message === "conflict") return "Conflitto: il record è stato modificato o è già presente. Ricarica e verifica prima di riprovare.";
   if (error.message === "invalid_request") return "Controlla i campi e le associazioni inserite.";
@@ -238,7 +259,8 @@ async function refreshCultivars() {
   const taxonId = $("new-specimen-taxon").value;
   const stamp = ++cultivarRevision;
   const select = $("new-specimen-cultivar");
-  select.disabled = Boolean(taxonId);
+  cultivarPending = Boolean(taxonId);
+  syncAssociationControls();
   if (!taxonId) {
     choices(select, [], "Non specificata / pianta da seme");
     return;
@@ -250,7 +272,10 @@ async function refreshCultivars() {
   } catch {
     if (stamp === cultivarRevision) writeMessage("Cultivar non disponibili. Controlla la connessione.");
   } finally {
-    if (stamp === cultivarRevision) select.disabled = false;
+    if (stamp === cultivarRevision) {
+      cultivarPending = false;
+      syncAssociationControls();
+    }
   }
 }
 $("new-specimen-taxon").addEventListener("change", () => {
@@ -262,10 +287,7 @@ $("new-specimen-taxon").addEventListener("change", () => {
 
 async function sendWrite(form, path, body, method = "POST") {
   if (writing || loggingOut) return null;
-  writing = true;
-  const controls = [...(details.contains(form) ? details.querySelectorAll("form input, form select, form textarea, form button") : form.elements)].filter(control => !control.disabled);
-  for (const control of controls) control.disabled = true;
-  $("logout").disabled = true;
+  const unlock = lockWrite(form);
   writeMessage("Salvataggio…");
   try {
     const saved = await api(path, { method, headers: { "Content-Type": "application/json" },
@@ -276,9 +298,7 @@ async function sendWrite(form, path, body, method = "POST") {
     writeMessage(writeError(error));
     return null;
   } finally {
-    for (const control of controls) control.disabled = false;
-    $("logout").disabled = false;
-    writing = false;
+    unlock();
   }
 }
 formTaxon.addEventListener("submit", async event => {
@@ -342,7 +362,7 @@ function field(form, key, value, labelText, multiline = false) {
   lbl.htmlFor = control.id;
   if (multiline) control.rows = 3;
   if (key === "sown_on") control.type = "date";
-  if (key === "cold_min_c") { control.type = "number"; control.step = "any"; }
+  if (key === "cold_min_c") { control.type = "number"; control.step = "any"; control.min = "-90"; control.max = "70"; }
   if (key === "image_url" || key === "photo_url") control.type = "url";
   control.value = value === null || value === undefined ? "" : String(value);
   form.append(lbl, control);
@@ -424,10 +444,7 @@ function renderEditForms(data, type) {
     remove.textContent = "Ritira dal catalogo";
     remove.addEventListener("click", async () => {
       if (!mayReplaceDetail() || !window.confirm("Ritirare la pianta dal catalogo pubblico?")) return;
-      writing = true;
-      const controls = [...details.querySelectorAll("form input, form select, form textarea, form button")].filter(control => !control.disabled);
-      for (const control of controls) control.disabled = true;
-      $("logout").disabled = true;
+      const unlock = lockWrite(publicationForm);
       try {
         const response = await api("/api/v1/admin/specimens/" + data.id + "/publication",
           {method:"DELETE",headers:{"Content-Type":"application/json"},
@@ -439,9 +456,7 @@ function renderEditForms(data, type) {
       } catch(error) {
         writeMessage(writeError(error));
       } finally {
-        for (const control of controls) control.disabled = false;
-        $("logout").disabled = false;
-        writing = false;
+        unlock();
       }
     });
     publicationForm.append(remove);
@@ -455,7 +470,8 @@ async function refreshLots() {
   const taxonId = $("new-specimen-taxon").value;
   const stamp = ++lotRevision;
   const select = $("new-specimen-lot");
-  select.disabled = Boolean(taxonId);
+  lotPending = Boolean(taxonId);
+  syncAssociationControls();
   if (!taxonId) {
     choices(select, [], "Nessun lotto associato");
     return;
@@ -482,7 +498,10 @@ async function refreshLots() {
       writeMessage("Impossibile verificare i lotti. Controlla la connessione.");
     }
   } finally {
-    if (stamp === lotRevision) select.disabled = false;
+    if (stamp === lotRevision) {
+      lotPending = false;
+      syncAssociationControls();
+    }
   }
 }
 $("lot-create").addEventListener("submit", async event => {
@@ -540,17 +559,27 @@ function renderJournal(specimen) {
   formAction(form,"Registra nel diario");
   section.append(form);
   $("admin-detail").append(section);
+  const journalMore=document.createElement("button");
+  journalMore.type="button";
+  journalMore.className="button button-secondary";
+  journalMore.hidden=true;
+  journalMore.textContent="Altri eventi";
+  journalMore.addEventListener("click",loadJournal);
+  section.insertBefore(journalMore,form);
   let cursor=null, journalRevision=0;
   const seen=new Set();
   const seenItems=new Set();
   async function loadJournal(){
     const stamp=++journalRevision;
+    journalMore.disabled=true;
     const params=new URLSearchParams({limit:"20"});
     if(cursor)params.set("cursor",cursor);
     try{
       const result=await api("/api/v1/admin/specimens/"+specimen.id+"/journal?"+params);
       if(stamp!==journalRevision || !section.isConnected)return;
-      if(!Array.isArray(result.items) || (result.nextCursor && seen.has(result.nextCursor)))throw new Error("invalid_response");
+      if(!Array.isArray(result.items) || !(result.nextCursor===null || typeof result.nextCursor==="string") ||
+        result.items.some(item=>!item || typeof item.id!=="string") ||
+        (result.nextCursor && seen.has(result.nextCursor)))throw new Error("invalid_response");
       for(const item of result.items) {
         if(seenItems.has(item.id))continue;
         seenItems.add(item.id);
@@ -559,17 +588,15 @@ function renderJournal(specimen) {
       cursor=result.nextCursor;
       if(cursor)seen.add(cursor);
       message.textContent=list.children.length?list.children.length+" eventi": "Nessun evento registrato.";
-      if(cursor){
-        const btn=document.createElement("button");
-        btn.type="button";
-        btn.className="button button-secondary";
-        btn.textContent="Altri eventi";
-        btn.addEventListener("click",async()=>{btn.disabled=true;await loadJournal();btn.remove();});
-        section.insertBefore(btn,form);
-      }
+      journalMore.textContent="Altri eventi";
+      journalMore.hidden=!cursor;
     }catch{
       if(stamp!==journalRevision || !section.isConnected)return;
-      message.textContent="Diario non disponibile. Puoi riprovare aprendo nuovamente la scheda.";
+      message.textContent="Diario non disponibile. Gli eventi già caricati sono conservati.";
+      journalMore.textContent="Riprova diario";
+      journalMore.hidden=false;
+    }finally{
+      if(stamp===journalRevision && section.isConnected)journalMore.disabled=false;
     }
   }
   form.addEventListener("submit",async event=>{
@@ -587,7 +614,7 @@ function renderJournal(specimen) {
     cursor=null;
     seen.clear();
     seenItems.clear();
-    for(const old of section.querySelectorAll("button"))if(old!==form.querySelector('button[type="submit"]'))old.remove();
+    journalMore.hidden=true;
     await loadJournal();
   });
   loadJournal();
