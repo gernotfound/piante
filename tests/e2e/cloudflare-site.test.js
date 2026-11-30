@@ -332,8 +332,13 @@ test("logout admin: errore recuperabile e redirect Kinde solo dopo risposta vali
     await page.route("**/api/auth/logout", route => {
       logoutCalls++;
       assert.equal(route.request().method(), "POST");
-      assert.equal(route.request().headers().origin, url);
-      assert.equal(route.request().headers()["sec-fetch-site"], "same-origin");
+      const headers = route.request().headers();
+      assert.equal(headers.origin, url);
+      // Chrome può omettere Sec-Fetch-Site nella richiesta intercettata;
+      // il Worker accetta header assente o same-origin, mai cross-site.
+      if (headers["sec-fetch-site"] !== undefined) {
+        assert.equal(headers["sec-fetch-site"], "same-origin");
+      }
       return route.fulfill(logoutCalls === 1 ?
         json({ error: { code: "service_unavailable" } }, 503) :
         json({ logoutUrl: logoutDestination }));
