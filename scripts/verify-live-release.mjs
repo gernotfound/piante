@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
+import { isKnownApiUploadedPianteeVersion } from "./known-cf-adoption.mjs";
 
 const origin = "https://piantee.califano-ger.workers.dev";
 const database = "f85671bc-a83c-4319-aa0f-503d0a81f042";
@@ -13,7 +14,7 @@ const sha = process.env.GITHUB_SHA;
 const mode = process.argv[2];
 assert.match(account || "", /^[a-f0-9]{32}$/);
 assert.match(sha || "", /^[a-f0-9]{40}$/);
-assert.ok(token && ["preflight", "postdeploy"].includes(mode));
+assert.ok(token && ["preflight", "postdeploy", "adoption"].includes(mode));
 const worker = "https://api.cloudflare.com/client/v4/accounts/" + account + "/workers/scripts/piantee";
 
 async function api(path) {
@@ -104,6 +105,8 @@ try {
     // Unknown historic release metadata must never suppress a required deployment.
     console.log(/^[a-f0-9]{40}$/.test(deployedSha || "") ? deployedSha : "unknown");
     console.error("Preflight Piantee: binding e routing verificati.");
+  } else if (mode === "adoption") {
+    console.log(isKnownApiUploadedPianteeVersion(version) ? "legacy-api-v7" : "none");
   } else console.log("Postdeploy Piantee: versione " + version.id + "; binding, routing e asset verificati.");
 } catch (error) {
   console.error(error instanceof Error ? error.message : "Verifica release non riuscita");
