@@ -1,5 +1,12 @@
 # Registro dei servizi esterni — Piante
 
+## 30/11/2026 — Rilascio Worker v5 dopo PR #65 (LOGIN COMPLETO DA VERIFICARE)
+
+- **GitHub:** [PR #65](https://github.com/gernotfound/piante/pull/65) integrata con squash; `main` verificato a `a5d0ab842b32eb6506f80a020757cb673e33feec`. [CI post-merge #46406436922](https://github.com/gernotfound/piante/actions/runs/46406436922) `success` **6/6** sullo SHA di `main` (CodeQL, Worker/D1 locale, unit e contratti, browser E2E isolato, packaging Cloudflare, Canonical Verification). Il bundle pubblicato è stato costruito dallo stesso commit con `npm run build:cloudflare:cf` (SHA-256 `7b17ab6bf4c0b13b0bfa6c72a1b6c4c0ca33b7b35dcee446b797df2bdca8ac00`).
+- **Cloudflare, lettura dopo scrittura:** soltanto Worker `piantee`, versione **5** `e68d569a-2514-4e18-85e7-79813b70d295`, deployment `11dd5188-6486-4696-8ce6-87111da7df03` attivo al **100%**. Confronto della v4 e v5: binding D1 `piantee-db` identico, stessi sei binding `secret_text` Kinde (solo nomi/tipi verificati), configurazione Static Assets, compatibility date e usage model identici. Il deploy non ha coinvolto Firebase, TheLogBook, D1 dati, IAM o billing; nessun valore di secret letto.
+- **Smoke live non autenticato:** homepage e API catalogo/categorie HTTP 200, `/admin.html` redirect 307 a `/admin`, `/api/v1/admin/session` HTTP 403 previsto per anonimi, `/api/auth/login` HTTP 303 verso Kinde. Nel browser Chrome il percorso di login mostra il form Kinde per l'utente finale.
+- **Autenticazione ancora PENDENTE:** non è stata osservata una callback conclusa con successo, né `/api/v1/admin/session` autenticata. Il fix #65 corregge un difetto riprodotto quando due login si sovrappongono e fornisce diagnostica con soli codici statici lato server; **non dimostra** che quel difetto spiegasse il 403 storico. Serve completare una nuova autenticazione del proprietario in browser e classificare un eventuale nuovo rifiuto senza copiare password, codici, state, token, cookie o subject. [Issue #42](https://github.com/gernotfound/piante/issues/42) aggiornata e **aperta**. Nessun CRUD di produzione usato per il collaudo.
+
 ## 30/11/2026 — Audit del callback e diagnostica sicura (CANDIDATO, NON DEPLOYED)
 
 - **GitHub:** `main` verificato `9a7095958b03ce8140e7b32bc2ac2eb6c331217f`; issue #42 aperta. Il fix `kid` della #64 è già nel codice, ma il callback del proprietario continua a restituire HTTP 403 dopo il rilascio. Non attribuire il problema al `kid` senza una nuova prova.

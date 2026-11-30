@@ -1,3 +1,9 @@
+## 30/11/2026 — PR #65 in produzione, test di login ancora pendente
+
+- `main` ora `a5d0ab842b32eb6506f80a020757cb673e33feec`, squash merge della [PR #65](https://github.com/gernotfound/piante/pull/65); [CI post-merge #46406436922](https://github.com/gernotfound/piante/actions/runs/46406436922) **6/6 success** sullo SHA pubblicato.
+- Il solo Worker `piantee` è sulla versione **5** `e68d569a-2514-4e18-85e7-79813b70d295`, deployment `11dd5188-6486-4696-8ce6-87111da7df03` **100%**. Confronto provider v4/v5: `piantee-db`, i sei secret binding Kinde, Static Assets e compatibilità invariati. Nessuna risorsa TheLogBook, Firebase o dati D1 modificati.
+- Smoke live pubblico positivo per homepage/catalogo e redirect verso il login Kinde; l'accesso anonimo all'API privata è correttamente negato. Resta **non verificato** il completamento di un vero callback Kinde e una sessione admin. Il difetto di flow concorrenti è corretto nel codice ma non ancora attribuito al 403 storico; gli eventuali nuovi rifiuti vanno letti mediante i soli motivi statici lato Worker. [Issue #42](https://github.com/gernotfound/piante/issues/42) ancora aperta. Evidenze e limiti nel [registro dei servizi](external-services-register.md).
+
 ## 30/11/2026 — Callback Kinde: audit e candidato diagnostico (IN CORSO)
 
 - Baseline remota `main` `9a7095958b03ce8140e7b32bc2ac2eb6c331217f`, Worker `piantee` v4 ancora attivo 100%, D1 `piantee-db` invariato. L'issue #42 resta aperta; la correzione `kid` pubblicata non ha risolto il callback reale.
