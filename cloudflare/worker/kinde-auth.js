@@ -68,46 +68,54 @@ function redirect(location, cookies = []) {
   for (const c of cookies) headers.append("Set-Cookie", c);
   return new Response(null, { status: 303, headers });
 }
-function validClaims(c, cfg, nonce, now) {
+function invalidClaimsReason(c, cfg, nonce, now) {
   const audiences = Array.isArray(c?.aud) ? c.aud : [c?.aud];
-  return c && typeof c === "object" && !Array.isArray(c) &&
-    c.iss === cfg.issuer && c.sub === cfg.owner && c.nonce === nonce &&
-    // Kinde ID tokens normally use the issuer URL as aud and the app ID as azp.
-    // email_verified is not a guaranteed Kinde claim; reject an explicit false.
-    c.azp === cfg.clientId &&
-    (audiences.includes(cfg.issuer) || audiences.includes(cfg.clientId)) &&
-    c.email_verified !== false &&
-    Number.isSafeInteger(c.iat) && c.iat <= now + 30 &&
-    Number.isSafeInteger(c.exp) && c.exp > now &&
-    (!Object.hasOwn(c, "nbf") || (Number.isSafeInteger(c.nbf) && c.nbf <= now + 30));
+  if (!c || typeof c !== "object" || Array.isArray(c)) return "claims_shape";
+  if (c.iss !== cfg.issuer) return "issuer";
+  if (c.sub !== cfg.owner) return "owner_subject";
+  if (c.nonce !== nonce) return "nonce";
+  if (c.azp !== cfg.clientId) return "authorized_party";
+  // Kinde uses its issuer as an ID-token audience; some clients also use client ID.
+  if (!audiences.includes(cfg.issuer) && !audiences.includes(cfg.clientId)) return "audience";
+  // Kinde may omit email_verified, but must never explicitly deny verification.
+  if (c.email_verified === false) return "email_unverified";
+  if (!Number.isSafeInteger(c.iat) || c.iat > now + 30 ||
+      !Number.isSafeInteger(c.exp) || c.exp <= now ||
+      (Object.hasOwn(c, "nbf") && (!Number.isSafeInteger(c.nbf) || c.nbf > now + 30))) {
+    return "token_time";
+  }
+  return null;
 }
 async function verifyId(raw, cfg, nonce, now, fetcher) {
-  if (typeof raw !== "string" || raw.length > 12000) return null;
+  if (typeof raw !== "string" || raw.length > 12000) return { failure: "id_token_missing" };
   try {
     const parts = raw.split(".");
-    if (parts.length !== 3) return null;
+    if (parts.length !== 3) return { failure: "id_token_format" };
     const parse = s => JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(decode(s)));
     const hdr = parse(parts[0]), claims = parse(parts[1]);
     // Kinde uses colon-delimited kid values; they are opaque keys matched against trusted JWKS.
     if (!hdr || hdr.alg !== "RS256" || typeof hdr.kid !== "string" ||
-        hdr.kid.length < 1 || hdr.kid.length > 128 || Object.hasOwn(hdr, "crit") ||
-        !validClaims(claims, cfg, nonce, now)) return null;
+        hdr.kid.length < 1 || hdr.kid.length > 128 || Object.hasOwn(hdr, "crit")) {
+      return { failure: "id_token_header" };
+    }
     const response = await fetcher(cfg.issuer + "/.well-known/jwks", { redirect: "error" });
-    if (!response.ok) return null;
+    if (!response.ok) return { failure: "jwks_http" };
     const text = await response.text();
-    if (text.length > 64000) return null;
+    if (text.length > 64000) return { failure: "jwks_format" };
     const keys = JSON.parse(text)?.keys;
-    if (!Array.isArray(keys)) return null;
+    if (!Array.isArray(keys)) return { failure: "jwks_format" };
     const matches = keys.filter(k => k.kid === hdr.kid && k.kty === "RSA" &&
       k.alg === "RS256" && k.use === "sig" && typeof k.n === "string" && typeof k.e === "string");
-    if (matches.length !== 1) return null;
+    if (matches.length !== 1) return { failure: "jwks_key" };
     const key = await crypto.subtle.importKey("jwk", { kty: "RSA",
       n: matches[0].n, e: matches[0].e, alg: "RS256", ext: true },
     { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
     const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5",
       key, decode(parts[2]), encoder.encode(parts[0] + "." + parts[1]));
-    return valid ? claims : null;
-  } catch { return null; }
+    if (!valid) return { failure: "id_token_signature" };
+    const claimsFailure = invalidClaimsReason(claims, cfg, nonce, now);
+    return claimsFailure ? { failure: claimsFailure } : { claims };
+  } catch { return { failure: "id_token_verification" }; }
 }
 export async function verifyKindeOwner(request, env, now = Math.floor(Date.now() / 1000)) {
   const cfg = config(env);
@@ -157,19 +165,21 @@ export async function handleKindeAuth(request, env, {
   }
   if (request.method !== "GET") return json("method_not_allowed", 405);
   const flow = await open(cfg, readCookie(request, FLOW));
-  const invalid = () => {
+  const invalid = reason => {
+    // Fixed, non-identifying failure categories support live diagnosis without OAuth material.
+    console.warn(JSON.stringify({ event: "piantee_kinde_callback_rejected", reason }));
     const response = json("authentication_failed", 403);
     response.headers.append("Set-Cookie", cookie(FLOW, "", 0));
     return response;
   };
   if (!flow || flow.purpose !== "flow" || !Number.isSafeInteger(flow.exp) ||
-      flow.exp <= now || flow.exp > now + MAX_FLOW ||
-      typeof flow.nonce !== "string" || typeof flow.verifier !== "string" ||
-      url.searchParams.getAll("state").length !== 1 ||
+      typeof flow.nonce !== "string" || typeof flow.verifier !== "string") return invalid("flow_cookie");
+  if (flow.exp <= now || flow.exp > now + MAX_FLOW) return invalid("flow_expired");
+  if (url.searchParams.getAll("state").length !== 1 ||
       url.searchParams.getAll("code").length !== 1 ||
-      url.searchParams.get("state") !== flow.state) return invalid();
+      url.searchParams.get("state") !== flow.state) return invalid("state_or_code");
   const code = url.searchParams.get("code");
-  if (!/^[A-Za-z0-9._~-]{1,2048}$/.test(code)) return invalid();
+  if (!/^[A-Za-z0-9._~-]{1,2048}$/.test(code)) return invalid("code_format");
   try {
     const response = await fetcher(cfg.issuer + "/oauth2/token", {
       method: "POST", redirect: "error",
@@ -179,16 +189,17 @@ export async function handleKindeAuth(request, env, {
         code_verifier: flow.verifier,
         redirect_uri: cfg.site + "/api/auth/callback" }).toString()
     });
-    if (!response.ok) return invalid();
+    if (!response.ok) return invalid("token_exchange_http");
     const body = await response.text();
-    if (body.length > 32000) return invalid();
-    const claims = await verifyId(JSON.parse(body).id_token, cfg, flow.nonce, now, fetcher);
-    if (!claims) return invalid();
+    if (body.length > 32000) return invalid("token_response_format");
+    const verified = await verifyId(JSON.parse(body).id_token, cfg, flow.nonce, now, fetcher);
+    if (!verified.claims) return invalid(verified.failure);
+    const { claims } = verified;
     const exp = Math.min(claims.exp, now + MAX_SESSION);
     const session = await seal(cfg, { purpose: "session", sub: cfg.owner,
       iat: now, exp, id: random(16) });
     return redirect(cfg.site + "/admin.html", [
       cookie(FLOW, "", 0), cookie(SESSION, session, exp - now)
     ]);
-  } catch { return invalid(); }
+  } catch { return invalid("token_exchange_or_session"); }
 }
