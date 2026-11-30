@@ -8,7 +8,7 @@ Palette: Forest `#173B2D`, Leaf `#4D7951`, Paper `#F7F8F3`, Sage `#E3EADC`, Gold
 
 - Base da 320 CSS px, input da 16 px, controlli generalmente di almeno 44 px, nessuna dipendenza da hover.
 - Catalogo: una colonna, due da 600 px, tre da 1000 px; filtri orizzontali da 760 px. Ricerca e categoria applicate esplicitamente, conservate nell'URL, con paginazione e recupero degli errori.
-- Gestionale: sezioni Piante, Specie e cultivar, Lotti; moduli di creazione, dettagli, modifica, diario e pubblicazione. Griglia moduli da 800 px. La navigazione inferiore mobile e sidebar desktop sono obiettivi di prodotto, non funzionalità già implementate.
+- Gestionale: Panoramica, Inventario, Aggiungi e logout nella navigazione inferiore mobile e laterale da 1000 px; Inventario contiene piante, specie/cultivar e lotti. I moduli di creazione sono separati e rimangono montati quando si cambia tipo. I filtri/ordinamento sono esplicitamente limitati alle pagine già caricate; i conteggi della panoramica leggono pagine dell'API in modo limitato e segnalano eventuale parzialità. Le cultivar sono consultabili dalla specie e modificabili nei campi restituiti dall'API (nome e caratteristiche del frutto).
 - Schede private e catalogo pubblico sono distinti; il codice identificativo breve viene assegnato dal backend. Le note e posizioni private non sono proiettate nel catalogo.
 - Le scritture usano i contratti D1 e il versionamento ove previsto; i campi non confermati rimangono vuoti. Nessun autosalvataggio.
 - Da verificare su dispositivi fisici: zoom 200%, tastiera virtuale, rotazione, safe area, tecnologie assistive e compatibilità browser. Non promettere supporto su browser obsoleti.

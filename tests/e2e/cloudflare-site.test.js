@@ -401,9 +401,12 @@ test("admin mobile: aggiunta specie e pianta, reazione a conflitto senza perdere
       await route.fulfill(json({id:"plant-123",code:"ABC123",version:1},201));
     });
     await page.goto(url+"/admin.html");
+    await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
+    await page.locator('[data-create="taxon-create"]').click();
     await page.getByLabel("Nome comune").fill("Avocado");
     await page.getByRole("button",{name:"Salva specie"}).click();
     await page.waitForFunction(()=>document.querySelector("#new-specimen-taxon").options.length===2);
+    await page.locator('[data-create="specimen-create"]').click();
     await page.getByLabel("Specie",{exact:true}).selectOption("tax-123");
     await page.getByLabel("Etichetta (facoltativa)").fill("Avocado balcone");
     await page.waitForFunction(()=>!document.querySelector("#new-specimen-cultivar").disabled && !document.querySelector("#new-specimen-lot").disabled);
@@ -411,6 +414,8 @@ test("admin mobile: aggiunta specie e pianta, reazione a conflitto senza perdere
     await page.getByRole("button",{name:"Avocado balcone"}).waitFor();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     conflict=true;
+    await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
+    await page.locator('[data-create="taxon-create"]').click();
     await page.getByLabel("Nome comune").fill("Avocado");
     await page.getByRole("button",{name:"Salva specie"}).click();
     await page.getByText(/Conflitto: il record/).waitFor();
@@ -455,11 +460,15 @@ test("mobile: lotto privato e diario append-only senza esposizione nel catalogo"
       return route.fulfill(json({id:"evt-1",origin:"manual"},201));
     });
     await page.goto(url+"/admin.html");
+    await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
+    await page.locator('[data-create="lot-create"]').click();
     await page.waitForFunction(()=>document.querySelector("#new-lot-taxon").options.length===2);
     await page.locator("#new-lot-taxon").selectOption("tax-l");
     await page.locator("#new-lot-label").fill("Semi passiflora");
     await page.locator("#new-lot-cultivar").fill("Frutto commerciale");
     await page.getByRole("button",{name:"Salva lotto"}).click();
+    await page.getByText("Salvato correttamente.").waitFor();
+    await page.getByRole("button",{name:"Inventario",exact:true}).click();
     await page.getByRole("button",{name:"Lotti di semina"}).click();
     await page.getByRole("button",{name:"Semi passiflora"}).waitFor();
     await page.getByRole("button",{name:"Semi passiflora"}).click();
@@ -532,6 +541,8 @@ test("admin: scrittura in corso protegge input e logout; fallimento conserva il 
       await route.fulfill(json({error:{code:"service_unavailable"}},503));
     });
     await page.goto(url+"/admin.html");
+    await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
+    await page.locator('[data-create="taxon-create"]').click();
     const name=page.getByLabel("Nome comune");
     await name.fill("Avocado");
     await page.getByRole("button",{name:"Salva specie"}).click();
@@ -544,4 +555,56 @@ test("admin: scrittura in corso protegge input e logout; fallimento conserva il 
     assert.equal(await name.isEnabled(),true);
     assert.equal(await page.getByRole("button",{name:"Esci"}).isEnabled(),true);
   } finally {if(release)release();await page.close();}
+});
+
+
+test("gestionale responsive: pannelli, bozze, filtri locali, dashboard e modifica cultivar",async()=>{
+  const page=await browser.newPage({viewport:{width:320,height:740}});
+  const plants=[{id:"p1",display_label:"Avocado",taxon_name:"Avocado",code:"ABC123",published_at:null,version:1},
+    {id:"p2",display_label:"Mango",taxon_name:"Mango",code:"DEF456",published_at:"2026-11-18T12:00:00Z",version:1}];
+  let cultivarVersion=1;
+  try{
+    await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
+    await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:plants,nextCursor:null})));
+    await page.route("**/api/v1/admin/taxa?*",route=>route.fulfill(json({items:[{id:"t1",name:"Avocado",version:1}],nextCursor:null})));
+    await page.route("**/api/v1/admin/taxa/t1",route=>route.fulfill(json({id:"t1",name:"Avocado",version:1})));
+    await page.route("**/api/v1/admin/cultivars?*",route=>route.fulfill(json({items:[{id:"c1",taxon_id:"t1",name:"Bacon",fruit_notes:null,version:cultivarVersion}]})));
+    await page.route("**/api/v1/admin/cultivars/c1",route=>{
+      assert.equal(route.request().method(),"PATCH");
+      const body=route.request().postDataJSON();assert.equal(body.version,cultivarVersion);assert.equal(body.name,"Bacon");
+      assert.equal(body.fruit_notes,"Frutto di prova");
+      return route.fulfill(json({id:"c1",version:++cultivarVersion}));
+    });
+    await page.goto(url+"/admin.html");
+    await page.getByRole("button",{name:"Avocado",exact:true}).waitFor();
+    for(const width of [320,390,768,1024,1440]){
+      await page.setViewportSize({width,height:740});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    }
+    await page.setViewportSize({width:320,height:740});
+    await page.locator("#inventory-query").fill("#DEF456");
+    assert.equal(await page.locator("#admin-list button").count(),1);
+    await page.locator("#inventory-query").fill("");
+    await page.locator("#inventory-publication").selectOption("private");
+    assert.equal(await page.locator("#admin-list button").count(),1);
+    await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
+    await page.locator('[data-create="taxon-create"]').click();
+    await page.getByLabel("Nome comune").fill("Bozza");
+    await page.locator('[data-create="specimen-create"]').click();
+    await page.locator('[data-create="taxon-create"]').click();
+    assert.equal(await page.getByLabel("Nome comune").inputValue(),"Bozza");
+    await page.getByRole("button",{name:"Panoramica",exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector("#metric-plants").textContent==="2");
+    assert.equal(await page.locator("#metric-public").innerText(),"1");
+    assert.equal(await page.locator("#metric-private").innerText(),"1");
+    await page.getByRole("button",{name:"Inventario",exact:true}).click();
+    assert.equal(await page.locator("#inventory-publication").inputValue(),"private");
+    await page.getByRole("button",{name:"Specie e cultivar",exact:true}).click();
+    await page.getByRole("button",{name:"Avocado",exact:true}).click();
+    await page.getByRole("button",{name:"Carica cultivar"}).click();
+    await page.locator("#cultivar-c1-fruit_notes").fill("Frutto di prova");
+    await page.getByRole("button",{name:"Salva cultivar esistente"}).click();
+    await page.getByText("Salvato correttamente.").waitFor();
+    assert.equal(cultivarVersion,2);
+  } finally {await page.close();}
 });
