@@ -347,10 +347,20 @@ test("logout admin: errore recuperabile e redirect Kinde solo dopo risposta vali
     await page.goto(url + "/admin.html");
     await page.getByText("Accesso verificato.").waitFor();
     const logout = page.getByRole("button", { name: "Esci" });
+    page.once("dialog", async dialog => {
+      assert.equal(dialog.type(), "confirm");
+      await dialog.dismiss();
+    });
+    await logout.click();
+    assert.equal(logoutCalls, 0);
+    assert.equal(await logout.isEnabled(), true);
+    assert.equal(new URL(page.url()).pathname, "/admin.html");
+    page.once("dialog", dialog => dialog.accept());
     await logout.click();
     await page.getByText("Non è stato possibile disconnettersi. Riprova.").waitFor();
     assert.equal(await logout.isEnabled(), true);
     assert.equal(new URL(page.url()).pathname, "/admin.html");
+    page.once("dialog", dialog => dialog.accept());
     await logout.click();
     await page.getByRole("heading", { name: "Logout Kinde simulato" }).waitFor();
     assert.equal(page.url(), logoutDestination);
@@ -379,6 +389,8 @@ test("admin mobile: aggiunta specie e pianta, reazione a conflitto senza perdere
     });
     await page.route("**/api/v1/admin/cultivars?*", route =>
       route.fulfill(json({items:[]})));
+    await page.route("**/api/v1/admin/seed-lots?*", route =>
+      route.fulfill(json({items:[],nextCursor:null})));
     await page.route("**/api/v1/admin/specimens", async route => {
       const data=route.request().postDataJSON();
       assert.equal(data.taxon_id,"tax-123");
@@ -392,6 +404,7 @@ test("admin mobile: aggiunta specie e pianta, reazione a conflitto senza perdere
     await page.waitForFunction(()=>document.querySelector("#new-specimen-taxon").options.length===2);
     await page.getByLabel("Specie",{exact:true}).selectOption("tax-123");
     await page.getByLabel("Etichetta (facoltativa)").fill("Avocado balcone");
+    await page.waitForFunction(()=>!document.querySelector("#new-specimen-cultivar").disabled && !document.querySelector("#new-specimen-lot").disabled);
     await page.getByRole("button",{name:"Salva pianta"}).click();
     await page.getByRole("button",{name:"Avocado balcone"}).waitFor();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
@@ -459,4 +472,69 @@ test("mobile: lotto privato e diario append-only senza esposizione nel catalogo"
     await page.getByText("Evento privato").waitFor();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   }finally{await page.close();}
+});
+
+
+test("admin: cambio sezione e dettagli concorrenti ignorano le risposte obsolete", async () => {
+  const page = await browser.newPage({viewport:{width:320,height:740}});
+  let release, started;
+  const pending = new Promise(resolve => { started = resolve; });
+  try {
+    await page.route("**/api/v1/admin/session", route => route.fulfill(json({authenticated:true})));
+    await page.route("**/api/v1/admin/taxa?*", route => route.fulfill(json({items:[{id:"tax-1",name:"Avocado"}],nextCursor:null})));
+    await page.route("**/api/v1/admin/specimens?*", route => route.fulfill(json({items:[
+      {id:"plant-1",display_label:"Prima pianta"},{id:"plant-2",display_label:"Seconda pianta"}],nextCursor:null})));
+    await page.route("**/api/v1/admin/specimens/plant-1", async route => {
+      started();
+      await new Promise(resolve => { release = resolve; });
+      await route.fulfill(json({id:"plant-1",display_label:"Prima pianta",internal_notes:"Dettaglio obsoleto"}));
+    });
+    await page.route("**/api/v1/admin/specimens/plant-2", route =>
+      route.fulfill(json({id:"plant-2",display_label:"Seconda pianta",internal_notes:"Dettaglio corrente"})));
+    await page.route("**/api/v1/admin/specimens/*/journal?*", route => route.fulfill(json({items:[],nextCursor:null})));
+    await page.goto(url+"/admin.html");
+    await page.getByRole("button",{name:"Prima pianta"}).click();
+    await pending;
+    await page.getByRole("button",{name:"Seconda pianta"}).click();
+    await page.getByText("Dettaglio corrente").waitFor();
+    await page.getByRole("button",{name:"Chiudi dettaglio"}).click();
+    const response = page.waitForResponse("**/api/v1/admin/specimens/plant-1");
+    release();
+    await response;
+    await page.waitForLoadState("networkidle");
+    assert.equal(await page.locator("#admin-detail").isVisible(),false);
+    assert.equal(await page.locator("#admin-detail-fields").innerText(),"");
+    await page.getByRole("button",{name:"Specie e cultivar"}).click();
+    await page.getByRole("button",{name:"Avocado",exact:true}).waitFor();
+    assert.equal(await page.locator("#show-taxa").getAttribute("aria-pressed"),"true");
+  } finally { if(release)release(); await page.close(); }
+});
+
+test("admin: scrittura in corso protegge input e logout; fallimento conserva il modulo", async () => {
+  const page = await browser.newPage();
+  let release, started;
+  const pending = new Promise(resolve => { started = resolve; });
+  try {
+    await page.route("**/api/v1/admin/session", route => route.fulfill(json({authenticated:true})));
+    await page.route("**/api/v1/admin/specimens?*", route => route.fulfill(json({items:[],nextCursor:null})));
+    await page.route("**/api/v1/admin/taxa?*", route => route.fulfill(json({items:[],nextCursor:null})));
+    await page.route("**/api/v1/admin/taxa", async route => {
+      assert.equal(route.request().postDataJSON().name,"Avocado");
+      started();
+      await new Promise(resolve => {release=resolve;});
+      await route.fulfill(json({error:{code:"service_unavailable"}},503));
+    });
+    await page.goto(url+"/admin.html");
+    const name=page.getByLabel("Nome comune");
+    await name.fill("Avocado");
+    await page.getByRole("button",{name:"Salva specie"}).click();
+    await pending;
+    assert.equal(await name.isDisabled(),true);
+    assert.equal(await page.getByRole("button",{name:"Esci"}).isDisabled(),true);
+    release();
+    await page.getByText("Salvataggio non riuscito. I campi compilati sono stati conservati.").waitFor();
+    assert.equal(await name.inputValue(),"Avocado");
+    assert.equal(await name.isEnabled(),true);
+    assert.equal(await page.getByRole("button",{name:"Esci"}).isEnabled(),true);
+  } finally {if(release)release();await page.close();}
 });

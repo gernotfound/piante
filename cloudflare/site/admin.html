@@ -33,10 +33,10 @@
       <a class="button button-primary" href="/api/auth/login">Accedi con Kinde</a>
     </section>
     <section id="admin-owner" hidden aria-label="Inventario privato">
-      <div class="admin-actions">
-        <button type="button" id="show-specimens" class="button button-primary">Le mie piante</button>
-        <button type="button" id="show-taxa" class="button button-secondary">Specie e cultivar</button>
-        <button type="button" id="show-lots" class="button button-secondary">Lotti di semina</button>
+      <div class="admin-actions" role="group" aria-label="Sezioni del gestionale">
+        <button type="button" id="show-specimens" aria-pressed="true" class="button button-primary">Le mie piante</button>
+        <button type="button" id="show-taxa" aria-pressed="false" class="button button-secondary">Specie e cultivar</button>
+        <button type="button" id="show-lots" aria-pressed="false" class="button button-secondary">Lotti di semina</button>
         <button type="button" id="logout" class="button button-secondary">Esci</button>
       </div>
       <section class="admin-create" aria-labelledby="admin-create-title">

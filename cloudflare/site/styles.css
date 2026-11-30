@@ -162,3 +162,10 @@ h3 { font-size: 1.38rem; line-height: 1.22; margin: 0; }
 .admin-journal-list { list-style: none; margin: 10px 0 20px; padding: 0; display: grid; gap: 9px; }
 .admin-journal-list li { background: var(--paper); border-radius: 11px; padding: 12px; }
 .admin-journal-list p { margin: 5px 0 0; white-space: pre-wrap; }
+
+/* Respect device insets without imposing a wider document at small viewports. */
+.container { width: min(100% - max(16px, env(safe-area-inset-left)) - max(16px, env(safe-area-inset-right)), 1160px); }
+.admin-shell { padding-bottom: max(90px, env(safe-area-inset-bottom)); }
+.admin-form input, .admin-form select, .admin-form textarea { font-size: 1rem; }
+.plant-dialog { max-height: min(86vh, 820px); max-height: min(86dvh, 820px); }
+.plant-content, .dialog-body { overflow-wrap: anywhere; }
