@@ -88,34 +88,55 @@ function invalidClaimsReason(c, cfg, nonce, now) {
 }
 async function verifyId(raw, cfg, nonce, now, fetcher) {
   if (typeof raw !== "string" || raw.length > 12000) return { failure: "id_token_missing" };
+  const parts = raw.split(".");
+  if (parts.length !== 3) return { failure: "id_token_format" };
+  let hdr, claims;
   try {
-    const parts = raw.split(".");
-    if (parts.length !== 3) return { failure: "id_token_format" };
     const parse = s => JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(decode(s)));
-    const hdr = parse(parts[0]), claims = parse(parts[1]);
-    // Kinde uses colon-delimited kid values; they are opaque keys matched against trusted JWKS.
-    if (!hdr || hdr.alg !== "RS256" || typeof hdr.kid !== "string" ||
-        hdr.kid.length < 1 || hdr.kid.length > 128 || Object.hasOwn(hdr, "crit")) {
-      return { failure: "id_token_header" };
-    }
-    const response = await fetcher(cfg.issuer + "/.well-known/jwks", { redirect: "error" });
-    if (!response.ok) return { failure: "jwks_http" };
-    const text = await response.text();
-    if (text.length > 64000) return { failure: "jwks_format" };
-    const keys = JSON.parse(text)?.keys;
-    if (!Array.isArray(keys)) return { failure: "jwks_format" };
-    const matches = keys.filter(k => k.kid === hdr.kid && k.kty === "RSA" &&
-      k.alg === "RS256" && k.use === "sig" && typeof k.n === "string" && typeof k.e === "string");
-    if (matches.length !== 1) return { failure: "jwks_key" };
-    const key = await crypto.subtle.importKey("jwk", { kty: "RSA",
+    hdr = parse(parts[0]);
+    claims = parse(parts[1]);
+  } catch { return { failure: "id_token_parse_exception" }; }
+  // Kinde uses colon-delimited kid values; they are opaque keys matched against trusted JWKS.
+  if (!hdr || hdr.alg !== "RS256" || typeof hdr.kid !== "string" ||
+      hdr.kid.length < 1 || hdr.kid.length > 128 || Object.hasOwn(hdr, "crit")) {
+    return { failure: "id_token_header" };
+  }
+  let response;
+  try {
+    // Older Workers compatibility dates reject redirect:"error" before issuing a request.
+    // "manual" plus explicit rejection preserves the no-redirect JWKS trust boundary.
+    response = await fetcher(cfg.issuer + "/.well-known/jwks", { redirect: "manual" });
+  } catch { return { failure: "jwks_fetch_exception" }; }
+  if (!response || typeof response.ok !== "boolean" || typeof response.text !== "function") {
+    return { failure: "jwks_response_invalid" };
+  }
+  if (response.status >= 300 && response.status < 400) return { failure: "jwks_redirect" };
+  if (!response.ok) return { failure: "jwks_http" };
+  let text;
+  try { text = await response.text(); }
+  catch { return { failure: "jwks_body_exception" }; }
+  if (typeof text !== "string" || text.length > 64000) return { failure: "jwks_format" };
+  let keys;
+  try { keys = JSON.parse(text)?.keys; }
+  catch { return { failure: "jwks_json_invalid" }; }
+  if (!Array.isArray(keys)) return { failure: "jwks_format" };
+  const matches = keys.filter(k => k && k.kid === hdr.kid && k.kty === "RSA" &&
+    k.alg === "RS256" && k.use === "sig" && typeof k.n === "string" && typeof k.e === "string");
+  if (matches.length !== 1) return { failure: "jwks_key" };
+  let key;
+  try {
+    key = await crypto.subtle.importKey("jwk", { kty: "RSA",
       n: matches[0].n, e: matches[0].e, alg: "RS256", ext: true },
     { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
-    const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5",
+  } catch { return { failure: "jwks_key_import_exception" }; }
+  let valid;
+  try {
+    valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5",
       key, decode(parts[2]), encoder.encode(parts[0] + "." + parts[1]));
-    if (!valid) return { failure: "id_token_signature" };
-    const claimsFailure = invalidClaimsReason(claims, cfg, nonce, now);
-    return claimsFailure ? { failure: claimsFailure } : { claims };
-  } catch { return { failure: "id_token_verification" }; }
+  } catch { return { failure: "id_token_verify_exception" }; }
+  if (!valid) return { failure: "id_token_signature" };
+  const claimsFailure = invalidClaimsReason(claims, cfg, nonce, now);
+  return claimsFailure ? { failure: claimsFailure } : { claims };
 }
 export async function verifyKindeOwner(request, env, now = Math.floor(Date.now() / 1000)) {
   const cfg = config(env);
