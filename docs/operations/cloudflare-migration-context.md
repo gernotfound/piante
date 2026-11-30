@@ -1,3 +1,8 @@
+## 30/11/2026 — Post-merge #70: test logout integrati, prova live ancora da svolgere
+
+- [PR #70](https://github.com/gernotfound/piante/pull/70) integrata su `main` `5a1cbc424f38e730e97e686e616dfc4c047de4e0` (solo test e documentazione). [CI candidata #46451413632](https://github.com/gernotfound/piante/actions/runs/46451413632) success 6/6; il gate post-merge è [#46454320235](https://github.com/gernotfound/piante/actions/runs/46454320235) da controllare sull'esatto SHA. Nessun nuovo deployment Cloudflare implicito.
+- Login Kinde owner era già stato verificato nel Worker v7. Logout/rientro reale, CRUD D1 produttivo e restore restano **non provati**; la sezione seguente che descrive #70 draft è storica. Attività ancora aperte in [CF-03 #36](https://github.com/gernotfound/piante/issues/36) e [CF-09 #42](https://github.com/gernotfound/piante/issues/42).
+
 ## 30/11/2026 — Prossimo controllo CF-09: logout e recovery (CANDIDATO, NON LIVE)
 
 - Base verificata: `main` `0cc376ad9b846310e54981f4678325fb58fc46ad`; login Kinde v7 già funzionante. La sessione del proprietario risultava ancora autenticata nel Chrome collegato; non è stato premuto «Esci» né inviato alcun POST reale al logout.
