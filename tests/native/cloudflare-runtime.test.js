@@ -55,6 +55,16 @@ async function get(worker, path, init) {
   return { status: response.status, headers: response.headers, body: await response.json() };
 }
 
+async function ownerSessionCookie() {
+  const now = Math.floor(Date.now() / 1000);
+  const payload = Buffer.from(JSON.stringify({ purpose: "session",
+    sub: "kp_native_owner12345", iat: now - 2, exp: now + 600 })).toString("base64url");
+  const key = await crypto.subtle.importKey("raw", Buffer.alloc(32, 13),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
+  return "__Host-piantee_session=" + payload + "." + Buffer.from(sig).toString("base64url");
+}
+
 async function seed(db) {
   const tables = [
     ["taxon-1", "Pianta_%!", "pianta-1", "Fruttifere"],
@@ -149,16 +159,44 @@ test("workerd: un binding D1 mancante restituisce 503 e non catalogo vuoto", asy
   assert.equal((await get(worker, "/api/v1/admin")).status, 403);
 });
 
+test("workerd: logout owner cancella i cookie e blocca richieste CSRF", async t => {
+  const { worker } = await setup(t, { withDb: false, owner: true });
+  const session = await ownerSessionCookie();
+  const route = "https://piantee.example.test/api/auth/logout";
+  const before = await get(worker, "/api/v1/admin/session", { headers: { Cookie: session } });
+  assert.equal(before.status, 200);
+  for (const headers of [
+    { Cookie: session },
+    { Cookie: session, Origin: "https://other.example.test" },
+    { Cookie: session, Origin: "https://piantee.example.test", "Sec-Fetch-Site": "cross-site" }
+  ]) {
+    const rejected = await worker.dispatchFetch(route, { method: "POST", headers });
+    assert.equal(rejected.status, 403);
+    assert.equal(rejected.headers.getSetCookie().length, 0);
+  }
+  assert.equal((await worker.dispatchFetch(route)).status, 405);
+
+  const response = await worker.dispatchFetch(route, { method: "POST", headers: {
+    Cookie: session, Origin: "https://piantee.example.test", "Sec-Fetch-Site": "same-origin"
+  } });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    logoutUrl: "https://piantee-native.kinde.com/logout?redirect=" +
+      encodeURIComponent("https://piantee.example.test/")
+  });
+  for (const name of ["__Host-piantee_session", "__Host-piantee_flow"]) {
+    const cleared = response.headers.getSetCookie().find(value => value.startsWith(name + "=;"));
+    assert.ok(cleared, "Il logout deve cancellare " + name);
+    assert.match(cleared, /Path=\/; HttpOnly; Secure; SameSite=Lax; Max-Age=0/);
+  }
+  assert.equal((await get(worker, "/api/v1/admin/session")).status, 403,
+    "Dopo la rimozione dei cookie il browser non deve più accedere all'area privata");
+});
+
 
 test("workerd + D1: API scrittura owner, CAS, trigger pubblicazione, rollback su FK",async t=>{
   const {worker,db}=await setup(t,{owner:true});
-  const now=Math.floor(Date.now()/1000);
-  const payload=Buffer.from(JSON.stringify({purpose:"session",
-    sub:"kp_native_owner12345",iat:now-2,exp:now+600})).toString("base64url");
-  const key=await crypto.subtle.importKey("raw",Buffer.alloc(32,13),
-    {name:"HMAC",hash:"SHA-256"},false,["sign"]);
-  const sig=await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(payload));
-  const cookie="__Host-piantee_session="+payload+"."+Buffer.from(sig).toString("base64url");
+  const cookie=await ownerSessionCookie();
   const post=async(method,path,data,withSession=true)=>{
     const response=await worker.dispatchFetch("https://piantee.example.test"+path,{
       method,headers:{"Content-Type":"application/json",Origin:"https://piantee.example.test",
