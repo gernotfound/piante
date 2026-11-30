@@ -36,7 +36,7 @@ function buildFixture() {
   const script = join(root, "scripts", "assemble-cloudflare-output.mjs");
   mkdirSync(dirname(script), { recursive: true });
   writeFileSync(script, read("../../scripts/assemble-cloudflare-output.mjs"));
-  const base = join(root, "cloudflare", "dist", ".cloudflare", "output", "v0");
+  const base = join(root, "cloudflare", "dist", ".cloudflare", "output", "v1");
   const publicDir = join(base, "workers", "default", "assets");
   const files = [
     ["config.json", "{}"],
@@ -60,7 +60,7 @@ test("Build Output: include il Worker e solo gli asset pubblici previsti", () =>
   const f = buildFixture();
   try {
     f.run();
-    assert.equal(readFileSync(join(f.root, ".cloudflare", "output", "v0", "workers/default/assets/index.html"), "utf8"), "<html></html>");
+    assert.equal(readFileSync(join(f.root, ".cloudflare", "output", "v1", "workers/default/assets/index.html"), "utf8"), "<html></html>");
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }

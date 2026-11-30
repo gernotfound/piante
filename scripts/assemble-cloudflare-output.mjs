@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const generated = join(root, "cloudflare", "dist", ".cloudflare", "output", "v0");
-const destination = join(root, ".cloudflare", "output", "v0");
+const generated = join(root, "cloudflare", "dist", ".cloudflare", "output", "v1");
+const destination = join(root, ".cloudflare", "output", "v1");
 const manifest = join(generated, "config.json");
 
 // Hold one descriptor across validation and read: checking a path before opening
