@@ -1,3 +1,11 @@
+> **Stato operativo verificato al 30/11/2026 (ricontrollare dopo ogni modifica).** Le PR [#54](https://github.com/gernotfound/piante/pull/54) e [#55](https://github.com/gernotfound/piante/pull/55) sono integrate, il Worker `piantee` v7 è stato distribuito e il login Kinde owner è stato verificato tramite browser. Il codice su `main` espone catalogo pubblico, sessione owner e API private per taxa, cultivar, esemplari, lotti, diario e pubblicazione. **Non** sono dimostrati logout reale, CRUD sul D1 di produzione, cancellazione esemplari o restore. L'autenticazione scelta è **Kinde**, non Cloudflare Access; le sezioni cronologiche sottostanti descrivono candidate storiche. Per il contratto attuale leggere `cloudflare/worker/`, `cloudflare/site/`, i test e [CF-03 #36](https://github.com/gernotfound/piante/issues/36), [CF-05 #38](https://github.com/gernotfound/piante/issues/38), [CF-09 #42](https://github.com/gernotfound/piante/issues/42).
+
+## Cronologia tecnica precedente — archivio, non stato operativo corrente
+
+Le note sotto riportano tappe di sviluppo del 13–18/11/2026: riferimenti a PR draft, a Cloudflare Access o all'assenza di Worker sono storici e non autorizzano nuove implementazioni o riconfigurazioni.
+
+---
+
 ## CF-05 — lotti e diario (candidato PR #55, 18/11/2026)
 
 - API private solo owner Kinde: lotti di semina `GET/POST /api/v1/admin/seed-lots`, `GET/PATCH /api/v1/admin/seed-lots/:id` con controlli di versione/CAS; diario `GET/POST /api/v1/admin/specimens/:id/journal`, eventi append-only con origine server `manual`. Entrambe le letture paginabili e accessibili esclusivamente all'owner. `seed_lot_id` di un esemplare deve riferirsi alla stessa specie (FK composita).
