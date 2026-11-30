@@ -4,6 +4,7 @@
 - Verifica diretta console Kinde: callback e altri URI corretti; email/password attivo; identità dell'unico utente finale verificata e quattro accessi registrati dal provider. Il vecchio checkpoint *unverified* non rappresenta più lo stato attuale. Nessuna verifica positiva di sessione admin Piantee.
 - GET pubblico OIDC/JWKS Kinde coerente con il codice. Non sono stati letti secret o token. Mancano evidenze per distinguere cookie/scadenza/state, rifiuto dello scambio codice, validazione token o subject owner.
 - Candidato software: diagnostica del callback con motivi *statici* solo lato server, verifiche JWT mantenute e controllo dei claim **dopo** firma valida. Il client continua a ricevere soltanto `authentication_failed` e HTTP 403. Nessun deploy della candidata. Ulteriori evidenze e sequenza di collaudo nel [registro servizi](external-services-register.md).
+- Corretto nel candidato un difetto riproducibile con login concorrenti in due schede: un callback con `state` obsoleto non deve cancellare il cookie temporaneo di quello ancora valido. Test di regressione: il secondo login resta completabile. Questo non dimostra che fosse la causa del 403 segnalato sul sito live.
 
 ## 30/11/2026 — ripresa onboarding Kinde e verifica infrastruttura
 
