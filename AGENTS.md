@@ -17,6 +17,7 @@ Repository pubblico `gernotfound/piante`; catalogo pubblico e gestionale privato
 - Catalogo commerciale, non e-commerce: nessun checkout, carrello, prezzi, disponibilità o contatti inventati. UX Mobile First 320 CSS px; palette Forest 173B2D, Leaf 4D7951, Paper F7F8F3, Sage E3EADC, Gold C99C52. Foto autentiche.
 - Non aggiungere servizi a pagamento, upgrade di piano, R2, Storage, Functions o nuove API senza autorizzazione specifica.
 - **Fresh Start (18/11/2026)**: Firebase è sistema legacy, non incluso nella nuova applicazione. Il suo account/database/Hosting live possono ancora esistere indipendentemente dal repository. Non cancellare dati reali senza verifica provider e perimetro della cancellazione.
+- **Primo utilizzo su D1 vuoto:** non è prevista alcuna migrazione di record dal legacy; le migrazioni SQL dello **schema** non sono importazioni di dati. Non rendere un backup/restore di dati inesistenti o la dismissione Firebase prerequisiti per esplorare il nuovo gestionale. Prima di accumulare dati importanti e non ricreabili, rivalutare con il proprietario la protezione e il ripristino dei **dati futuri** secondo CF-08 (#41). Le scritture di collaudo nel D1 reale restano soggette ad autorizzazione specifica.
 
 ## Sicurezza e verifiche
 - Niente credenziali reali, Kinde secret, token, cookie, password, JSON di service account o dati personali in Git, issue, PR e log. Cloudflare secrets e password si impostano nel provider.
