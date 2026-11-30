@@ -163,3 +163,31 @@ test("Kinde: state mancante o manipolato, cookie falso, origine alternativa e co
     now: Math.floor(Date.now() / 1000) + 301
   })).status, 403);
 });
+
+test("Kinde: callback distingue le fasi del rifiuto senza registrare dati OAuth", async t => {
+  const f = await fixture(t);
+  const messages = [];
+  t.mock.method(console, "warn", message => messages.push(message));
+
+  assert.equal((await f.finish(await f.start(), "wrong-state")).status, 403);
+  f.setBadToken(true);
+  assert.equal((await f.finish(await f.start())).status, 403);
+  f.setBadToken(false);
+  f.setClaims({ sub: "kp_unexpected_owner" });
+  assert.equal((await f.finish(await f.start())).status, 403);
+  f.setClaims({ nonce: "unexpected" });
+  assert.equal((await f.finish(await f.start())).status, 403);
+  f.setClaims({ aud: "unrelated" });
+  assert.equal((await f.finish(await f.start())).status, 403);
+  f.setClaims({});
+  f.setBadJwks(true);
+  assert.equal((await f.finish(await f.start())).status, 403);
+
+  assert.deepEqual(messages.map(message => JSON.parse(message)), [
+    "state_or_code", "token_exchange_http", "owner_subject", "nonce", "audience", "jwks_http"
+  ].map(reason => ({ event: "piantee_kinde_callback_rejected", reason })));
+  // The fixed-schema logs contain no state, code, nonce, subject, token or cookies.
+  for (const message of messages) {
+    assert.deepEqual(Object.keys(JSON.parse(message)).sort(), ["event", "reason"]);
+  }
+});
