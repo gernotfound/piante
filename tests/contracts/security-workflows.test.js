@@ -45,6 +45,15 @@ test("Il rilascio usa solo main verificato e lo stesso pacchetto, senza credenzi
   assert.match(deployment, /deploy --prebuilt --no-provision/);
   assert.match(deployment, /verify-live-release\.mjs preflight/);
   assert.match(deployment, /verify-live-release\.mjs postdeploy/);
-  assert.doesNotMatch(deployment, /--force|secrets-file|migrations apply/);
+  assert.doesNotMatch(deployment, /secrets-file|migrations apply/);
+  const adoption = deployment.indexOf('adoption="$(node scripts/verify-live-release.mjs adoption)"');
+  const legacyArm = deployment.indexOf("legacy-api-v7)", adoption);
+  const force = deployment.indexOf("args+=(--force)", legacyArm);
+  const normalArm = deployment.indexOf("none) ;;", force);
+  const rejection = deployment.indexOf('*) echo "::error::Stato di adozione Cloudflare inatteso."; exit 1 ;;', normalArm);
+  assert.ok(adoption >= 0 && legacyArm > adoption && force > legacyArm &&
+    normalArm > force && rejection > normalArm, "Override ammesso solo dal guard della release legacy");
+  assert.equal((deployment.match(/args\+=\(--force\)/g) || []).length, 1);
+
   assert.doesNotMatch(ci.slice(0,ci.indexOf("  deploy:\n")), /PIANTEE_CLOUDFLARE_API_TOKEN/);
 });
