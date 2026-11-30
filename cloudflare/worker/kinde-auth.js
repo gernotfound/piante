@@ -88,8 +88,9 @@ async function verifyId(raw, cfg, nonce, now, fetcher) {
     if (parts.length !== 3) return null;
     const parse = s => JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(decode(s)));
     const hdr = parse(parts[0]), claims = parse(parts[1]);
+    // Kinde uses colon-delimited kid values; they are opaque keys matched against trusted JWKS.
     if (!hdr || hdr.alg !== "RS256" || typeof hdr.kid !== "string" ||
-        !/^[A-Za-z0-9_-]{1,128}$/.test(hdr.kid) || Object.hasOwn(hdr, "crit") ||
+        hdr.kid.length < 1 || hdr.kid.length > 128 || Object.hasOwn(hdr, "crit") ||
         !validClaims(claims, cfg, nonce, now)) return null;
     const response = await fetcher(cfg.issuer + "/.well-known/jwks", { redirect: "error" });
     if (!response.ok) return null;
