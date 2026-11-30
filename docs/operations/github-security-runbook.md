@@ -5,4 +5,4 @@
 - Le GitHub Actions usano SHA fissi, privilegi minimi e `persist-credentials: false`. CodeQL con query `security-extended`.
 - Nessun deploy automatico da PR. Un rilascio Cloudflare richiederà il commit **esatto** di `main` con CI verde, binding D1 corretto, segreti Kinde dedicati e smoke test del catalogo e dei confini privati.
 - Non versionare chiavi Cloudflare, credenziali Kinde, sessioni o token. L'account Cloudflare è condiviso con TheLogBook, ma lo script `piantee`, il database `piantee-db`, gli accessi e le procedure di rollback devono restare distinti.
-- La rimozione del sistema Firebase dal repository elimina ogni pipeline di deploy Firebase: i provider Firebase reali potrebbero ancora contenere dati, utenti e Hosting.
+- I vecchi workflow Firebase/Firestore/Hosting e le rispettive identità WIF **non sono pipeline operative** del repository. Non ripristinarle per Piantee. Il progetto Firebase precedente è stato eliminato dall'owner il 30/11/2026, ma il provider lo mostrava ancora recuperabile; eventuali operazioni sul legacy richiedono un mandato distinto e una nuova verifica.

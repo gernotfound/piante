@@ -13,7 +13,6 @@ const PUBLIC_ASSETS = Object.freeze({
   "favicon.svg": "favicon.svg"
 });
 
-// Cloudflare's build is intentionally separate from the legacy Firebase dist/.
 // Never discover assets recursively: an API module or private file must require
 // an explicit review before it is allowed onto the public CDN.
 export function buildCloudflareSite(output = DEFAULT_OUTPUT) {

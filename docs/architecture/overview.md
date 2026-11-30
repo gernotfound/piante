@@ -1,16 +1,17 @@
 # Architettura Piantee — Cloudflare Fresh Start
 
-**Codice target:** Cloudflare Workers + Static Assets + D1 + Kinde. **Stato provider:** vedere [registro](../operations/external-services-register.md).
+**Sistema adottato:** Cloudflare Worker `piantee` + Static Assets + database D1 `piantee-db` (UE), con Kinde come unico provider d'identità. Nessuna dipendenza runtime da Firebase, Vercel o Cloudflare Access. `main`, CI e deployment live devono essere verificati separatamente; vedere il [registro provider](../operations/external-services-register.md).
 
-- `cloudflare/site/index.html` e `app.js`: vetrina pubblica e ricerca su `GET /api/v1/catalog`/categorie/dettaglio. Nessuna autenticazione visitatori.
-- `cloudflare/site/admin.html` e `admin.js`: pannello owner; nel candidato PR #54 comprende form per creare/modificare specie, cultivar e piante, pubblicare/ritirare. Lotti e diario sono ancora da completare.
-- `cloudflare/worker/index.js`: router; API pubbliche leggono esclusivamente la vista `public_catalog`. Tutte le route admin passano dal controllo server Kinde.
-- `cloudflare/worker/kinde-auth.js`: Authorization Code + PKCE, validazione RS256 ID token/subject e sessione firmata HTTP-only host-only. L'email/password è gestita esclusivamente da Kinde; password mai nel Worker o D1.
-- `cloudflare/worker/admin-inventory.js`: letture e dettagli riservati; liste paginate; dati privati non serializzati nelle API pubbliche.
-- `cloudflare/worker/admin-cultivation.js` (PR #55): API owner per lotti di semina con CAS e diario append-only per esemplare, senza nuove migrazioni SQL.
-- `cloudflare/migrations/0001_initial.sql`: tabella `taxa` condivisa da esemplari, `cultivars`, `seed_lots`, `specimens`, `journal_entries` append-only, `public_listings`, prenotazioni codici immutabili. Chiavi esterne, vincoli e versioni sul database.
-- `scripts/build-cloudflare-site.mjs` e `scripts/assemble-cloudflare-output.mjs`: solo asset approvati nell'output. Il codice del Worker e i secret non entrano negli asset statici.
-- CI `.github/workflows/ci.yml`: unit/contratti, browser E2E, emulatore workerd+D1, packaging Cloudflare, CodeQL e gate Canonical Verification.
+- `cloudflare/site/`: catalogo pubblico (API `GET /api/v1/catalog`, categorie e dettaglio) e gestionale Mobile First per l'amministratore (`admin.html`, `admin.js`).
+- `cloudflare/worker/index.js`: router delle API; la vista D1 `public_catalog` è l'unica fonte di dati pubblici. Tutte le route amministrative richiedono una sessione valida dell'unico proprietario Kinde.
+- `cloudflare/worker/kinde-auth.js`: Authorization Code con PKCE, `state` e `nonce`, verifica ID token RS256 e subject owner, sessione HTTP-only firmata; Kinde gestisce le password, che non sono conservate nel Worker o in D1.
+- `cloudflare/worker/admin-inventory.js`, `admin-writes.js`, `admin-cultivation.js`: letture private, creazione/modifica di taxa, cultivar, esemplari, pubblicazione/ritiro, lotti con CAS e diario append-only. Non esporre note private nelle API pubbliche.
+- `cloudflare/migrations/0001_initial.sql` e `0002_publication_version.sql`: schema relazionale, vincoli, prenotazioni dei codici e versione della pubblicazione. Le migrazioni configurano lo **schema**, non importano record.
+- `cloudflare.config.ts`, `vite.config.mjs`, `scripts/build-cloudflare-site.mjs`, `scripts/assemble-cloudflare-output.mjs`: build verificata con allowlist degli asset, senza includere codice server o secret nella distribuzione statica.
+- `.github/workflows/ci.yml`: unità/contratti, Chrome E2E isolato, workerd+D1 locale, packaging, CodeQL, Canonical Verification. La CI non pubblica il Worker.
 
-Il target definitivo è `piantee.califano-ger.workers.dev`. Il database reale D1 UE `piantee-db` è stato creato il 18/11/2026 e inizializzato a zero record. Le API CRUD, il login live Kinde e il deploy del sito rimangono da completare e verificare.
-Nessuna autenticazione, Firestore o SDK Firebase appartiene all'applicazione nuova. Il precedente provider Firebase può avere risorse live indipendenti, da dismettere separatamente dopo verifica.
+**Prove disponibili al 30/11/2026:** schema v1+v2 applicato a `piantee-db`; Worker `piantee` v7 pubblicato; login Kinde owner e logout browser verificati separatamente. Una lettura D1 delle dieci tabelle ha trovato zero record. Non sono dimostrati CRUD sul D1 reale, restore, multi-dispositivo o revoca server-side di una sessione copiata. Lo stato di ieri non è prova dello stato di domani.
+
+**Legacy:** l'owner ha eliminato il progetto Firebase precedente il 30/11/2026; il provider lo indicava ancora recuperabile. Vercel non risultava collegato a Piantee nelle aree verificate. Le risorse TheLogBook sono distinte e non devono essere modificate. Nessun ripristino di sistemi precedenti, import Firebase o nuovo servizio senza una decisione separata.
+
+Per i contratti effettivi consultare [API](cloudflare-api.md), [schema](cloudflare-data-model.md), codice e test; per le prove remote e le attività ancora aperte [CF-09 #42](https://github.com/gernotfound/piante/issues/42), [CF-05 #38](https://github.com/gernotfound/piante/issues/38) e [CF-08 #41](https://github.com/gernotfound/piante/issues/41).
