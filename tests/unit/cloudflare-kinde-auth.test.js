@@ -17,7 +17,8 @@ async function fixture(t) {
   const env = { KINDE_ISSUER: ISSUER, KINDE_SITE_ORIGIN: SITE,
     KINDE_CLIENT_ID: CLIENT, KINDE_CLIENT_SECRET: "synthetic-client-secret",
     KINDE_OWNER_SUB: OWNER, KINDE_SESSION_KEY: SECRET };
-  let authorizeUrl, claims = {}, jwksBroken = false, tokenBroken = false, tokenKeyId = KEY_ID;
+  let authorizeUrl, claims = {}, jwksBroken = false, tokenBroken = false,
+    tokenFault = null, tokenKeyId = KEY_ID;
   const originalFetch = globalThis.fetch;
   let tokenRequests = 0, jwksRequests = 0;
   const b64 = value => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -36,7 +37,7 @@ async function fixture(t) {
     if (target === ISSUER + "/oauth2/token") {
       tokenRequests++;
       assert.equal(options.method, "POST");
-      assert.equal(options.redirect, "error");
+      assert.equal(options.redirect, "manual");
       const data = new URLSearchParams(options.body);
       assert.equal(data.get("client_id"), CLIENT);
       assert.equal(data.get("client_secret"), env.KINDE_CLIENT_SECRET);
@@ -44,6 +45,13 @@ async function fixture(t) {
       const pkce = Buffer.from(await crypto.subtle.digest("SHA-256",
         new TextEncoder().encode(data.get("code_verifier")))).toString("base64url");
       assert.equal(pkce, authorizeUrl.searchParams.get("code_challenge"));
+      if (tokenFault === "fetch") throw Error("synthetic outbound network failure");
+      if (tokenFault === "response") return {};
+      if (tokenFault === "body") return { ok: true, text: async () => {
+        throw Error("synthetic response body failure");
+      } };
+      if (tokenFault === "redirect") return Response.redirect(ISSUER + "/login", 302);
+      if (tokenFault === "json") return new Response("not-json", { status: 200 });
       return tokenBroken ? Response.json({ error: "invalid_grant" }, { status: 400 }) :
         Response.json({ id_token: await signedId() });
     }
@@ -80,6 +88,7 @@ async function fixture(t) {
     state: () => authorizeUrl.searchParams.get("state"),
     setClaims: v => { claims = v; }, setBadJwks: v => { jwksBroken = v; },
     setBadToken: v => { tokenBroken = v; }, setTokenKeyId: v => { tokenKeyId = v; },
+    setTokenFault: v => { tokenFault = v; },
     count: () => ({ tokenRequests, jwksRequests }) };
 }
 
@@ -191,6 +200,38 @@ test("Kinde: callback distingue le fasi del rifiuto senza registrare dati OAuth"
   for (const message of messages) {
     assert.deepEqual(Object.keys(JSON.parse(message)).sort(), ["event", "reason"]);
   }
+});
+
+test("Kinde: eccezioni di rete, lettura, JSON e sessione hanno diagnostica distinta e falliscono chiuse", async t => {
+  const f = await fixture(t);
+  const messages = [];
+  t.mock.method(console, "warn", message => messages.push(JSON.parse(message)));
+  for (const [fault, reason] of [
+    ["fetch", "token_fetch_exception"], ["response", "token_response_invalid"],
+    ["body", "token_body_exception"], ["json", "token_json_invalid"],
+    ["redirect", "token_exchange_redirect"]
+  ]) {
+    f.setTokenFault(fault);
+    const response = await f.finish(await f.start());
+    assert.equal(response.status, 403);
+    assert.ok(response.headers.getSetCookie().some(v => v.startsWith("__Host-piantee_flow=;")));
+    assert.equal(response.headers.getSetCookie().some(v => v.startsWith("__Host-piantee_session=")), false);
+  }
+
+  f.setTokenFault(null);
+  const pending = await f.start();
+  const realSign = crypto.subtle.sign;
+  t.mock.method(crypto.subtle, "sign", (algorithm, ...args) => {
+    if (algorithm === "HMAC" || algorithm?.name === "HMAC") {
+      throw Error("synthetic session signing failure");
+    }
+    return realSign.call(crypto.subtle, algorithm, ...args);
+  });
+  assert.equal((await f.finish(pending)).status, 403);
+  assert.deepEqual(messages, [
+    "token_fetch_exception", "token_response_invalid", "token_body_exception",
+    "token_json_invalid", "token_exchange_redirect", "session_create_exception"
+  ].map(reason => ({ event: "piantee_kinde_callback_rejected", reason })));
 });
 
 test("Kinde: il callback di una scheda obsoleta non cancella il flow della scheda nuova", async t => {
