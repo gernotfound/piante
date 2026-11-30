@@ -5,13 +5,14 @@ Descrivere cosa cambia e perché, distinguendo modifiche estetiche, funzionali e
 ## Sicurezza e rischio
 
 - [ ] Nessuna credenziale privata, token, JSON di service account o dati personali nel diff
-- [ ] Modifiche a Firebase Auth/Firestore/Rules esplicitate e motivate; non sono incluse nel solo deploy Hosting
+- [ ] Verificato che il diff non reintroduca Firebase, Vercel o Cloudflare Access nel runtime e nei workflow Piantee
+- [ ] Sessione Kinde, dati privati, schema D1 e binding Cloudflare protetti dai test pertinenti
 - [ ] Nessuna modifica non autorizzata a ruoli IAM, billing o dati di produzione
 - [ ] Dipendenze e GitHub Actions aggiornate con versioni controllate
 
 ## Verifiche sul candidato
 
-- [ ] Sintassi, unit test, Rules emulator e CodeQL riusciti sul commit candidato
+- [ ] Sintassi, unit test, workerd/D1 isolato, browser E2E, packaging Cloudflare e CodeQL riusciti sullo SHA candidato
 - [ ] Gate `Canonical Verification` verde
 - [ ] Diff, effetti collaterali e procedure di recupero controllati
 - [ ] I controlli browser/manuali non eseguiti sono dichiarati esplicitamente
@@ -19,7 +20,7 @@ Descrivere cosa cambia e perché, distinguendo modifiche estetiche, funzionali e
 ## Rilascio
 
 - [ ] Merge verso `main` autorizzato
-- [ ] I workflow di produzione useranno l'esatto SHA verificato
-- [ ] Dopo il merge: distinguere CI, release Hosting e prove nel browser reale
+- [ ] Dopo il merge: controllati nuovo SHA di `main` e CI post-merge; deployment del solo Worker `piantee` con autorizzazione separata, se necessario
+- [ ] Distinti prove locali, CI, Worker pubblicato e comportamento nel browser reale
 
-> Il repository è pubblico. La `apiKey` della Web App Firebase è una configurazione client prevista; le chiavi private e i token amministrativi non devono mai essere committati. Un alert GitHub si valuta verificando le restrizioni API, non nascondendo la chiave in variabili frontend.
+> Il repository è pubblico: non registrare token, cookie, valori dei secret Kinde/Cloudflare, dati personali o credenziali amministrative. Il precedente progetto Firebase è stato eliminato dall'owner (al 30/11/2026 risultava ancora recuperabile): nessuna riconfigurazione o riattivazione del legacy da questa PR.

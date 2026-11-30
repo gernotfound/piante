@@ -1,6 +1,6 @@
 # Ricerca botanica e filtri climatici — Piante
 
-**Decisione del prodotto:** dare priorità alle piante da frutto, mantenere facile la consultazione delle altre piante e consentire una ricerca più tollerante. **Stato:** candidatura da verificare, nessun dato reale migrato o modificato.
+**Proposta di prodotto del 6/11/2026, non implementazione confermata.** Dare priorità alle piante da frutto e valutare filtri più ricchi: prima di proporre codice verificare quali campi e filtri siano realmente supportati dal Worker/D1. Nessun dato Firebase viene importato.
 
 ## Benchmark consultato il 2026-11-06
 
@@ -21,7 +21,7 @@ Gruppo principale, non esclusivamente botanico:
 - **Orto e tuberi**: piante coltivate soprattutto per radici, tuberi o altri organi non-frutti.
 - **Altre piante**: ornamentali, aromatiche, succulente non classificate fra le fruttifere e altre.
 
-La **forma di crescita** è un asse indipendente (albero, arbusto, rampicante, erbacea, succulenta). Una succulenta può anche essere una fruttifera. `category` rimane il campo storico per retrocompatibilità; `plantGroup` e `fruitType` sono metadati nuovi facoltativi.
+La **forma di crescita** è un asse indipendente (albero, arbusto, rampicante, erbacea, succulenta). Una succulenta può anche essere una fruttifera. Questi gruppi sono una proposta UX: lo schema D1 corrente espone `category` e `growth_habit`, non i campi legacy `plantGroup` e `fruitType`.
 
 Esempi dalle conversazioni precedenti (non inventario live verificato):
 
@@ -36,13 +36,13 @@ Esempi dalle conversazioni precedenti (non inventario live verificato):
 | Aloe spp. | Altre piante | Succulenta | Identificazione e uso alimentare non accertati |
 | Cotone | Altre piante | Erbacea / fibrosa | Capsula botanica non implica pianta fruttifera alimentare |
 
-Queste specie sono state discusse nelle chat; non assumere che siano tutte oggi coltivate, vendute o pubblicate. Nessun documento Firestore viene creato automaticamente a partire dalle chat.
+Queste specie sono state discusse nelle chat; non assumere che siano tutte oggi coltivate, vendute o pubblicate. Nessuna riga D1 va creata automaticamente a partire dalle chat.
 
 ## Ricerca intelligente senza servizi esterni
 
-La ricerca è locale sull'elenco già permesso dalle Firestore Rules (pubblico per `catalog`, privato per `privatePlants`). Funzioni pure in `src/catalog.js`: normalizzazione di maiuscole/accenti/apostrofi, nomi comuni e scientifici, sinonimi espliciti, ricerca multi-parola, refusi di distanza uno su termini lunghi e ordinamento per pertinenza. Le equivalenze sono conservative e non attribuiscono cultivar. Il campo `searchAliases` permette aggiunte curate manualmente.
+**Stato implementato:** il catalogo pubblico interroga la vista D1 `public_catalog` via Worker con ricerca `q` nei nomi e nel codice; la categoria è un filtro esatto e il prefisso `#` restringe ai codici. Le stringhe di ricerca sono parametrizzate con wildcard letterali. Non sono implementati come contratto pubblico corrente sinonimi automatici, tolleranza ai refusi, i campi Firebase `searchAliases` o la ricerca sui record privati.
 
-Ricerca e filtri condividono funzioni pure. La vetrina aggiunge gruppo, tipo di fruttifera, categoria e temperatura minima, con URL condivisibile; l'inventario permette di cercare con la stessa logica, per gruppo e visibilità.
+**Candidati futuri, non promesse di disponibilità:** filtri per gruppo botanico, clima, impollinazione, mesi di raccolta o vaso richiedono definizione dei campi pubblicabili D1, API, UI, test e approvazione del prodotto. I filtri attuali del catalogo (`q` e `category`) sono preservati nell'URL dopo l'applicazione.
 
 Nessuna chiamata a modelli AI, nessuna indicizzazione privata esterna, nessun nuovo servizio a pagamento.
 
@@ -50,28 +50,26 @@ Nessuna chiamata a modelli AI, nessuna indicizzazione privata esterna, nessun nu
 
 Questi tre filtri sono stati approvati come requisiti di prodotto, ma **non** devono essere compilati automaticamente in base al solo nome botanico.
 
-- `pollination` opzionale: `Autofertile`, `Richiede impollinazione`, `Variabile`. Vuoto = sconosciuto. Non confondere autofertilità, tipo sessuale della pianta, impollinazione incrociata e capacità effettiva di allegagione. Per le piante da seme, non assumere la caratteristica della cultivar madre.
-- `harvestMonths` opzionale: lista ordinata dei mesi da 1 a 12. È un calendario *indicativo* per il luogo di coltivazione, non una promessa di raccolta né il periodo di fioritura. Il filtro mostra solo schede che contengono esplicitamente il mese selezionato.
-- `potSuitability` opzionale: `Adatta`, `Con accorgimenti`, `Non consigliata`. Vuoto = dato sconosciuto. Dimensioni del vaso, substrato, portainnesto, potatura e durata della coltivazione influiscono molto.
+- Impollinazione: distinguere autofertilità, tipo sessuale, impollinazione incrociata e allegagione; per i semenzali non assumere le proprietà della cultivar madre. Lo schema D1 ha un campo testuale `pollination`, ma non impone gli enum legacy.
+- Raccolta: le tabelle D1 `taxon_harvest_months` e `cultivar_harvest_months` possono registrare mesi espliciti (1–12), senza garantire l'esistenza di un filtro pubblico.
+- Idoneità al vaso: `Adatta`, `Con accorgimenti`, `Non consigliata` sono possibili etichette UX, **non** un campo `potSuitability` implementato. Considerare vaso, substrato, portainnesto, potatura e ambiente.
 
 Riferimenti: [RHS su scelta alberi da frutto, autofertilità e gruppi di impollinazione](https://www.rhs.org.uk/fruit/fruit-trees/choosing-the-best); [RHS coltivazione fruttifere in vaso](https://www.rhs.org.uk/education-learning/school-gardening/resources/food-growing/growing-fruit-in-containers).
 
 ## Temperatura
 
-`minColdC` opzionale numerico: **temperatura minima indicativa tollerabile in °C da pianta adulta, acclimatata e in piena terra durante un episodio breve**. Il filtro «Resiste almeno a -5 °C» include solo le schede con valore documentato minore o uguale a -5, non quelle con dato assente. Il valore 0 è valido e non equivale al dato mancante.
+Nel modello D1, `cold_min_c` è una **temperatura minima indicativa** in °C per pianta adulta, acclimatata e in piena terra durante un episodio breve. Un eventuale filtro futuro «Resiste almeno a -5 °C» dovrà includere solo schede con valore documentato minore o uguale a -5, non quelle con dato assente. Il valore 0 non equivale al dato mancante.
 
 La temperatura non è una garanzia di sopravvivenza: cultivar, durata, vento, terreno, vaso, età e umidità cambiano la tolleranza. Separare in futuro rusticità della pianta, danni alla fioritura e ore di freddo necessarie alla fruttificazione: sono misure differenti. Non derivare automaticamente soglie dalla sola specie.
 
-`coldSource` può contenere un URL HTTPS di riferimento e `coldNotes` una nota pubblica. L'amministratore deve verificare la fonte prima di attribuire una soglia, senza popolamenti automatici.
+Nel modello corrente la fonte è `cold_source_url` (HTTPS) e l'annotazione `cold_notes` resta gestionale, non automaticamente pubblica. L'amministratore verifica la fonte prima di attribuire una soglia; nessun popolamento automatico.
 
-## Contratti Firestore e rilascio
+## Contratti attuali D1 e rilascio
 
-`catalogProjection` copia solo i metadati pubblici consentiti; non copia `internalNotes`. La nuova allowlist in `firestore.rules` richiede numeri, stringhe, liste di mesi ed enum validi e continua a negare scritture anonime e letture private. I campi nuovi sono facoltativi, preservando le vecchie schede.
+Il Worker espone al pubblico solo le colonne consentite dalla vista `public_catalog`, senza note riservate, lotto, diario o posizione privata; le scritture admin richiedono la sessione owner Kinde e una versione valida quando applicabile. Gli eventuali nuovi filtri richiedono verifiche sullo schema SQL e sulla proiezione pubblica, senza rendere leggibili colonne private.
 
-**CRITICAL:** la pipeline corrente esegue **CI → Firestore Rules Production → Hosting Production** sullo stesso commit di `main`. Il reconciler usa l'identità WIF Firestore dedicata, riconcilia soltanto le Rules di `(default)`, interrompe il rilascio su drift sconosciuto, verifica con read-back e attende la propagazione quando necessario. Solo dopo una fase Rules riuscita parte Hosting: senza la nuova allowlist i salvataggi che pubblicano i metadati fallirebbero con `permission-denied`. Non saltare questa sequenza, non allargare privilegi e non correggere gli errori rendendo più permissive le Rules.
-
-I test con Firestore Emulator e Chrome E2E locale non dimostrano che le Rules siano attive in produzione o che il login reale funzioni. Nessun popolamento di schede da dati storici, né scritture distruttive sull'inventario live. La rimozione di una soglia climatica impostata in precedenza salva `minColdC: null` nella scheda privata e omette il campo nel catalogo pubblico, evitando filtri basati su valori obsoleti.
+La pipeline di rilascio del nuovo Piantee è **CI con CodeQL/Canonical Verification → merge autorizzato → CI di `main` → eventuale deployment autorizzato del solo Worker `piantee` → smoke browser**. Firestore Rules, WIF Firebase e Hosting Firebase sono infrastrutture abbandonate, non gate correnti. Test SQLite e workerd isolati non provano le API e il login live.
 
 ## Verifica manuale necessaria
 
-Viewport 320/360/390/768/1024+, filtri mobile espansi/chiusi, ricerca con sinonimi e refusi, assenza risultati, URL condiviso dopo reload/back, 0 °C, -5 °C, schede senza clima, autofertilità ignota, raccolta su più mesi, idoneità al vaso sconosciuta, filtri combinati, accessibilità keyboard, creazione e modifica admin senza perdita input, pubblicazione e rollback compatibili con Rules live. Nessuna garanzia E2E senza browser realmente usato.
+Per i filtri **attuali**: viewport 320/360/390/768/1024+, ricerca e categoria, zero risultati, URL condiviso e indietro/avanti, errori API, tastiera, schede senza dati botanici, creazione e modifica admin senza perdita input. Per i filtri **futuri**: 0 °C, -5 °C, autofertilità ignota, raccolta su più mesi, vaso sconosciuto e combinazioni. Ogni evoluzione richiede test isolati, CI e verifica browser distinta; niente scritture di collaudo su D1 reale senza mandato.

@@ -13,4 +13,4 @@
 | [Mobile First](design/mobile-first.md) | Linee guida di layout e accessibilità |
 | [Ricerca fruttifere](design/ricerca-fruttifere.md) | Regole agronomiche e dei filtri |
 
-Le precedenti configurazioni Firebase sono state rimosse dal codice nuovo: non interpretare questa rimozione come cancellazione dei dati o dell'hosting Firebase live.
+Firebase, Vercel e Cloudflare Access non fanno parte della nuova applicazione. Lo storico della migrazione e il progetto Firebase eliminato dall'owner (ancora recuperabile al controllo del 30/11/2026) sono registrati nella documentazione operativa: non interpretare i checkpoint storici come stato corrente.
