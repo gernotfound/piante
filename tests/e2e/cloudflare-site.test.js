@@ -313,6 +313,52 @@ test("area privata: guest bloccato, owner legge solo dati protetti anche su 320p
 });
 
 
+test("logout admin: errore recuperabile e redirect Kinde solo dopo risposta valida", async () => {
+  const page = await browser.newPage();
+  let logoutCalls = 0;
+  const failures = [];
+  page.on("pageerror", error => failures.push(error.message));
+  try {
+    await page.route("**/api/v1/admin/session", route =>
+      route.fulfill(json({ authenticated: true })));
+    await page.route("**/api/v1/admin/specimens?*", route =>
+      route.fulfill(json({ items: [], nextCursor: null })));
+    await page.route("**/api/v1/admin/taxa?*", route =>
+      route.fulfill(json({ items: [], nextCursor: null })));
+    const logoutDestination = "https://piantee-tests.kinde.com/logout?redirect=" +
+      encodeURIComponent(url + "/");
+    await page.route("https://piantee-tests.kinde.com/logout?*", route =>
+      route.fulfill({ status: 200, contentType: "text/html", body: "<h1>Logout Kinde simulato</h1>" }));
+    await page.route("**/api/auth/logout", route => {
+      logoutCalls++;
+      assert.equal(route.request().method(), "POST");
+      const headers = route.request().headers();
+      assert.equal(headers.origin, url);
+      // Chrome può omettere Sec-Fetch-Site nella richiesta intercettata;
+      // il Worker accetta header assente o same-origin, mai cross-site.
+      if (headers["sec-fetch-site"] !== undefined) {
+        assert.equal(headers["sec-fetch-site"], "same-origin");
+      }
+      return route.fulfill(logoutCalls === 1 ?
+        json({ error: { code: "service_unavailable" } }, 503) :
+        json({ logoutUrl: logoutDestination }));
+    });
+
+    await page.goto(url + "/admin.html");
+    await page.getByText("Accesso verificato.").waitFor();
+    const logout = page.getByRole("button", { name: "Esci" });
+    await logout.click();
+    await page.getByText("Non è stato possibile disconnettersi. Riprova.").waitFor();
+    assert.equal(await logout.isEnabled(), true);
+    assert.equal(new URL(page.url()).pathname, "/admin.html");
+    await logout.click();
+    await page.getByRole("heading", { name: "Logout Kinde simulato" }).waitFor();
+    assert.equal(page.url(), logoutDestination);
+    assert.equal(logoutCalls, 2);
+    assert.deepEqual(failures, []);
+  } finally { await page.close(); }
+});
+
 test("admin mobile: aggiunta specie e pianta, reazione a conflitto senza perdere input", async () => {
   const page = await browser.newPage({ viewport: { width: 320, height: 690 } });
   let species = [], plants = [], conflict = false;
