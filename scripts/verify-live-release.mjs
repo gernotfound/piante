@@ -97,7 +97,14 @@ try {
       }
     }
   }
-  console.log(mode + " Piantee: versione " + version.id + "; binding e routing verificati.");
+  if (mode === "preflight") {
+    const annotation = version.annotations || {};
+    const deployedSha = annotation["workers/commit_sha"] ||
+      /^Piantee main ([a-f0-9]{40})$/.exec(annotation["workers/message"] || "")?.[1];
+    // Unknown historic release metadata must never suppress a required deployment.
+    console.log(/^[a-f0-9]{40}$/.test(deployedSha || "") ? deployedSha : "unknown");
+    console.error("Preflight Piantee: binding e routing verificati.");
+  } else console.log("Postdeploy Piantee: versione " + version.id + "; binding, routing e asset verificati.");
 } catch (error) {
   console.error(error instanceof Error ? error.message : "Verifica release non riuscita");
   process.exitCode = 1;
