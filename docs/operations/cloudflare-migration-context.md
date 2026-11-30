@@ -1,3 +1,10 @@
+## 30/11/2026 — Callback Kinde: audit e candidato diagnostico (IN CORSO)
+
+- Baseline remota `main` `9a7095958b03ce8140e7b32bc2ac2eb6c331217f`, Worker `piantee` v4 ancora attivo 100%, D1 `piantee-db` invariato. L'issue #42 resta aperta; la correzione `kid` pubblicata non ha risolto il callback reale.
+- Verifica diretta console Kinde: callback e altri URI corretti; email/password attivo; identità dell'unico utente finale verificata e quattro accessi registrati dal provider. Il vecchio checkpoint *unverified* non rappresenta più lo stato attuale. Nessuna verifica positiva di sessione admin Piantee.
+- GET pubblico OIDC/JWKS Kinde coerente con il codice. Non sono stati letti secret o token. Mancano evidenze per distinguere cookie/scadenza/state, rifiuto dello scambio codice, validazione token o subject owner.
+- Candidato software: diagnostica del callback con motivi *statici* solo lato server, verifiche JWT mantenute e controllo dei claim **dopo** firma valida. Il client continua a ricevere soltanto `authentication_failed` e HTTP 403. Nessun deploy della candidata. Ulteriori evidenze e sequenza di collaudo nel [registro servizi](external-services-register.md).
+
 ## 30/11/2026 — ripresa onboarding Kinde e verifica infrastruttura
 
 - **Kinde, USER-REPORTED e READ-BACK CHROME:** il proprietario dichiara di aver verificato un'email con Kinde e di avere una password memorizzata. La console dell'**utente finale Piantee**, riletta anche dopo un aggiornamento della pagina il 30/11, mostra ancora identità primaria **`unverified`**, `Sign ins: 0`. Possibile verifica dell'account amministrativo Business distinto da quello applicativo; **non** trattare la verifica dell'utente finale come completata. Nessuna password è stata acquisita.
