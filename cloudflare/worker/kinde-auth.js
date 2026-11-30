@@ -181,26 +181,38 @@ export async function handleKindeAuth(request, env, {
   if (url.searchParams.getAll("code").length !== 1) return invalid("code_missing");
   const code = url.searchParams.get("code");
   if (!/^[A-Za-z0-9._~-]{1,2048}$/.test(code)) return invalid("code_format");
+  let response;
   try {
-    const response = await fetcher(cfg.issuer + "/oauth2/token", {
-      method: "POST", redirect: "error",
+    response = await fetcher(cfg.issuer + "/oauth2/token", {
+      // Inspect but never follow an unexpected token-endpoint redirect.
+      method: "POST", redirect: "manual",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ grant_type: "authorization_code",
         client_id: cfg.clientId, client_secret: cfg.clientSecret, code,
         code_verifier: flow.verifier,
         redirect_uri: cfg.site + "/api/auth/callback" }).toString()
     });
-    if (!response.ok) return invalid("token_exchange_http");
-    const body = await response.text();
-    if (body.length > 32000) return invalid("token_response_format");
-    const verified = await verifyId(JSON.parse(body).id_token, cfg, flow.nonce, now, fetcher);
-    if (!verified.claims) return invalid(verified.failure);
-    const { claims } = verified;
+  } catch { return invalid("token_fetch_exception"); }
+  if (!response || typeof response.ok !== "boolean" ||
+      typeof response.text !== "function") return invalid("token_response_invalid");
+  if (response.status >= 300 && response.status < 400) return invalid("token_exchange_redirect");
+  if (!response.ok) return invalid("token_exchange_http");
+  let body;
+  try { body = await response.text(); }
+  catch { return invalid("token_body_exception"); }
+  if (typeof body !== "string" || body.length > 32000) return invalid("token_response_format");
+  let tokenResponse;
+  try { tokenResponse = JSON.parse(body); }
+  catch { return invalid("token_json_invalid"); }
+  const verified = await verifyId(tokenResponse?.id_token, cfg, flow.nonce, now, fetcher);
+  if (!verified.claims) return invalid(verified.failure);
+  const { claims } = verified;
+  try {
     const exp = Math.min(claims.exp, now + MAX_SESSION);
     const session = await seal(cfg, { purpose: "session", sub: cfg.owner,
       iat: now, exp, id: random(16) });
     return redirect(cfg.site + "/admin.html", [
       cookie(FLOW, "", 0), cookie(SESSION, session, exp - now)
     ]);
-  } catch { return invalid("token_exchange_or_session"); }
+  } catch { return invalid("session_create_exception"); }
 }
