@@ -15,7 +15,9 @@ test("cf: worker Piantee, D1 separato e API sempre worker-first", () => {
   assert.match(cf, /name: "piantee"/);
   assert.match(cf, /runWorkerFirst: \["\/api", "\/api\/\*"\]/);
   assert.match(cf, /notFoundHandling: "none"/);
-  assert.match(cf, /DB: bindings\.d1\(\{ name: "piantee-db" \}\)/);
+  assert.match(cf, /DB: bindings\.d1\(\{ name: "piantee-db", id: "f85671bc-a83c-4319-aa0f-503d0a81f042" \}\)/);
+  assert.match(cf, /workersDev: true/);
+  assert.match(cf, /previewUrls: false/);
   for (const name of ["KINDE_ISSUER", "KINDE_SITE_ORIGIN", "KINDE_CLIENT_ID", "KINDE_CLIENT_SECRET", "KINDE_OWNER_SUB", "KINDE_SESSION_KEY"]) {
     assert.match(cf, new RegExp(name + ": bindings\\.secret\\(\\)"));
   }

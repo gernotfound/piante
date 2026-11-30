@@ -4,11 +4,12 @@ on:
     branches: [main]
   push:
     branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: verification-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   check:
     name: Static and unit tests
@@ -89,6 +90,26 @@ jobs:
           set -euo pipefail
           npm run build:cloudflare:cf
           test -d .cloudflare/output/v1
+          mode="$(node -p "require('./.cloudflare/output/v1/config.json').buildContext?.mode ?? ''")"
+          args=(deploy --prebuilt --no-provision --dry-run)
+          if [[ -n "$mode" ]]; then args+=(--mode "$mode"); fi
+          ./node_modules/.bin/cf "${args[@]}"
+      - name: Archivia il Build Output verificato
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        run: |
+          tar -czf "$RUNNER_TEMP/piantee-output.tgz" -C .cloudflare/output v1
+          cd "$RUNNER_TEMP"
+          sha256sum piantee-output.tgz > piantee-output.sha256
+      - name: Conserva il pacchetto della stessa esecuzione
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: piantee-output-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/piantee-output.tgz
+            ${{ runner.temp }}/piantee-output.sha256
+          if-no-files-found: error
+          retention-days: 7
   codeql:
     name: Security / CodeQL
     runs-on: ubuntu-24.04
@@ -133,3 +154,75 @@ jobs:
               exit 1
             fi
           done
+
+  deploy:
+    name: Publish Piantee production
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.canonical.result == 'success' }}
+    needs: [canonical, cloudflare-package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: piantee-production
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout esatto verificato
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Configura Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24.22.0'
+      - name: Installa CLI fissata dal repository, senza credenziali
+        run: npm install --no-audit --no-fund
+      - name: Recupera il pacchetto già verificato
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: piantee-output-${{ github.sha }}
+          path: ${{ runner.temp }}
+      - name: Verifica digest ed estrai
+        run: |
+          set -euo pipefail
+          (cd "$RUNNER_TEMP" && sha256sum -c piantee-output.sha256)
+          mkdir -p .cloudflare/output
+          tar -xzf "$RUNNER_TEMP/piantee-output.tgz" -C .cloudflare/output
+          test -f .cloudflare/output/v1/config.json
+      - name: Verifica main e pubblica il solo Worker Piantee
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PIANTEE_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PIANTEE_CLOUDFLARE_ACCOUNT_ID }}
+          CF_SEND_TELEMETRY: 'false'
+        run: |
+          set -euo pipefail
+          if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo "::error::Configurare le credenziali dedicate nell'environment piantee-production. Nessun deploy effettuato."
+            exit 1
+          fi
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
+            echo "::notice::Main avanzato: questa versione non viene pubblicata."
+            exit 0
+          fi
+          if ! git diff --quiet 1713e028576b7ae9c08dfebb12ccc4659f16a6dc "$GITHUB_SHA" -- cloudflare/migrations; then
+            echo "::error::Schema modificato rispetto al D1 verificato. Richiesta validazione esplicita delle migration prima del rilascio."
+            exit 1
+          fi
+          previous="$(node scripts/verify-live-release.mjs preflight)"
+          if [[ "$GITHUB_EVENT_NAME" != "workflow_dispatch" && "$previous" =~ ^[0-9a-f]{40}$ ]] &&
+             git cat-file -e "$previous^{commit}" 2>/dev/null &&
+             git diff --quiet "$previous" "$GITHUB_SHA" -- cloudflare/site cloudflare/worker cloudflare/migrations cloudflare.config.ts vite.config.mjs scripts/build-cloudflare-site.mjs scripts/prepare-cloudflare-cf.mjs scripts/assemble-cloudflare-output.mjs package.json package-lock.json favicon.svg .github/workflows/ci.yml scripts/verify-live-release.mjs; then
+            echo "::notice::La versione applicativa live è invariata. Nessun nuovo deployment."
+            exit 0
+          fi
+          mode="$(node -p "require('./.cloudflare/output/v1/config.json').buildContext?.mode ?? ''")"
+          args=(deploy --prebuilt --no-provision --message "Piantee main $GITHUB_SHA")
+          if [[ -n "$mode" ]]; then args+=(--mode "$mode"); fi
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
+            echo "::notice::Main avanzato dopo preflight: nessuna pubblicazione."
+            exit 0
+          fi
+          ./node_modules/.bin/cf "${args[@]}"
+          node scripts/verify-live-release.mjs postdeploy
