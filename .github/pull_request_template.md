@@ -20,7 +20,7 @@ Descrivere cosa cambia e perché, distinguendo modifiche estetiche, funzionali e
 ## Rilascio
 
 - [ ] Merge verso `main` autorizzato
-- [ ] Dopo il merge: controllati nuovo SHA di `main` e CI post-merge; deployment del solo Worker `piantee` con autorizzazione separata, se necessario
+- [ ] Dopo il merge: controllati SHA di `main`, CI post-merge e risultato del job automatico `Publish Piantee production` (o motivo dello skip/blocco)
 - [ ] Distinti prove locali, CI, Worker pubblicato e comportamento nel browser reale
 
 > Il repository è pubblico: non registrare token, cookie, valori dei secret Kinde/Cloudflare, dati personali o credenziali amministrative.

@@ -68,7 +68,7 @@ Nel modello corrente la fonte è `cold_source_url` (HTTPS) e l'annotazione `cold
 
 Il Worker espone al pubblico solo le colonne consentite dalla vista `public_catalog`, senza note riservate, lotto, diario o posizione privata; le scritture admin richiedono la sessione owner Kinde e una versione valida quando applicabile. Gli eventuali nuovi filtri richiedono verifiche sullo schema SQL e sulla proiezione pubblica, senza rendere leggibili colonne private.
 
-La pipeline di rilascio del nuovo Piantee è **CI con CodeQL/Canonical Verification → merge autorizzato → CI di `main` → eventuale deployment autorizzato del solo Worker `piantee` → smoke browser**. Firestore Rules, WIF Firebase e Hosting Firebase sono infrastrutture abbandonate, non gate correnti. Test SQLite e workerd isolati non provano le API e il login live.
+La pipeline di rilascio del nuovo Piantee è **CI con CodeQL/Canonical Verification → merge autorizzato → CI di `main` → job automatico di deployment del solo Worker `piantee` → read-back/smoke live**, se il job supera i propri controlli. Un deploy fallito lascia online la versione precedente: non dedurre la pubblicazione dal merge. Firestore Rules, WIF Firebase e Hosting Firebase non sono gate correnti. Test SQLite e workerd isolati non provano le API e il login live.
 
 ## Verifica manuale necessaria
 
