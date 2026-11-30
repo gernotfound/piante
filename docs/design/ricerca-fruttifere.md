@@ -40,7 +40,7 @@ Queste specie sono state discusse nelle chat; non assumere che siano tutte oggi 
 
 ## Ricerca intelligente senza servizi esterni
 
-**Stato implementato:** il catalogo pubblico interroga la vista D1 `public_catalog` via Worker con ricerca `q` nei nomi e nel codice; la categoria è un filtro esatto e il prefisso `#` restringe ai codici. Le stringhe di ricerca sono parametrizzate con wildcard letterali. Non sono implementati come contratto pubblico corrente sinonimi automatici, tolleranza ai refusi, i campi Firebase `searchAliases` o la ricerca sui record privati.
+**Stato implementato:** il catalogo pubblico interroga la vista D1 `public_catalog` via Worker con ricerca `q` nei nomi e nel codice; la categoria è un filtro esatto e il prefisso `#` restringe ai codici. Le stringhe di ricerca sono parametrizzate con wildcard letterali. Non sono implementati come contratto pubblico corrente sinonimi automatici, tolleranza ai refusi o la ricerca sui record privati.
 
 **Candidati futuri, non promesse di disponibilità:** filtri per gruppo botanico, clima, impollinazione, mesi di raccolta o vaso richiedono definizione dei campi pubblicabili D1, API, UI, test e approvazione del prodotto. I filtri attuali del catalogo (`q` e `category`) sono preservati nell'URL dopo l'applicazione.
 
