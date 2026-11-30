@@ -1,3 +1,9 @@
+## 30/11/2026 — Callback live: isolata la fase, non ancora la causa radice
+
+- Un tentativo reale di login del proprietario, osservato nel **Cloudflare Live tail** del solo Worker `piantee` v5, ha prodotto HTTP 403 con `piantee_kinde_callback_rejected` / `token_exchange_or_session`. Il Worker ha quindi superato la validazione di cookie firmato, scadenza del flow, `state` e sintassi del codice OAuth. La versione pubblicata non distingue ancora un'eccezione HTTP in uscita, lettura/JSON del token o firma della sessione. Le verifiche JWT e i rifiuti HTTP del token endpoint hanno categorie distinte. Non sono stati registrati né ripetuti parametri OAuth o dati personali.
+- [PR draft #67](https://github.com/gernotfound/piante/pull/67), candidato SHA `b54fa1a3b1ed13dfe43ceb9b57b78e9636b4971a`: separa queste eccezioni tramite motivi statici non identificanti; redirect del token endpoint mai seguito, risposta al browser sempre 403 generico in caso di errore, firma JWT e owner invariati. Test locali unit/contratti 50/50, workerd/D1 4/4, sintassi/build superati; E2E in CI sullo SHA ancora da confermare. La modifica **non è pubblicata** e non è considerata la soluzione definitiva.
+- Restano obbligatori l'autorizzazione specifica per il merge/deploy della #67, una nuova osservazione del callback via Live dopo la pubblicazione e la verifica della sessione amministrativa nel browser; nessuna scrittura sui dati reali. Aggiornamenti formali nel [registro](external-services-register.md) e nella [issue #42](https://github.com/gernotfound/piante/issues/42). Le indicazioni storiche sottostanti sono checkpoint, non lo stato live.
+
 ## 30/11/2026 — PR #65 in produzione, test di login ancora pendente
 
 - `main` ora `a5d0ab842b32eb6506f80a020757cb673e33feec`, squash merge della [PR #65](https://github.com/gernotfound/piante/pull/65); [CI post-merge #46406436922](https://github.com/gernotfound/piante/actions/runs/46406436922) **6/6 success** sullo SHA pubblicato.
