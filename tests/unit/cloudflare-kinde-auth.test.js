@@ -135,7 +135,11 @@ test("Kinde: state mancante o manipolato, cookie falso, origine alternativa e co
   const f = await fixture(t);
   const pending = await f.start();
   assert.equal((await f.finish(pending, "wrong-state")).status, 403);
-  assert.equal((await f.finish(pending.replace(/.$/, "x"))).status, 403);
+  // The final base64url character has unused bits; change significant HMAC bits.
+  const forgedCookie = pending.replace(/\.([A-Za-z0-9_-])/, (_, first) =>
+    "." + (first === "A" ? "B" : "A"));
+  assert.notEqual(forgedCookie, pending);
+  assert.equal((await f.finish(forgedCookie)).status, 403);
   assert.equal((await f.dispatch("/api/auth/callback?code=abc")).status, 403);
   assert.equal((await f.dispatch("/api/auth/login", { method: "POST" })).status, 405);
   assert.equal((await f.dispatch("/api/auth/logout", { method: "GET" })).status, 405);
