@@ -2,7 +2,8 @@
 
 ## 30/11/2026 — Kinde e Cloudflare, read-back e residui
 
-- **Kinde, conferma proprietario:** email dell'unico utente finale verificata tramite Kinde; password già disponibile al proprietario. Nessun segreto o identificativo personale è riportato qui. Rimangono da verificare direttamente i quattro URI OAuth, la policy di self-signup, i metodi attivi, il flag Live e il primo accesso dal Worker.
+- **Kinde, user-report + read-back console:** il proprietario segnala di aver verificato un'email con Kinde e dispone di password memorizzata; tuttavia il profilo dell'**utente applicativo Piantee** mostra ancora `unverified`, `Sign ins: 0` dopo ricaricamento. Probabile distinzione con l'account Business amministrativo, da chiarire nel primo flusso di autenticazione. Non sono riportati identificativi personali né segreti.
+- **Kinde, UI verificata 30/11:** quattro URI OAuth correttamente persistiti sul dominio Worker finale; Email/Password ON, Email/Code e Username OFF, `Allow self-sign up` OFF, inviti OFF. Production `Not live`: flag indicativo, non necessario al funzionamento del login secondo Kinde (https://docs.kinde.com/build/environments/production-to-live/). Gravatar fallback ON, senza modifiche.
 - **Cloudflare, API GET:** stesso account che ospita TheLogBook; D1 `piantee-db` presente, con tabelle e trigger della migration v2; nessun Worker Piantee pubblicato. Nessuna risorsa, binding, dato o secret è stato modificato. Le quote restano condivise fra i progetti.
 - **GitHub, read-back:** `main` `652599776c96eb057ee0eb294935241ab14f476b`; PR #56 draft, CI SHA `8be9d452` fallita per un test Kinde che altera bit non significativi dell'ultima cifra base64url del cookie. Il candidato modifica il test, non la verifica HMAC applicativa; gate e smoke dell'esatta versione finale ancora necessari.
 
