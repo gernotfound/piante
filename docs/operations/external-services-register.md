@@ -1,5 +1,11 @@
 # Registro dei servizi esterni — Piante
 
+## 30/11/2026 — Primo callback OAuth live fallito (USER-REPORTED / CAUSA NON ANCORA ISOLATA)
+
+- **Evidenza:** dopo l'apertura del login Kinde, il primo accesso dell'owner ha richiesto un codice email e l'impostazione di una password. Il ritorno al percorso `/api/auth/callback` del Worker Piantee ha mostrato `{"error":{"code":"authentication_failed"}}`. La schermata non mostra un accesso amministrativo riuscito. Il codice OAuth temporaneo visibile nell'URL dello screenshot **non è stato copiato, riutilizzato o trascritto** in alcun file o strumento.
+- **Controllo del codice pubblicato (`main` `6a83e990`):** `cloudflare/worker/kinde-auth.js` emette questo errore generico quando non valida il cookie di flusso, il `state`, il codice autorizzativo, lo scambio token, la firma o i claim ID token, incluso il subject dell'unico owner. Il cookie di flusso ha durata massima **300 secondi**; la verifica email e la creazione della password del primo accesso potrebbero averla superata, ma lo screenshot **non prova** né questo né la presenza di un difetto del provider. Nessun valore di segreto è stato letto o modificato per diagnosticare il problema.
+- **Prossima prova non distruttiva:** nuovo avvio da `/admin.html` e completamento del login ora con password già impostata, senza riutilizzare il vecchio indirizzo callback e senza condividere codice, token o password. Se fallisce nuovamente in tempi brevi, isolare con evidenze sicure la fase esatta del callback e verificare il subject autorizzato; nessun indebolimento di nonce, firma, audience o controllo owner.
+
 ## 30/11/2026 — Piantee pubblico su Cloudflare (VERIFIED PROVIDER / PARTIAL AUTHENTICATION)
 
 - **Commit applicativo e CI:** `main` `6a83e990bcadca09bd372c02cd3e36b9b53146b7`, squash merge della [PR #56](https://github.com/gernotfound/piante/pull/56), [CI post-merge #46389835750](https://github.com/gernotfound/piante/actions/runs/46389835750) `success` (6/6). Nessun aggiornamento del codice applicativo rispetto al rilascio di quel commit.
