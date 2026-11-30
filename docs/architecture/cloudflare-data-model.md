@@ -1,3 +1,11 @@
+> **Stato operativo verificato al 30/11/2026 (non una baseline valida indefinitamente).** Le PR [#54](https://github.com/gernotfound/piante/pull/54) e [#55](https://github.com/gernotfound/piante/pull/55) sono integrate in `main`. Le migrations `0001_initial.sql` e `0002_publication_version.sql` risultano applicate a `piantee-db` secondo le verifiche Cloudflare registrate il 18/11/2026; il Worker `piantee` v7 è pubblicato e l'accesso Kinde owner è stato collaudato il 30/11. Le prove di CRUD live, cancellazione controllata e restore restano distinte e non completate. Il contratto SQL effettivo è nei file `cloudflare/migrations/` e nei test, non nei checkpoint storici qui sotto. Vedere [CF-05 #38](https://github.com/gernotfound/piante/issues/38), [CF-08 #41](https://github.com/gernotfound/piante/issues/41) e [CF-09 #42](https://github.com/gernotfound/piante/issues/42).
+
+## Cronologia tecnica precedente — archivio, non stato operativo corrente
+
+Le affermazioni sottostanti su PR draft, migrazioni non applicate e Worker assente sono **fotografie datate al 13–18/11/2026**. Non devono essere usate come istruzioni attuali senza rilettura del codice e dei provider.
+
+---
+
 ## CF-05 gestione dati — candidato PR #54, 18/11/2026
 
 - API owner Kinde: creazione e modifica **taxa**, cultivar ed esemplari; lettura cultivar per specie; pubblicazione e ritiro da catalogo. Solo JSON con validazione, same-origin e sessione owner Kinde. Conflitti con versioni rilevati con compare-and-swap (CAS); i codici esemplare sono prenotati atomicamente con il record tramite D1 batch.

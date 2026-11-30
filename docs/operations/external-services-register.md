@@ -1,6 +1,12 @@
 # Registro dei servizi esterni — Piante
 
-## 30/11/2026 — CF-09: collaudo logout, regressioni isolate candidate (NON DEPLOYED)
+## 30/11/2026 — PR #70 integrata, logout reale verificato (NESSUN NUOVO WORKER)
+
+- **GitHub:** [PR #70](https://github.com/gernotfound/piante/pull/70) squash-merged su `main` `5a1cbc424f38e730e97e686e616dfc4c047de4e0`. Ha cambiato solo test logout/CSRF e documentazione, non codice applicativo Worker, D1, Kinde, secret o configurazioni Cloudflare. [CI candidata #46451413632](https://github.com/gernotfound/piante/actions/runs/46451413632) e [CI post-merge #46454320235](https://github.com/gernotfound/piante/actions/runs/46454320235) **success 6/6** sui rispettivi SHA.
+- **Runtime Chrome 30/11:** l'owner era autenticato su `/admin` («Accesso verificato»); premendo «Esci» il browser è tornato a `/` e il successivo accesso a `/admin` ha richiesto nuovamente Kinde. `GET /api/v1/admin/session` nello stesso Chrome ha restituito `{"error":{"code":"forbidden"}}`. Questo collaudo prova il logout della sessione browser, **non** la revoca server-side di una sua copia preesistente né un nuovo login dopo il logout. Nessun dato personale, token, secret, codice OAuth, `state` o cookie è stato registrato.
+- **Provider e residui:** resta il Worker `piantee` v7 verificato per login/sessione admin, senza nuovo deploy per la #70. CRUD produttivo, nuovo login dopo logout, multi-device e restore **non dimostrati**. La sezione seguente che chiama #70 «draft» è un checkpoint storico precedente al merge. [CF-03 #36](https://github.com/gernotfound/piante/issues/36) e [CF-09 #42](https://github.com/gernotfound/piante/issues/42) mantengono il lavoro residuo; nessuna scrittura al D1 reale, modifica IAM/billing, Firebase o TheLogBook.
+
+## 30/11/2026 — CF-09: collaudo logout, regressioni isolate candidate (CHECKPOINT STORICO, NON DEPLOYED)
 
 - **Stato di partenza:** `main` `0cc376ad9b846310e54981f4678325fb58fc46ad`; Worker `piantee` v7 ancora pubblicato. Nel Chrome reale collegato, `/admin` mostra ancora `Accesso verificato.`. Nessun logout reale eseguito, nessun dato amministrativo creato o alterato.
 - **Audit del contratto:** `POST /api/auth/logout` richiede origine Piantee e un contesto same-origin, restituisce l'URL di logout del solo tenant Kinde e ordina la cancellazione dei cookie `__Host-piantee_session` e `__Host-piantee_flow`. Il client deve gestire un errore temporaneo senza perdere la possibilità di riprovare. Non è stata dimostrata una falla applicativa; mancava una regressione browser dedicata, e il solo controllo unitario delle intestazioni non prova la cancellazione effettiva in Chrome.
