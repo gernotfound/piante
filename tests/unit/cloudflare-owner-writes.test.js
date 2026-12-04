@@ -135,6 +135,35 @@ test("valida input, origini, conflitti, associazioni cultivar e atomicità della
 });
 
 
+test("il gestionale rende leggibili e aggiornabili i dati botanici verificati",async t=>{
+  const f=await fixture(t);
+  const base="/api/v1/admin/";
+  const species=await f.call("POST",base+"taxa",{name:"Mango",kind:"species",cold_min_c:0});
+  assert.equal(species.status,201);
+  const taxonId=species.body.id;
+  assert.equal(f.sql.prepare("SELECT kind,cold_min_c FROM taxa WHERE id=?").get(taxonId).kind,"species");
+  const hybrid=await f.call("PATCH",base+"taxa/"+taxonId,{version:1,kind:"hybrid",growth_habit:"Arboreo"});
+  assert.equal(hybrid.status,200);
+  assert.equal((await f.call("GET",base+"taxa/"+taxonId)).body.kind,"hybrid");
+  const created=await f.call("POST",base+"cultivars",{taxon_id:taxonId,name:"Kent",
+    cold_min_c:0,cold_notes:"Documentata",cold_source_url:"https://example.test/ricerca",pollination:"Da verificare"});
+  assert.equal(created.status,201);
+  const id=created.body.id;
+  const listing=await f.call("GET",base+"cultivars?taxon_id="+taxonId);
+  assert.equal(listing.status,200);
+  assert.equal(listing.body.items.length,1);
+  const entry=listing.body.items[0];
+  assert.equal(entry.pollination,"Da verificare");
+  assert.equal(entry.cold_min_c,0);
+  assert.equal(entry.cold_notes,"Documentata");
+  assert.equal(entry.cold_source_url,"https://example.test/ricerca");
+  const saved=await f.call("PATCH",base+"cultivars/"+id,{version:1,
+    pollination:"Non nota",cold_min_c:-1,cold_notes:"Nuovo riferimento",cold_source_url:null});
+  assert.equal(saved.status,200);
+  assert.equal(saved.body.version,2);
+  assert.equal((await f.call("GET",base+"cultivars?taxon_id="+taxonId)).body.items[0].cold_min_c,-1);
+  assert.equal((await f.call("GET",base+"cultivars?taxon_id="+taxonId,undefined,{},false)).status,403);
+});
 test("lotti: creazione e modifica CAS, specie corretta, dati privati e associazione",async t=>{
   const f=await fixture(t),base="/api/v1/admin/";
   const taxon=await f.call("POST",base+"taxa",{name:"Passiflora"});

@@ -66,6 +66,12 @@
             <h3>Specie o gruppo botanico</h3>
             <label for="new-taxon-name">Nome comune</label>
             <input id="new-taxon-name" name="name" maxlength="120" required placeholder="Es. Avocado">
+            <label for="new-taxon-kind">Tipo botanico</label>
+            <select id="new-taxon-kind" name="kind" required>
+              <option value="unverified">Non verificato</option>
+              <option value="species">Specie</option>
+              <option value="hybrid">Ibrido</option>
+            </select>
             <label for="new-taxon-scientific">Nome scientifico (facoltativo)</label>
             <input id="new-taxon-scientific" name="scientific_name" maxlength="180">
             <label for="new-taxon-category">Categoria (facoltativa)</label>
@@ -108,7 +114,7 @@
             </select>
             <label for="new-specimen-cultivar">Cultivar (facoltativa)</label>
             <select id="new-specimen-cultivar" name="cultivar_id">
-              <option value="">Non specificata / pianta da seme</option>
+              <option value="">Cultivar non specificata</option>
             </select>
             <label for="new-specimen-lot">Lotto di semina (facoltativo)</label>
             <select id="new-specimen-lot" name="seed_lot_id">

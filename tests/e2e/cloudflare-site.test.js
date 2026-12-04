@@ -386,7 +386,8 @@ test("admin mobile: aggiunta specie e pianta, reazione a conflitto senza perdere
       if(conflict) { await route.fulfill(json({error:{code:"conflict"}},409));return; }
       const data=route.request().postDataJSON();
       assert.equal(data.name,"Avocado");
-      species=[{id:"tax-123",name:data.name,version:1}];
+      assert.equal(data.kind,"species");
+      species=[{id:"tax-123",name:data.name,kind:data.kind,version:1}];
       await route.fulfill(json({id:"tax-123",version:1},201));
     });
     await page.route("**/api/v1/admin/cultivars?*", route =>
@@ -404,6 +405,7 @@ test("admin mobile: aggiunta specie e pianta, reazione a conflitto senza perdere
     await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
     await page.locator('[data-create="taxon-create"]').click();
     await page.getByLabel("Nome comune").fill("Avocado");
+    await page.locator("#new-taxon-kind").selectOption("species");
     await page.getByRole("button",{name:"Salva specie"}).click();
     await page.waitForFunction(()=>document.querySelector("#new-specimen-taxon").options.length===2);
     await page.locator('[data-create="specimen-create"]').click();
@@ -569,12 +571,16 @@ test("gestionale responsive: pannelli, bozze, filtri locali, dashboard e modific
     await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
     await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:plants,nextCursor:null})));
     await page.route("**/api/v1/admin/taxa?*",route=>route.fulfill(json({items:[{id:"t1",name:"Avocado",version:1}],nextCursor:null})));
-    await page.route("**/api/v1/admin/taxa/t1",route=>route.fulfill(json({id:"t1",name:"Avocado",version:1})));
-    await page.route("**/api/v1/admin/cultivars?*",route=>route.fulfill(json({items:[{id:"c1",taxon_id:"t1",name:"Bacon",fruit_notes:null,version:cultivarVersion}]})));
+    await page.route("**/api/v1/admin/taxa/t1",route=>route.fulfill(json({id:"t1",name:"Avocado",kind:"species",version:1,growth_habit:"Arboreo",cold_min_c:0})));
+    await page.route("**/api/v1/admin/cultivars?*",route=>route.fulfill(json({items:[{id:"c1",taxon_id:"t1",name:"Bacon",fruit_notes:null,pollination:null,cold_min_c:0,cold_notes:null,cold_source_url:null,version:cultivarVersion}]})));
     await page.route("**/api/v1/admin/cultivars/c1",route=>{
       assert.equal(route.request().method(),"PATCH");
       const body=route.request().postDataJSON();assert.equal(body.version,cultivarVersion);assert.equal(body.name,"Bacon");
       assert.equal(body.fruit_notes,"Frutto di prova");
+      assert.equal(body.pollination,"Impollinazione test");
+      assert.equal(body.cold_min_c,0,"Lo zero non deve diventare un campo vuoto");
+      assert.equal(body.cold_notes,"Fonte sperimentale");
+      assert.equal(body.cold_source_url,"https://example.test/studio");
       return route.fulfill(json({id:"c1",version:++cultivarVersion}));
     });
     await page.goto(url+"/admin.html");
@@ -599,9 +605,11 @@ test("gestionale responsive: pannelli, bozze, filtri locali, dashboard e modific
     await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
     await page.locator('[data-create="taxon-create"]').click();
     await page.getByLabel("Nome comune").fill("Bozza");
+    await page.locator("#new-taxon-kind").selectOption("species");
     await page.locator('[data-create="specimen-create"]').click();
     await page.locator('[data-create="taxon-create"]').click();
     assert.equal(await page.getByLabel("Nome comune").inputValue(),"Bozza");
+    assert.equal(await page.locator("#new-taxon-kind").inputValue(),"species");
     await page.getByRole("button",{name:"Panoramica",exact:true}).click();
     await page.waitForFunction(()=>document.querySelector("#metric-plants").textContent==="2");
     assert.equal(await page.locator("#metric-public").innerText(),"1");
@@ -610,8 +618,14 @@ test("gestionale responsive: pannelli, bozze, filtri locali, dashboard e modific
     assert.equal(await page.locator("#inventory-publication").inputValue(),"private");
     await page.getByRole("button",{name:"Specie e cultivar",exact:true}).click();
     await page.getByRole("button",{name:"Avocado",exact:true}).click();
+    assert.equal(await page.locator('#admin-detail select[name="kind"]').inputValue(),"species");
+    assert.equal(await page.locator('#admin-detail input[name="growth_habit"]').inputValue(),"Arboreo");
     await page.getByRole("button",{name:"Carica cultivar"}).click();
+    assert.equal(await page.locator("#cultivar-c1-cold_min_c").inputValue(),"0");
     await page.locator("#cultivar-c1-fruit_notes").fill("Frutto di prova");
+    await page.locator("#cultivar-c1-pollination").fill("Impollinazione test");
+    await page.locator("#cultivar-c1-cold_notes").fill("Fonte sperimentale");
+    await page.locator("#cultivar-c1-cold_source_url").fill("https://example.test/studio");
     await page.getByRole("button",{name:"Salva cultivar esistente"}).click();
     await page.getByText("Salvato correttamente.").waitFor();
     assert.equal(cultivarVersion,2);

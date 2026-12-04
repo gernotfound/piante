@@ -220,16 +220,6 @@ jobs:
           mode="$(node -p "require('./.cloudflare/output/v1/config.json').buildContext?.mode ?? ''")"
           args=(deploy --prebuilt --no-provision --message "Piantee main $GITHUB_SHA")
           if [[ -n "$mode" ]]; then args+=(--mode "$mode"); fi
-          # --force è ammesso solo per adottare la singola release API storica già verificata.
-          adoption="$(node scripts/verify-live-release.mjs adoption)"
-          case "$adoption" in
-            legacy-api-v7)
-              echo "::notice::Adozione una tantum del Worker Piantee da upload API a cf."
-              args+=(--force)
-              ;;
-            none) ;;
-            *) echo "::error::Stato di adozione Cloudflare inatteso."; exit 1 ;;
-          esac
           if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
             echo "::notice::Main avanzato dopo preflight: nessuna pubblicazione."
             exit 0
