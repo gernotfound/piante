@@ -15,7 +15,7 @@
     "playwright": "1.65.1",
     "cf": "1.0.0-rc.4",
     "@cloudflare/vite-plugin": "2.0.0-rc.4",
-    "vite": "8.3.8"
+    "vite": "8.4.0"
   },
   "engines": {
     "node": ">=24.12.0"
