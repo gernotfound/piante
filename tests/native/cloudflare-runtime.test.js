@@ -2,20 +2,21 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { Miniflare } from "miniflare";
+import { Miniflare, createFetchMock } from "miniflare";
 
 const workerPath = fileURLToPath(new URL("../../cloudflare/worker/index.js", import.meta.url));
 const schema = readFileSync(new URL("../../cloudflare/migrations/0001_initial.sql", import.meta.url), "utf8") + "\n" +
   readFileSync(new URL("../../cloudflare/migrations/0002_publication_version.sql", import.meta.url), "utf8");
 const NOW = "2026-11-13T10:00:00.000Z";
 
-function simulator({ withDb = true, owner = false } = {}) {
+function simulator({ withDb = true, owner = false, fetchMock } = {}) {
   return new Miniflare({
     scriptPath: workerPath,
     modules: true,
     modulesRules: [{ type: "ESModule", include: ["**/*.js"] }],
     // The pinned stable workerd build supports dates up to 2026-08-06.
     compatibilityDate: "2026-08-06",
+    ...(fetchMock ? { fetchMock } : {}),
     ...(withDb ? { d1Databases: { DB: "00000000-0000-4000-8000-000000000047" } } : {}),
     ...(owner ? { bindings: {
       KINDE_ISSUER: "https://piantee-native.kinde.com",
@@ -271,4 +272,48 @@ test("workerd + D1: pubblicazione e ritiro concorrenti hanno una sola ricevuta v
   assert.equal((await write("PUT",base+"specimens/missing/publication",{version:1})).status,404);
   assert.equal((await db.prepare("SELECT version FROM specimens WHERE id=?").bind(id).first()).version,3);
   assert.equal((await db.prepare("SELECT count(*) AS n FROM public_listings").first()).n,0);
+});
+
+
+test("workerd: login Kinde mockato con verifica firma e limite risposta token reale", async t => {
+  const fetchMock = createFetchMock();
+  fetchMock.disableNetConnect();
+  const worker = simulator({ withDb: false, owner: true, fetchMock });
+  t.after(() => worker.dispose());
+  const issuer = "https://piantee-native.kinde.com", site = "https://piantee.example.test";
+  const origin = fetchMock.get(issuer);
+  const key = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048,
+    publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
+  const jwk = await crypto.subtle.exportKey("jwk", key.publicKey);
+  const b64 = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+  async function start() {
+    const login = await worker.dispatchFetch(site + "/api/auth/login", { redirect: "manual" });
+    assert.equal(login.status, 303);
+    return { url: new URL(login.headers.get("Location")),
+      cookie: login.headers.getSetCookie()[0].split(";")[0] };
+  }
+  async function callback(flow) {
+    return worker.dispatchFetch(site + "/api/auth/callback?code=synthetic_code&state=" +
+      encodeURIComponent(flow.url.searchParams.get("state")), { redirect: "manual", headers: { Cookie: flow.cookie } });
+  }
+  origin.intercept({ method: "POST", path: "/oauth2/token" }).reply(200, "x".repeat(32001));
+  const tooLarge = await callback(await start());
+  assert.equal(tooLarge.status, 403);
+  assert.ok(!tooLarge.headers.getSetCookie().some(c => c.startsWith("__Host-piantee_session=")));
+  const flow = await start();
+  const now = Math.floor(Date.now() / 1000);
+  const input = b64({ alg: "RS256", kid: "native:key" }) + "." + b64({
+    iss: issuer, aud: [issuer], azp: "piantee-native", sub: "kp_native_owner12345",
+    nonce: flow.url.searchParams.get("nonce"), iat: now - 2, exp: now + 600
+  });
+  const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key.privateKey, new TextEncoder().encode(input));
+  origin.intercept({ method: "POST", path: "/oauth2/token" }).reply(200,
+    JSON.stringify({ id_token: input + "." + Buffer.from(sig).toString("base64url") }));
+  origin.intercept({ method: "GET", path: "/.well-known/jwks" }).reply(200,
+    JSON.stringify({ keys: [{ ...jwk, kid: "native:key", alg: "RS256", use: "sig" }] }));
+  const accepted = await callback(flow);
+  assert.equal(accepted.status, 303);
+  const session = accepted.headers.getSetCookie().find(c => c.startsWith("__Host-piantee_session="));
+  assert.ok(session);
+  assert.equal((await get(worker, "/api/v1/admin/session", { headers: { Cookie: session.split(";")[0] } })).status, 200);
 });
