@@ -707,6 +707,42 @@ test("admin: associazioni indisponibili o incoerenti impediscono di salvare e il
   }finally{await page.close();}
 });
 
+test("admin: risposta persa dopo il commit consente retry senza seconda creazione",async()=>{
+  const page=await browser.newPage();
+  let firstId=null,posts=0,rows=[];
+  try{
+    await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
+    await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:[],nextCursor:null})));
+    await page.route("**/api/v1/admin/taxa?*",route=>route.fulfill(json({items:rows,nextCursor:null})));
+    await page.route("**/api/v1/admin/taxa",route=>{
+      const body=route.request().postDataJSON();
+      posts++;
+      assert.match(body.id,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      if(!firstId){
+        firstId=body.id;
+        rows=[{id:firstId,name:body.name,kind:body.kind,version:1}];
+        // The simulated server committed, but the client never received its ACK.
+        return route.fulfill(json({error:{code:"service_unavailable"}},503));
+      }
+      assert.equal(body.id,firstId);
+      assert.equal(rows.length,1,"retry must not create another taxon");
+      return route.fulfill(json({id:firstId,version:1},201));
+    });
+    await page.goto(url+"/admin.html");
+    await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
+    await page.locator('[data-create="taxon-create"]').click();
+    await page.getByLabel("Nome comune").fill("Avocado");
+    const save=page.getByRole("button",{name:"Salva specie"});
+    await save.click();
+    await page.getByText(/Esito del salvataggio non confermato/).waitFor();
+    assert.equal(await page.getByLabel("Nome comune").inputValue(),"Avocado");
+    await save.click();
+    await page.getByText("Salvato correttamente.").waitFor();
+    assert.equal(posts,2);
+    assert.equal(rows.length,1);
+  }finally{await page.close();}
+});
+
 test("admin: un HTTP 201 senza ricevuta valida non cancella la bozza né conferma il salvataggio", async()=>{
   const page=await browser.newPage();
   let malformed=true,posts=0,createId=null;
