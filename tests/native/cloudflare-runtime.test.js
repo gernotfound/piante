@@ -287,14 +287,14 @@ test("workerd: login Kinde mockato con verifica firma e limite risposta token re
   const jwk = await crypto.subtle.exportKey("jwk", key.publicKey);
   const b64 = value => Buffer.from(JSON.stringify(value)).toString("base64url");
   async function start() {
-    const login = await worker.dispatchFetch(site + "/api/auth/login");
+    const login = await worker.dispatchFetch(site + "/api/auth/login", { redirect: "manual" });
     assert.equal(login.status, 303);
     return { url: new URL(login.headers.get("Location")),
       cookie: login.headers.getSetCookie()[0].split(";")[0] };
   }
   async function callback(flow) {
     return worker.dispatchFetch(site + "/api/auth/callback?code=synthetic_code&state=" +
-      encodeURIComponent(flow.url.searchParams.get("state")), { headers: { Cookie: flow.cookie } });
+      encodeURIComponent(flow.url.searchParams.get("state")), { redirect: "manual", headers: { Cookie: flow.cookie } });
   }
   origin.intercept({ method: "POST", path: "/oauth2/token" }).reply(200, "x".repeat(32001));
   const tooLarge = await callback(await start());
