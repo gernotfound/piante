@@ -275,6 +275,38 @@ test("workerd + D1: pubblicazione e ritiro concorrenti hanno una sola ricevuta v
 });
 
 
+
+
+test("workerd + D1: il ritiro aggiorna il timestamp senza rompere CAS o paginazione",async t=>{
+  const {worker,db}=await setup(t,{owner:true});
+  const cookie=await ownerSessionCookie();
+  const base="/api/v1/admin/";
+  const write=(method,path,data)=>get(worker,path,{method,headers:{
+    Cookie:cookie,Origin:"https://piantee.example.test","Content-Type":"application/json"
+  },body:JSON.stringify(data)});
+  const taxon=await write("POST",base+"taxa",{name:"Avocado"});
+  assert.equal(taxon.status,201);
+  const plant=await write("POST",base+"specimens",{taxon_id:taxon.body.id});
+  assert.equal(plant.status,201);
+  const id=plant.body.id;
+  const old="2020-01-01T00:00:00.000Z",edited="2024-06-01T00:00:00.000Z";
+  await db.prepare("INSERT INTO public_listings(specimen_id,summary,published_at,updated_at) VALUES (?,?,?,?)")
+    .bind(id,"Pubblicata",old,old).run();
+  await db.prepare("UPDATE specimens SET updated_at=?,version=version+1 WHERE id=?").bind(edited,id).run();
+  const path=base+"specimens/"+id+"/publication";
+  const before=await db.prepare("SELECT version,updated_at FROM specimens WHERE id=?").bind(id).first();
+  assert.equal(before.version,3);
+  assert.equal(before.updated_at,edited);
+  const withdrawal=await write("DELETE",path,{version:3});
+  assert.deepEqual(withdrawal,{status:200,body:{id,published:false,version:4}});
+  const after=await db.prepare("SELECT version,updated_at FROM specimens WHERE id=?").bind(id).first();
+  assert.equal(after.version,4);
+  assert.ok(after.updated_at>edited);
+  assert.equal((await get(worker,"/api/v1/catalog/"+id)).status,404);
+  assert.equal((await write("DELETE",path,{version:4})).status,409);
+  assert.deepEqual(await db.prepare("SELECT version,updated_at FROM specimens WHERE id=?").bind(id).first(),after);
+});
+
 test("workerd: login Kinde mockato con verifica firma e limite risposta token reale", async t => {
   const fetchMock = createFetchMock();
   fetchMock.disableNetConnect();

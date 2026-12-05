@@ -283,3 +283,27 @@ test("la ricevuta di pubblicazione appartiene alla transazione anche se un edit 
   assert.equal((await f.call("PUT",base+"specimens/missing/publication",{version:1})).status,404);
   assert.equal((await f.call("DELETE",base+"specimens/missing/publication",{version:1})).status,404);
 });
+
+
+test("il ritiro conserva la cronologia degli aggiornamenti e il 409 non tocca il record",async t=>{
+  const f=await fixture(t),base="/api/v1/admin/";
+  const taxon=await f.call("POST",base+"taxa",{name:"Mango"});
+  const plant=await f.call("POST",base+"specimens",{taxon_id:taxon.body.id});
+  const id=plant.body.id,old="2020-01-01T00:00:00.000Z";
+  const edited="2024-06-01T00:00:00.000Z";
+  f.sql.prepare("INSERT INTO public_listings(specimen_id,summary,published_at,updated_at) VALUES (?,?,?,?)")
+    .run(id,"Pubblicata",old,old);
+  f.sql.prepare("UPDATE specimens SET updated_at=?,version=version+1 WHERE id=?").run(edited,id);
+  const before=f.sql.prepare("SELECT version,updated_at FROM specimens WHERE id=?").get(id);
+  assert.deepEqual(before,{version:3,updated_at:edited});
+  const withdrawn=await f.call("DELETE",base+"specimens/"+id+"/publication",{version:3});
+  assert.equal(withdrawn.status,200);
+  assert.deepEqual(withdrawn.body,{id,published:false,version:4});
+  const after=f.sql.prepare("SELECT version,updated_at FROM specimens WHERE id=?").get(id);
+  assert.equal(after.version,4);
+  assert.ok(after.updated_at>edited,"La data di modifica non deve tornare alla vecchia pubblicazione");
+  assert.notEqual(after.updated_at,old);
+  assert.equal((await f.call("GET","/api/v1/catalog")).body.items.length,0);
+  assert.equal((await f.call("DELETE",base+"specimens/"+id+"/publication",{version:4})).status,409);
+  assert.deepEqual(f.sql.prepare("SELECT version,updated_at FROM specimens WHERE id=?").get(id),after);
+});

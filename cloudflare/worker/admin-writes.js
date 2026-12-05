@@ -198,16 +198,32 @@ async function publish(db,method,id,data,now) {
       "EXISTS (SELECT 1 FROM specimens WHERE id=? AND version=?)")
       .bind(id,id,expected);
   }
-  // The version trigger and its readback must share one D1 transaction:
-  // a later successful edit must not invalidate this operation's receipt.
-  const results=await db.batch([
-    mutation,
-    db.prepare("SELECT version, EXISTS (SELECT 1 FROM public_listings WHERE specimen_id=?) AS published FROM specimens WHERE id=?").bind(id,id)
-  ]);
-  if(!Array.isArray(results)||results.length!==2||results.some(r=>r?.success!==true)||
+  // The installed DELETE trigger copies the old listing timestamp to the specimen.
+  // Correct it only after a successful DELETE, before the transactional readback.
+  // SQLite changes() excludes the trigger's changes and sees the preceding DELETE.
+  const restoreEditTime=method==="DELETE"
+    ? db.prepare("UPDATE specimens SET updated_at=? WHERE id=? AND version=? AND changes()=1")
+      .bind(now,id,expected+1)
+    : null;
+  const statements=[mutation];
+  if(restoreEditTime)statements.push(restoreEditTime);
+  statements.push(db.prepare(
+    "SELECT version,updated_at,EXISTS (SELECT 1 FROM public_listings WHERE specimen_id=?) AS published FROM specimens WHERE id=?"
+  ).bind(id,id));
+  // The mutation, timestamp correction and version readback share one D1 batch.
+  const results=await db.batch(statements);
+  const readback=Array.isArray(results)?results[results.length-1]:null;
+  if(!Array.isArray(results)||results.length!==statements.length||
+     results.some(r=>r?.success!==true)||
      !Number.isSafeInteger(results[0].meta?.changes)||results[0].meta.changes<0||
-     !Array.isArray(results[1].results)||results[1].results.length>1)throw Error("Unexpected transaction");
-  const rows=results[0].meta.changes,updated=results[1].results[0];
+     !Array.isArray(readback?.results)||readback.results.length>1)
+    throw Error("Unexpected transaction");
+  const rows=results[0].meta.changes,updated=readback.results[0];
+  if(restoreEditTime){
+    const fixed=results[1].meta?.changes;
+    if(!Number.isSafeInteger(fixed)||(rows===0?fixed!==0:fixed!==1))
+      throw Error("Unexpected withdrawal timestamp update");
+  }
   if(updated&&(!Number.isSafeInteger(updated.version)||updated.version<1||
       ![0,1].includes(updated.published)))throw Error("Invalid publication readback");
   if(rows===0){
@@ -217,7 +233,8 @@ async function publish(db,method,id,data,now) {
   }
   // D1 may count trigger changes too; verify the exact version and visibility
   // instead of requiring a single affected row.
-  if(updated?.version!==expected+1||updated.published!==(method==="PUT"?1:0))
+  if(updated?.version!==expected+1||updated.published!==(method==="PUT"?1:0)||
+     (method==="DELETE"&&updated.updated_at!==now))
     throw Error("Publication postcondition mismatch");
   return respond({id,published:method==="PUT",version:updated.version});
 }
