@@ -246,6 +246,39 @@ test("workerd + D1: API scrittura owner, CAS, trigger pubblicazione, rollback su
   assert.equal(JSON.stringify(publicCatalog.body).includes("NOTA PRIVATA GIORNALE"),false);
 });
 
+test("workerd + D1: retry di creazioni con UUID non duplica codici o diario",async t=>{
+  const {worker,db}=await setup(t,{owner:true});
+  const cookie=await ownerSessionCookie(),base="/api/v1/admin/";
+  const write=async(path,data)=>{
+    const response=await get(worker,path,{method:"POST",headers:{
+      Cookie:cookie,Origin:"https://piantee.example.test","Content-Type":"application/json"
+    },body:JSON.stringify(data)});
+    return response;
+  };
+  const taxonBody={id:crypto.randomUUID(),name:"Avocado"};
+  const taxon=await write(base+"taxa",taxonBody);
+  assert.equal(taxon.status,201);
+  assert.deepEqual((await write(base+"taxa",taxonBody)).body,taxon.body);
+  const specimenBody={id:crypto.randomUUID(),taxon_id:taxon.body.id,
+    display_label:"Dal seme"};
+  const simultaneous=await Promise.all([
+    write(base+"specimens",specimenBody),
+    write(base+"specimens",specimenBody)
+  ]);
+  assert.deepEqual(simultaneous.map(result=>result.status),[201,201]);
+  assert.deepEqual(simultaneous[0].body,simultaneous[1].body);
+  const reservation=await db.prepare("SELECT count(*) AS n FROM specimen_code_reservations").first();
+  assert.equal(reservation.n,1);
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM specimens").first()).n,1);
+  const path=base+"specimens/"+specimenBody.id+"/journal";
+  const entry={id:crypto.randomUUID(),kind:"Rinvaso",event_on:"2026-12-05",note:"Privata"};
+  const first=await write(path,entry);
+  assert.equal(first.status,201);
+  assert.deepEqual((await write(path,entry)).body,first.body);
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM journal_entries").first()).n,1);
+  assert.equal((await write(path,{...entry,note:"Tentativo modificato"})).status,409);
+});
+
 test("workerd + D1: pubblicazione e ritiro concorrenti hanno una sola ricevuta valida per versione",async t=>{
   const {worker,db}=await setup(t,{owner:true});
   const cookie=await ownerSessionCookie();
