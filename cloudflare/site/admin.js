@@ -292,6 +292,7 @@ $("logout").addEventListener("click", async () => {
   } catch {
     loggingOut = false;
     $("logout").disabled = false;
+    syncAssociationControls();
     status.textContent = "Non è stato possibile disconnettersi. Riprova.";
   }
 });
@@ -332,16 +333,40 @@ function lockWrite(form) {
   };
 }
 let cultivarPending = false, lotPending = false;
+let cultivarReady = false, lotReady = false;
+const RECORD_ID = /^[A-Za-z0-9_-]{1,96}$/;
 function syncAssociationControls() {
+  const hasTaxon = Boolean($("new-specimen-taxon").value);
   const locked = writing && $("new-specimen-taxon").disabled;
-  $("new-specimen-cultivar").disabled = locked || cultivarPending;
-  $("new-specimen-lot").disabled = locked || lotPending;
+  const pending = cultivarPending || lotPending;
+  const ready = hasTaxon && cultivarReady && lotReady;
+  $("new-specimen-cultivar").disabled = locked || !cultivarReady;
+  $("new-specimen-lot").disabled = locked || !lotReady;
+  $("specimen-save").disabled = writing || loggingOut || !ready;
+  const retry = $("specimen-associations-retry");
+  retry.hidden = !hasTaxon || pending || ready;
+  retry.disabled = writing || loggingOut;
+  $("specimen-association-status").textContent = !hasTaxon || ready ? "" :
+    pending ? "Caricamento delle cultivar e dei lotti…" :
+    "Impossibile verificare tutte le associazioni. Riprova prima di salvare.";
 }
 function writeError(error) {
   if (error.message === "conflict") return "Conflitto: il record è stato modificato o è già presente. Ricarica e verifica prima di riprovare.";
   if (error.message === "invalid_request") return "Controlla i campi e le associazioni inserite.";
   if (error.message === "access_denied") return "Sessione scaduta. Ricarica e accedi nuovamente.";
-  return "Salvataggio non riuscito. I campi compilati sono stati conservati.";
+  // A lost response or a D1 failure after commit is not evidence that no write occurred.
+  return "Esito del salvataggio non confermato. I campi compilati sono stati conservati. Controlla l’inventario o il diario prima di riprovare.";
+}
+function choiceRows(items, labelKey, taxonId = null) {
+  if (!Array.isArray(items) || items.some(item => !item ||
+      typeof item.id !== "string" || !RECORD_ID.test(item.id) ||
+      typeof item[labelKey] !== "string" || !item[labelKey].trim() ||
+      (taxonId !== null && item.taxon_id !== taxonId))) throw new Error("invalid_response");
+  return items.map(item => ({id:item.id,name:item[labelKey]}));
+}
+function validPage(data) {
+  return data && Array.isArray(data.items) && data.items.length <= 40 &&
+    (data.nextCursor === null || (typeof data.nextCursor === "string" && Boolean(data.nextCursor)));
 }
 function choices(select, items, empty) {
   const prior = select.value;
@@ -350,7 +375,10 @@ function choices(select, items, empty) {
   first.value = "";
   first.textContent = empty;
   select.append(first);
+  const seen = new Set();
   for (const data of items) {
+    if (seen.has(data.id)) continue;
+    seen.add(data.id);
     const option = document.createElement("option");
     option.value = data.id;
     option.textContent = data.name;
@@ -368,18 +396,18 @@ async function refreshTaxa() {
       const params = new URLSearchParams({ limit: "40" });
       if (next) params.set("cursor", next);
       const data = await api("/api/v1/admin/taxa?" + params);
-      if (!Array.isArray(data.items)) throw new Error("invalid_response");
-      records.push(...data.items);
+      if (stamp !== taxaRevision) return;
+      if (!validPage(data)) throw new Error("invalid_response");
+      records.push(...choiceRows(data.items, "name"));
       next = data.nextCursor;
       if (next && seen.has(next)) throw new Error("invalid_cursor");
       if (next) seen.add(next);
-    } while (next && records.length < 800);
+    } while (next && records.length < 800 && seen.size < 20);
     if (stamp !== taxaRevision) return;
     if (next) throw new Error("too_many_taxa");
-    const values = records.map(item => ({ id: item.id, name: item.name }));
-    choices($("new-cultivar-taxon"), values, "Seleziona specie");
-    choices($("new-specimen-taxon"), values, "Seleziona specie");
-    choices($("new-lot-taxon"), values, "Seleziona specie");
+    choices($("new-cultivar-taxon"), records, "Seleziona specie");
+    choices($("new-specimen-taxon"), records, "Seleziona specie");
+    choices($("new-lot-taxon"), records, "Seleziona specie");
     refreshCultivars();
     refreshLots();
   } catch {
@@ -390,6 +418,7 @@ async function refreshCultivars() {
   const taxonId = $("new-specimen-taxon").value;
   const stamp = ++cultivarRevision;
   const select = $("new-specimen-cultivar");
+  cultivarReady = false;
   cultivarPending = Boolean(taxonId);
   syncAssociationControls();
   if (!taxonId) {
@@ -399,9 +428,10 @@ async function refreshCultivars() {
   try {
     const data = await api("/api/v1/admin/cultivars?taxon_id=" + encodeURIComponent(taxonId));
     if (stamp !== cultivarRevision || taxonId !== $("new-specimen-taxon").value) return;
-    choices(select, data.items, "Cultivar non specificata");
+    choices(select, choiceRows(data?.items, "name", taxonId), "Cultivar non specificata");
+    cultivarReady = true;
   } catch {
-    if (stamp === cultivarRevision) writeMessage("Cultivar non disponibili. Controlla la connessione.");
+    // Keep the previous selection, but do not mistake a failed read for an empty list.
   } finally {
     if (stamp === cultivarRevision) {
       cultivarPending = false;
@@ -415,7 +445,28 @@ $("new-specimen-taxon").addEventListener("change", () => {
   refreshCultivars();
   refreshLots();
 });
+$("specimen-associations-retry").addEventListener("click", () => {
+  if (writing || loggingOut || cultivarPending || lotPending) return;
+  refreshCultivars();
+  refreshLots();
+});
 
+function validWriteReceipt(path, method, body, saved) {
+  if (!saved || typeof saved.id !== "string" || !RECORD_ID.test(saved.id)) return false;
+  const [table,id,operation] = path.slice("/api/v1/admin/".length).split("/");
+  if (method === "POST") {
+    if (table === "specimens" && operation === "journal") {
+      return saved.specimen_id === id && saved.origin === "manual" &&
+        saved.kind === body.kind && saved.event_on === body.event_on;
+    }
+    return !id && ["taxa","cultivars","seed-lots","specimens"].includes(table) &&
+      saved.version === 1 && (table !== "specimens" || /^[A-HJ-NP-Z2-9]{6}$/.test(saved.code || ""));
+  }
+  if (saved.id !== id || !Number.isSafeInteger(saved.version) || saved.version !== body.version + 1) return false;
+  if (method === "PATCH") return !operation;
+  return table === "specimens" && operation === "publication" &&
+    (method === "PUT" || method === "DELETE") && saved.published === (method === "PUT");
+}
 async function sendWrite(form, path, body, method = "POST") {
   if (writing || loggingOut) return null;
   const unlock = lockWrite(form);
@@ -423,6 +474,7 @@ async function sendWrite(form, path, body, method = "POST") {
   try {
     const saved = await api(path, { method, headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body) });
+    if (!validWriteReceipt(path, method, body, saved)) throw new Error("invalid_receipt");
     writeMessage("Salvato correttamente.");
     return saved;
   } catch (error) {
@@ -458,8 +510,8 @@ formCultivar.addEventListener("submit", async event => {
 });
 formSpecimen.addEventListener("submit", async event => {
   event.preventDefault();
-  if ($("new-specimen-cultivar").disabled || $("new-specimen-lot").disabled) {
-    writeMessage("Attendi il caricamento delle associazioni della specie.");
+  if (writing || loggingOut || !$("new-specimen-taxon").value || !cultivarReady || !lotReady) {
+    writeMessage("Verifica le associazioni della specie prima di salvare.");
     return;
   }
   const data = new FormData(formSpecimen);
@@ -497,6 +549,7 @@ function field(form, key, value, labelText, multiline = false) {
     category:120,description:3000,light:300,water:300,pollination:1000,
     life_stage:80,image_url:2048,summary:2500,photo_url:2048};
   if(maxLengths[key])control.maxLength=key==="source_details" && form.dataset.editType==="specimens" ? 1500 : maxLengths[key];
+  if(key==="kind" && form.dataset.editType!=="taxa")control.maxLength=100;
   if(["name","label","kind","event_on"].includes(key))control.required=true;
   lbl.htmlFor = control.id;
   if (multiline) control.rows = 3;
@@ -522,8 +575,10 @@ function renderTaxonCultivars(taxon) {
   reload.textContent="Carica cultivar";reload.hidden=false;
   const forms=document.createElement("div");forms.className="cultivar-forms";
   section.append(title,note,reload,forms);details.append(section);
+  let editsRevision=0;
   reload.addEventListener("click",async()=>{
     if(!mayReplaceDetail())return;
+    const stamp=editsRevision;
     reload.disabled=true;
     note.textContent="Caricamento…";
     try{
@@ -542,6 +597,8 @@ function renderTaxonCultivars(taxon) {
         formAction(form,"Salva cultivar esistente");
         form.addEventListener("submit",async event=>{
           event.preventDefault();
+          if(writing || loggingOut)return;
+          editsRevision++;
           const fields=Object.fromEntries(new FormData(form));
           const saved=await sendWrite(form,"/api/v1/admin/cultivars/"+encodeURIComponent(item.id),
             {version:item.version,name:String(fields.name).trim(),fruit_notes:String(fields.fruit_notes).trim()||null,
@@ -550,7 +607,6 @@ function renderTaxonCultivars(taxon) {
                cold_notes:String(fields.cold_notes).trim()||null,
                cold_source_url:String(fields.cold_source_url).trim()||null},"PATCH");
           if(!saved)return;
-          if(!Number.isSafeInteger(saved.version)){writeMessage("Salvataggio da verificare. Ricarica la scheda.");form.querySelector('button[type="submit"]').disabled=true;return;}
           item.version=saved.version;
           heading.textContent=String(fields.name).trim();
           detailBaselines.set(form,formSnapshot(form));
@@ -559,7 +615,7 @@ function renderTaxonCultivars(taxon) {
         return form;
       });
       // Do not discard other unsaved forms or an edit typed while the list was loading.
-      if([...forms.querySelectorAll("form")].some(form=>detailBaselines.get(form)!==formSnapshot(form))) {
+      if(writing || stamp!==editsRevision || [...forms.querySelectorAll("form")].some(form=>detailBaselines.get(form)!==formSnapshot(form))) {
         note.textContent="Le modifiche non salvate sono state conservate.";return;
       }
       forms.replaceChildren(...next);
@@ -642,20 +698,12 @@ function renderEditForms(data, type) {
     remove.textContent = "Ritira dal catalogo";
     remove.addEventListener("click", async () => {
       if (!mayReplaceDetail() || !window.confirm("Ritirare la pianta dal catalogo pubblico?")) return;
-      const unlock = lockWrite(publicationForm);
-      try {
-        const response = await api("/api/v1/admin/specimens/" + data.id + "/publication",
-          {method:"DELETE",headers:{"Content-Type":"application/json"},
-            body:JSON.stringify({version:data.version})});
-        if (response.published !== false) throw new Error("unexpected_response");
-        writeMessage("Pianta ritirata dal catalogo.");
-        clearDetails();
-        selectType("specimens", true);
-      } catch(error) {
-        writeMessage(writeError(error));
-      } finally {
-        unlock();
-      }
+      const saved = await sendWrite(publicationForm, "/api/v1/admin/specimens/" + data.id + "/publication",
+        {version:data.version}, "DELETE");
+      if(!saved)return;
+      writeMessage("Pianta ritirata dal catalogo.");
+      clearDetails();
+      selectType("specimens", true);
     });
     publicationForm.append(remove);
   }
@@ -668,6 +716,7 @@ async function refreshLots() {
   const taxonId = $("new-specimen-taxon").value;
   const stamp = ++lotRevision;
   const select = $("new-specimen-lot");
+  lotReady = false;
   lotPending = Boolean(taxonId);
   syncAssociationControls();
   if (!taxonId) {
@@ -682,19 +731,18 @@ async function refreshLots() {
       const params = new URLSearchParams({limit:"40",taxon_id:taxonId});
       if(cursor)params.set("cursor",cursor);
       const data=await api("/api/v1/admin/seed-lots?"+params);
-      if(!Array.isArray(data.items))throw new Error("invalid_response");
-      records.push(...data.items);
+      if(stamp !== lotRevision || taxonId !== $("new-specimen-taxon").value) return;
+      if(!validPage(data))throw new Error("invalid_response");
+      records.push(...choiceRows(data.items, "label", taxonId));
       cursor=data.nextCursor;
       if(cursor && seen.has(cursor))throw new Error("invalid_cursor");
       if(cursor)seen.add(cursor);
-      if(records.length>=800 && cursor)throw new Error("too_many_lots");
+      if(cursor && (records.length>=800 || seen.size>=20))throw new Error("too_many_lots");
     }while(cursor);
-    if (stamp !== lotRevision || taxonId !== $("new-specimen-taxon").value) return;
-    choices(select,records.map(item=>({id:item.id,name:item.label})),"Nessun lotto associato");
+    choices(select,records,"Nessun lotto associato");
+    lotReady = true;
   } catch {
-    if (stamp === lotRevision) {
-      writeMessage("Impossibile verificare i lotti. Controlla la connessione.");
-    }
+    // Preserve the draft; the retry control is shown only when current reads settle.
   } finally {
     if (stamp === lotRevision) {
       lotPending = false;
@@ -762,22 +810,32 @@ function renderJournal(specimen) {
   journalMore.className="button button-secondary";
   journalMore.hidden=true;
   journalMore.textContent="Altri eventi";
-  journalMore.addEventListener("click",loadJournal);
+  journalMore.addEventListener("click",()=>loadJournal());
   section.insertBefore(journalMore,form);
-  let cursor=null, journalRevision=0;
+  let cursor=null, journalRevision=0, restartPending=false;
   const seen=new Set();
   const seenItems=new Set();
-  async function loadJournal(){
+  async function loadJournal(restart=false){
+    if(restart)restartPending=true;
+    const fromStart=restartPending;
     const stamp=++journalRevision;
     journalMore.disabled=true;
     const params=new URLSearchParams({limit:"20"});
-    if(cursor)params.set("cursor",cursor);
+    if(cursor && !fromStart)params.set("cursor",cursor);
     try{
       const result=await api("/api/v1/admin/specimens/"+specimen.id+"/journal?"+params);
       if(stamp!==journalRevision || !section.isConnected)return;
       if(!Array.isArray(result.items) || !(result.nextCursor===null || typeof result.nextCursor==="string") ||
         result.items.some(item=>!item || typeof item.id!=="string") ||
-        (result.nextCursor && seen.has(result.nextCursor)))throw new Error("invalid_response");
+        (!fromStart && result.nextCursor && seen.has(result.nextCursor)))throw new Error("invalid_response");
+      // A confirmed new entry requires a fresh first page, but a failed read
+      // must not erase the previously observed events or lose the retry target.
+      if(fromStart){
+        list.replaceChildren();
+        seen.clear();
+        seenItems.clear();
+        restartPending=false;
+      }
       for(const item of result.items) {
         if(seenItems.has(item.id))continue;
         seenItems.add(item.id);
@@ -808,12 +866,7 @@ function renderJournal(specimen) {
     form.elements.namedItem("kind").value="";
     form.elements.namedItem("note").value="";
     detailBaselines.set(form, formSnapshot(form));
-    list.replaceChildren();
-    cursor=null;
-    seen.clear();
-    seenItems.clear();
-    journalMore.hidden=true;
-    await loadJournal();
+    await loadJournal(true);
   });
   loadJournal();
 }

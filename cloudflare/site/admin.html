@@ -113,20 +113,22 @@
               <option value="">Seleziona specie</option>
             </select>
             <label for="new-specimen-cultivar">Cultivar (facoltativa)</label>
-            <select id="new-specimen-cultivar" name="cultivar_id">
+            <select id="new-specimen-cultivar" name="cultivar_id" disabled>
               <option value="">Cultivar non specificata</option>
             </select>
             <label for="new-specimen-lot">Lotto di semina (facoltativo)</label>
-            <select id="new-specimen-lot" name="seed_lot_id">
+            <select id="new-specimen-lot" name="seed_lot_id" disabled>
               <option value="">Nessun lotto associato</option>
             </select>
+            <p id="specimen-association-status" role="status" aria-live="polite"></p>
+            <button type="button" id="specimen-associations-retry" class="button button-secondary" hidden>Riprova associazioni</button>
             <label for="new-specimen-label">Etichetta (facoltativa)</label>
             <input id="new-specimen-label" name="display_label" maxlength="180" placeholder="Es. Avocado vaso 60 L">
             <label for="new-specimen-location">Posizione privata (facoltativa)</label>
             <input id="new-specimen-location" name="private_location" maxlength="500">
             <label for="new-specimen-notes">Note interne (facoltative)</label>
             <textarea id="new-specimen-notes" name="internal_notes" maxlength="10000" rows="3"></textarea>
-            <button class="button button-primary" type="submit">Salva pianta</button>
+            <button class="button button-primary" id="specimen-save" type="submit" disabled>Salva pianta</button>
           </form>
         </div>
       </section>
