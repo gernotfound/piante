@@ -298,7 +298,8 @@ test("workerd + D1: il ritiro aggiorna il timestamp senza rompere CAS o paginazi
   assert.equal(before.version,3);
   assert.equal(before.updated_at,edited);
   const withdrawal=await write("DELETE",path,{version:3});
-  assert.deepEqual(withdrawal,{status:200,body:{id,published:false,version:4}});
+  assert.equal(withdrawal.status,200);
+  assert.deepEqual(withdrawal.body,{id,published:false,version:4});
   const after=await db.prepare("SELECT version,updated_at FROM specimens WHERE id=?").bind(id).first();
   assert.equal(after.version,4);
   assert.ok(after.updated_at>edited);

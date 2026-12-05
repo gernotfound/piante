@@ -295,7 +295,8 @@ test("il ritiro conserva la cronologia degli aggiornamenti e il 409 non tocca il
     .run(id,"Pubblicata",old,old);
   f.sql.prepare("UPDATE specimens SET updated_at=?,version=version+1 WHERE id=?").run(edited,id);
   const before=f.sql.prepare("SELECT version,updated_at FROM specimens WHERE id=?").get(id);
-  assert.deepEqual(before,{version:3,updated_at:edited});
+  assert.equal(before.version,3);
+  assert.equal(before.updated_at,edited);
   const withdrawn=await f.call("DELETE",base+"specimens/"+id+"/publication",{version:3});
   assert.equal(withdrawn.status,200);
   assert.deepEqual(withdrawn.body,{id,published:false,version:4});
