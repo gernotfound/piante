@@ -1,12 +1,13 @@
 # Piantee — modello dati D1
 
-**Modello adottato:** SQL Cloudflare D1 `piantee-db` in giurisdizione UE. Schema nei file `cloudflare/migrations/0001_initial.sql` e `0002_publication_version.sql`; test in `tests/contracts/cloudflare-schema.test.js` e `tests/native/cloudflare-runtime.test.js`. Secondo il read-back provider del 18/11/2026 entrambe le migration sono state applicate. Una query aggregata di sola lettura del 05/12/2026 ha confermato **zero record in tutte le dieci tabelle** (`meta.changes=0`): fotografia datata, non garanzia futura.
+**Modello implementato:** SQL Cloudflare D1 `piantee-db` in giurisdizione UE. Il contratto dello schema è in `cloudflare/migrations/0001_initial.sql` e `0002_publication_version.sql`, verificato da `tests/contracts/cloudflare-schema.test.js` e `tests/native/cloudflare-runtime.test.js`. Lo schema v2 definisce tre trigger di pubblicazione; la loro applicazione effettiva al D1 reale, con data e prove provider, appartiene al [registro servizi](../operations/external-services-register.md), non si deduce dal solo codice.
 
 ## Tabelle e visibilità
 
 | Tabella/vista | Funzione e confine |
 | --- | --- |
-| `taxa`, `taxon_aliases` | Profili botanici, nomi alternativi e classificazioni ancora incerte; visibilità pubblica solo attraverso esemplari effettivamente pubblicati |
+| `taxa` | Profili botanici e classificazioni ancora incerte; alcuni campi sono visibili solo nella proiezione degli esemplari pubblicati |
+| `taxon_aliases` | Nomi alternativi e possibili sinonimie: **schema predisposto**, non inclusi oggi nella vista `public_catalog`, nella ricerca pubblica o nel CRUD owner |
 | `cultivars` | Cultivar collegate a un taxon; mai assegnare al semenzale la cultivar del frutto madre per inferenza |
 | `taxon_harvest_months`, `cultivar_harvest_months` | Mesi esplicitamente documentati da 1 a 12, senza stime automatiche |
 | `seed_lots` | Lotti e provenienza, incluse informazioni private del seme e note riservate |
@@ -16,19 +17,19 @@
 | `public_listings` | Atto esplicito di pubblicazione e relativo riepilogo/foto |
 | `public_catalog` | **Vista SQL pubblica** limitata ai campi consentiti; esclude lotto, provenienza, posizione, note interne e diario |
 
-Campi botanici o agronomici non verificati rimangono `NULL`; `taxa.kind='unverified'` permette di creare un profilo senza inventare la specie. La registrazione manuale di cultivar, temperatura minima o impollinazione richiede evidenza adeguata; una fonte per la rusticità non deve diventare automaticamente una promessa commerciale.
+**Schema predisposto ≠ funzione disponibile:** `taxon_aliases` e le due tabelle dei mesi di raccolta non sono esposte attualmente da route di ricerca/filtri pubblici, né sono gestite dai percorsi di modifica CRUD attuali. L'API pubblica ricerca soltanto nome, nome scientifico, cultivar e codice, con filtro per categoria. Non promettere sinonimi, impollinazione, raccolta o idoneità al vaso come filtri già operativi.
+
+Campi botanici o agronomici non verificati rimangono `NULL`; `taxa.kind='unverified'` permette di creare un profilo senza inventare la specie. La registrazione manuale di cultivar, temperatura minima o impollinazione richiede evidenza adeguata; una fonte per la rusticità non deve diventare automaticamente una promessa commerciale. Questo è un vincolo editoriale: il Worker valida tipo/intervallo di `cold_min_c` e formato HTTPS di `cold_source_url`, ma **non** impone che la fonte sia compilata insieme al valore.
 
 ## Invarianti da preservare
 
 - Foreign key, vincoli `UNIQUE`/`CHECK` e chiavi composte mantengono coerenti specie, cultivar, lotti e piante. I test sintetici provano anche collisioni e casi `INSERT OR REPLACE`.
 - Un codice riservato è associato atomicamente all'esemplare e non si modifica/ricicla. Non presumere che trigger e vincoli sopravvivano a `DROP TABLE` o che un restore vecchio preservi la storia delle prenotazioni successive.
 - Il diario è immutabile: una pianta con eventi non può essere eliminata mediante i percorsi SQL previsti. La futura eliminazione richiede una decisione esplicita che eviti la perdita di osservazioni.
-- Aggiornamenti gestionali con `version`/CAS: se `UPDATE ... WHERE version=?` cambia zero righe, il Worker deve distinguere conflitto e record mancante. `0002_publication_version.sql` aggiorna anche la versione dell'esemplare alla pubblicazione/ritiro.
+- Aggiornamenti gestionali con `version`/CAS: se `UPDATE ... WHERE version=?` cambia zero righe, il Worker deve distinguere conflitto e record mancante. `0002_publication_version.sql` aggiorna anche la versione dell'esemplare alla pubblicazione/ritiro. Il trigger SQL del ritiro scrive `OLD.updated_at` e può retrodatare l'inventario: il Worker deve ripristinare il timestamp coerente **nello stesso batch D1**, solo dopo un DELETE riuscito ([PR #95](https://github.com/gernotfound/piante/pull/95)). Conservare tale invariante quando cambiano trigger, ordinamenti o cursori.
 - La vista `public_catalog` riflette i profili tramite join; il ritiro elimina la riga pubblica, e le risposte API sono `no-store`. L'API pubblica usa query parametrizzate e una seconda allowlist di serializzazione.
 - Filtri e ricerche correnti usano `LIKE` con wildcard escapate, filtro categoria `NOCASE` ASCII e paginazione keyset. Per dataset molto più grandi verificare il piano di query; FTS5 non è in uso.
 
 ## Verifiche e operazioni remote
 
 Test SQLite/workerd e Chrome E2E con dati fittizi **non** provano persistenza remota, comportamento multi-device, backup o restore. Il D1 produttivo non va popolato per collaudi senza mandato specifico. Prima di accumulare dati non ricreabili, valutare con il proprietario un piano di protezione/recupero e la riconciliazione dei codici dopo un eventuale restore ([CF-08 #41](https://github.com/gernotfound/piante/issues/41)). Per il primo uso e le verifiche mancanti: [CF-09 #42](https://github.com/gernotfound/piante/issues/42).
-
-Lo storico delle vecchie candidate, delle migrazioni ancora non applicate e dell'assenza iniziale del Worker rimane nel [documento prima della pulizia](https://github.com/gernotfound/piante/blob/d00f83dea953865c44f24c6882b17e556e45cb6f/docs/architecture/cloudflare-data-model.md), senza valenza di stato attuale.

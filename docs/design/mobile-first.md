@@ -17,7 +17,7 @@ Usare immagini autentiche del singolo esemplare, soltanto da URL HTTPS confermat
 ## Comportamento da preservare
 
 - Progettare a partire da **320 CSS px**; nessun overflow orizzontale, input leggibili (16 px), aree di tocco generalmente di almeno 44 px, gestione della safe area e preferenza per il movimento ridotto. Verificare zoom, rotazione, tastiera virtuale e schermi bassi.
-- **Layout effettivo al 30/11 dopo PR #76:** catalogo a una colonna, due da 600 px e tre da 1000 px; filtri orizzontali da 760 px. Il gestionale ha Panoramica, Inventario, Aggiungi e logout nella navigazione inferiore mobile e laterale da 1000 px. Inventario include piante, specie/cultivar e lotti.
+- **Layout implementato (riconfermare in CSS/HTML se cambiano):** catalogo a una colonna, due da 600 px e tre da 1000 px; filtri orizzontali da 760 px. Il gestionale ha Panoramica, Inventario, Aggiungi e logout nella navigazione inferiore mobile e laterale da 1000 px. Inventario include piante, specie/cultivar e lotti.
 - I moduli di creazione sono separati e restano montati al cambio di tipo; filtri e ordinamento dell'inventario operano **solo sulle pagine già caricate**. La panoramica effettua letture API limitate e indica se i conteggi sono parziali. La modifica delle cultivar riguarda nome, caratteristiche del frutto, impollinazione, temperatura minima, note sul freddo e relativa fonte: l'API privata espone tutti questi campi. Un valore numerico pari a zero non va confuso con un valore assente.
 - Il catalogo legge solo `public_catalog`: ricerca testuale e categoria si applicano al submit, non mentre l'utente digita. I filtri **applicati** vivono nell'URL e sopravvivono ad avanti/indietro; i campi **non applicati** non devono essere sovrascritti dalle risposte asincrone.
 - Schede pubbliche con codice esemplare e dati ammessi dalla vista SQL; note interne, lotti e diario non sono pubblicabili. La lista vuota è un risultato valido; errori D1/API richiedono un messaggio distinto e il comando per riprovare.
@@ -26,6 +26,6 @@ Usare immagini autentiche del singolo esemplare, soltanto da URL HTTPS confermat
 
 ## Verifiche
 
-In CI: `npm run check`, `npm test`, `npm run test:browser`, `npm run test:cloudflare` e packaging Cloudflare, CodeQL e Canonical Verification sullo SHA candidato. I test browser isolati verificano viewport da 320 a 1440 CSS px e alcune regressioni del catalogo e dell'area privata; non provano schermi fisici, login Kinde reale o scritture D1 live.
+I test browser isolati in CI verificano viewport da 320 a 1440 CSS px e alcune regressioni del catalogo e dell'area privata; i gate obbligatori sono definiti dal [workflow](../../.github/workflows/ci.yml). I test non provano schermi fisici, login Kinde reale o scritture D1 live.
 
 Prima di dichiarare conclusa una release UX: controllare visivamente almeno 320/360/390/430/768/1024/1440 px, zoom e tastiera, menu, moduli con dati non salvati, pagina vuota/errore, filtro URL, login/logout e interazioni touch. Dichiarare esplicitamente qualsiasi controllo non svolto.
