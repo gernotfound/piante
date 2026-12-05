@@ -14,6 +14,6 @@ Catalogo botanico pubblico e gestionale personale con una sola identità amminis
 
 `npm run check`, `npm run build`, `npm test`, `npm run test:browser`, `npm run build:cloudflare:cf`, `npm run test:cloudflare`.
 
-La build Cloudflare è verificata in CI, non pubblica automaticamente senza credenziali di deployment. Nessun server di sviluppo pubblico. Per stato e configurazione live fare riferimento al [registro servizi](docs/operations/external-services-register.md), non dedurre il deployment dalla presenza del codice.
+La build locale Cloudflare non pubblica risorse. Su GitHub, il workflow `main` pubblica automaticamente il solo Worker `piantee` **dopo** Canonical Verification con credenziali dedicate, senza eseguire migrazioni D1. Nessun sito di sviluppo pubblico. Per lo stato live e le limitazioni dei collaudi consultare il [registro servizi](docs/operations/external-services-register.md); codice, CI e deployment non provano da soli il funzionamento autenticato.
 
 L'accesso amministrativo usa Kinde, email/password e **un solo account** creato manualmente. Registrazione pubblica disabilitata. Campi botanici sconosciuti non vengono inventati, note private non entrano nella vista pubblica e le fotografie devono corrispondere alla pianta reale.

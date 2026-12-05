@@ -210,7 +210,7 @@ async function cultivars(db,search){
   const keys=[...search.keys()];
   if(keys.length>1||(keys.length===1&&keys[0]!=="taxon_id"))throw new Invalid();
   const filter=search.has("taxon_id")?ident(search.get("taxon_id")):null;
-  const sql="SELECT id,taxon_id,name,fruit_notes,version FROM cultivars "+
+  const sql="SELECT id,taxon_id,name,fruit_notes,pollination,cold_min_c,cold_notes,cold_source_url,version FROM cultivars "+
     (filter?"WHERE taxon_id=? ":"")+"ORDER BY name COLLATE NOCASE,id LIMIT 201";
   const result=await db.prepare(sql).bind(...(filter?[filter]:[])).all();
   if(result?.success!==true||!Array.isArray(result.results)||result.results.length>200)
