@@ -12,24 +12,32 @@ function database(){
   const sql=new DatabaseSync(":memory:");
   sql.exec("PRAGMA foreign_keys=ON;");
   sql.exec(v1+"\n"+v2);
+  const executors=new WeakMap();
   const d1={
     prepare(text){
       const stm=sql.prepare(text);
       return {
         bind(...args){
-          return {
+          const execute=()=>{
+            if(stm.columns().length)return {success:true,results:stm.all(...args),meta:{changes:0}};
+            const info=stm.run(...args);
+            return {success:true,results:[],meta:{changes:info.changes}};
+          };
+          const bound={
             async first(){return stm.get(...args)??null;},
             async all(){return {success:true,results:stm.all(...args)};},
-            async run(){const info=stm.run(...args);return {success:true,meta:{changes:info.changes}};}
+            async run(){return execute();}
           };
+          executors.set(bound,execute);
+          return bound;
         }
       };
     },
     async batch(statements){
       sql.exec("BEGIN");
       try{
-        const result=[];
-        for(const stm of statements)result.push(await stm.run());
+        // D1 executes all prepared statements without an intervening JS await.
+        const result=statements.map(stm=>executors.get(stm)());
         sql.exec("COMMIT");
         return result;
       }catch(e){sql.exec("ROLLBACK");throw e;}
@@ -228,4 +236,50 @@ test("diario: inserimento manuale append-only, lettura privata, vincolo esemplar
   assert.equal(f.sql.prepare("SELECT count(*) AS n FROM journal_entries").get().n,2);
   assert.equal((await f.call("GET","/api/v1/catalog")).body.items.length,0);
   assert.throws(()=>f.sql.prepare("DELETE FROM journal_entries").run(),/append-only/);
+});
+
+test("la ricevuta di pubblicazione appartiene alla transazione anche se un edit successivo precede la risposta",async t=>{
+  const f=await fixture(t),base="/api/v1/admin/";
+  const taxon=await f.call("POST",base+"taxa",{name:"Mango"});
+  const plant=await f.call("POST",base+"specimens",{taxon_id:taxon.body.id});
+  assert.equal(plant.status,201);
+  const id=plant.body.id,path=base+"specimens/"+id+"/publication";
+  let interleave=true,interleavings=0;
+  const advance=()=>{
+    if(!interleave)return;
+    interleave=false;
+    interleavings++;
+    f.sql.prepare("UPDATE specimens SET version=version+1,display_label=? WHERE id=?").run("Edit successivo",id);
+  };
+  // Inject a committed concurrent edit at the boundary of the D1 call. The
+  // former run()+first() path reads the later version, while batch() already
+  // contains the transaction's snapshot.
+  const db=f.d1;
+  f.env.DB={
+    prepare(sql){
+      const statement=db.prepare(sql);
+      return {bind(...args){
+        const bound=statement.bind(...args);
+        if(!/^(INSERT INTO|DELETE FROM) public_listings/.test(sql))return bound;
+        const run=bound.run.bind(bound);
+        bound.run=async()=>{const result=await run();advance();return result;};
+        return bound;
+      }};
+    },
+    async batch(statements){const result=await db.batch(statements);advance();return result;}
+  };
+  const pub=await f.call("PUT",path,{version:1,summary:"Pubblicata"});
+  assert.deepEqual(pub,{status:200,body:{id,published:true,version:2}});
+  assert.equal(interleavings,1);
+  assert.equal(f.sql.prepare("SELECT version FROM specimens WHERE id=?").get(id).version,3);
+  assert.equal((await f.call("PUT",path,{version:2,summary:"Obsoleta"})).status,409);
+  interleave=true;
+  const withdrawn=await f.call("DELETE",path,{version:3});
+  assert.deepEqual(withdrawn,{status:200,body:{id,published:false,version:4}});
+  assert.equal(interleavings,2);
+  assert.equal(f.sql.prepare("SELECT version FROM specimens WHERE id=?").get(id).version,5);
+  assert.equal((await f.call("GET","/api/v1/catalog")).body.items.length,0);
+  assert.equal((await f.call("DELETE",path,{version:5})).status,409);
+  assert.equal((await f.call("PUT",base+"specimens/missing/publication",{version:1})).status,404);
+  assert.equal((await f.call("DELETE",base+"specimens/missing/publication",{version:1})).status,404);
 });

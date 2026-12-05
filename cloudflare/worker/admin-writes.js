@@ -182,28 +182,43 @@ async function patch(db,table,id,data,now) {
 async function publish(db,method,id,data,now) {
   checkKeys(data,method==="PUT"?["version","summary","photo_url"]:["version"],["version"]);
   const expected=version(data.version);
-  let rows;
+  let mutation;
   if(method==="PUT"){
     const summary=text(data.summary??null,2500),photo=uri(data.photo_url??null);
-    rows=await changed(db,
+    mutation=db.prepare(
       "INSERT INTO public_listings(specimen_id,summary,photo_url,published_at,updated_at) "+
       "SELECT id,?,?,?,? FROM specimens WHERE id=? AND version=? "+
       "ON CONFLICT(specimen_id) DO UPDATE SET summary=excluded.summary,"+
       "photo_url=excluded.photo_url,updated_at=excluded.updated_at "+
-      "WHERE EXISTS (SELECT 1 FROM specimens WHERE id=excluded.specimen_id AND version=?)",
-      [summary,photo,now,now,id,expected,expected]);
+      "WHERE EXISTS (SELECT 1 FROM specimens WHERE id=excluded.specimen_id AND version=?)")
+      .bind(summary,photo,now,now,id,expected,expected);
   } else {
-    rows=await changed(db,
+    mutation=db.prepare(
       "DELETE FROM public_listings WHERE specimen_id=? AND "+
-      "EXISTS (SELECT 1 FROM specimens WHERE id=? AND version=?)",
-      [id,id,expected]);
+      "EXISTS (SELECT 1 FROM specimens WHERE id=? AND version=?)")
+      .bind(id,id,expected);
   }
-  // D1 counts the version-bump trigger in meta.changes. Only zero changes
-  // can be treated as a missed write; confirm the postcondition explicitly.
-  if(rows===0)await versionAfterMiss(db,"specimens",id,expected);
-  if(rows<0 || !Number.isSafeInteger(rows))throw Error("Unexpected write count");
-  const updated=await db.prepare("SELECT version FROM specimens WHERE id=?").bind(id).first();
-  if(updated?.version!==expected+1)throw Error("Publication version mismatch");
+  // The version trigger and its readback must share one D1 transaction:
+  // a later successful edit must not invalidate this operation's receipt.
+  const results=await db.batch([
+    mutation,
+    db.prepare("SELECT version, EXISTS (SELECT 1 FROM public_listings WHERE specimen_id=?) AS published FROM specimens WHERE id=?").bind(id,id)
+  ]);
+  if(!Array.isArray(results)||results.length!==2||results.some(r=>r?.success!==true)||
+     !Number.isSafeInteger(results[0].meta?.changes)||results[0].meta.changes<0||
+     !Array.isArray(results[1].results)||results[1].results.length>1)throw Error("Unexpected transaction");
+  const rows=results[0].meta.changes,updated=results[1].results[0];
+  if(updated&&(!Number.isSafeInteger(updated.version)||updated.version<1||
+      ![0,1].includes(updated.published)))throw Error("Invalid publication readback");
+  if(rows===0){
+    if(!updated)throw new NotFound();
+    if(updated.version!==expected||(method==="DELETE"&&updated.published===0))throw new Conflict();
+    throw Error("Unexpected publication write count");
+  }
+  // D1 may count trigger changes too; verify the exact version and visibility
+  // instead of requiring a single affected row.
+  if(updated?.version!==expected+1||updated.published!==(method==="PUT"?1:0))
+    throw Error("Publication postcondition mismatch");
   return respond({id,published:method==="PUT",version:updated.version});
 }
 async function cultivars(db,search){
