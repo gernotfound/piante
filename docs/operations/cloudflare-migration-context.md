@@ -15,12 +15,12 @@
 - **Adozione della CLI Cloudflare:** la [PR #81](https://github.com/gernotfound/piante/pull/81) usò eccezionalmente `--force` per adottare un Worker storico pubblicato tramite Script API; la [PR #88](https://github.com/gernotfound/piante/pull/88) ha eliminato il bypass. I conflitti di versione richiedono indagine, non riuso di `--force`.
 - **Integrità della pubblicazione:** la [PR #92](https://github.com/gernotfound/piante/pull/92) ha riunito mutazione CAS e read-back in un `DB.batch()` transazionale. Nel trigger D1 di ritiro, `OLD.updated_at` poteva retrodatare l'ordinamento dell'inventario: [PR #95](https://github.com/gernotfound/piante/pull/95) corregge `specimens.updated_at` **nello stesso batch**, dopo un DELETE riuscito, senza cambiare schema o versioni oltre il contratto. La ricevuta descrive l'operazione senza presumere che altri editor non intervengano successivamente. Rimane distinto il rischio di risposta persa dopo commit, soprattutto nelle creazioni senza protocollo idempotente completo (CF-05).
 
-**Evidenze datate da non estendere:** login/logout Chrome 30/11, API sessione owner positiva, smoke anonimi e read-back delle release successive, D1 con dieci tabelle vuote al controllo 05/12. Nessuna di queste prove dimostra un nuovo login owner dopo la release #95, CRUD Production, restore o UX su dispositivi fisici. Per SHA, deployment, binding, date e metriche utilizzare il [registro servizi](external-services-register.md).
+**Confine delle evidenze:** i precedenti login/logout, gli smoke anonimi, i read-back e le letture D1 sono prove **datate** conservate nel [registro servizi](external-services-register.md). Non dimostrano un nuovo login owner sulla release applicativa corrente, CRUD Production, restore o UX su dispositivi fisici; confrontare sempre SHA del codice, deployment e prove browser.
 
 ## Legacy e separazione dei progetti
 
-- Il vecchio Firebase `piante-a617e` è stato eliminato dall'owner il 30/11/2026; il provider lo indicava **ancora recuperabile** al controllo. Non chiamarlo cancellato definitivamente, non ripristinarlo e non riattivare Hosting, Firestore Rules, Auth o WIF senza mandato specifico.
-- Vercel non risultava avere un progetto Piantee negli account collegati osservati, senza prova dell'assenza universale. Cloudflare Access è stato scartato a favore di Kinde.
+- Il precedente progetto Firebase **non è una dipendenza del Fresh Start**. La dismissione del progetto nel provider e la cancellazione definitiva sono fatti distinti: lo stato storico e i limiti delle prove sono nel [registro servizi](external-services-register.md). Non ripristinare né riattivare Firebase Hosting, Firestore Rules, Auth o WIF senza mandato specifico.
+- Vercel e Cloudflare Access **non sono servizi adottati**. Il registro delimita l'ambito delle verifiche provider; non creare risorse sulla base di configurazioni storiche.
 - TheLogBook non è legacy Piantee e non va modificato. La separazione di risorse e segreti è obbligatoria. Per stato e limiti provider vedere il [registro servizi](external-services-register.md).
 
 ## Lavoro ancora aperto

@@ -1,12 +1,13 @@
 # Piantee — modello dati D1
 
-**Modello implementato:** SQL Cloudflare D1 `piantee-db` in giurisdizione UE. Il contratto dello schema è in `cloudflare/migrations/0001_initial.sql` e `0002_publication_version.sql`, verificato da `tests/contracts/cloudflare-schema.test.js` e `tests/native/cloudflare-runtime.test.js`. Le migration SQL sono state osservate applicate al D1 reale, inclusi i tre trigger di pubblicazione; consultare il [registro servizi](../operations/external-services-register.md) per data, prove provider e stato dei dati, non deducibile dal solo schema.
+**Modello implementato:** SQL Cloudflare D1 `piantee-db` in giurisdizione UE. Il contratto dello schema è in `cloudflare/migrations/0001_initial.sql` e `0002_publication_version.sql`, verificato da `tests/contracts/cloudflare-schema.test.js` e `tests/native/cloudflare-runtime.test.js`. Lo schema v2 definisce tre trigger di pubblicazione; la loro applicazione effettiva al D1 reale, con data e prove provider, appartiene al [registro servizi](../operations/external-services-register.md), non si deduce dal solo codice.
 
 ## Tabelle e visibilità
 
 | Tabella/vista | Funzione e confine |
 | --- | --- |
-| `taxa`, `taxon_aliases` | Profili botanici, nomi alternativi e classificazioni ancora incerte; visibilità pubblica solo attraverso esemplari effettivamente pubblicati |
+| `taxa` | Profili botanici e classificazioni ancora incerte; alcuni campi sono visibili solo nella proiezione degli esemplari pubblicati |
+| `taxon_aliases` | Nomi alternativi e possibili sinonimie: **schema predisposto**, non inclusi oggi nella vista `public_catalog`, nella ricerca pubblica o nel CRUD owner |
 | `cultivars` | Cultivar collegate a un taxon; mai assegnare al semenzale la cultivar del frutto madre per inferenza |
 | `taxon_harvest_months`, `cultivar_harvest_months` | Mesi esplicitamente documentati da 1 a 12, senza stime automatiche |
 | `seed_lots` | Lotti e provenienza, incluse informazioni private del seme e note riservate |
