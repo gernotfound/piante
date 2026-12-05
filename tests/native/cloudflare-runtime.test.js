@@ -244,3 +244,31 @@ test("workerd + D1: API scrittura owner, CAS, trigger pubblicazione, rollback su
   assert.equal(JSON.stringify(publicCatalog.body).includes("LOTTO NON PUBBLICO"),false);
   assert.equal(JSON.stringify(publicCatalog.body).includes("NOTA PRIVATA GIORNALE"),false);
 });
+
+test("workerd + D1: pubblicazione e ritiro concorrenti hanno una sola ricevuta valida per versione",async t=>{
+  const {worker,db}=await setup(t,{owner:true});
+  const cookie=await ownerSessionCookie();
+  const base="/api/v1/admin/";
+  const write=(method,path,data)=>get(worker,path,{method,headers:{
+    Cookie:cookie,Origin:"https://piantee.example.test","Content-Type":"application/json"
+  },body:JSON.stringify(data)});
+  const taxon=await write("POST",base+"taxa",{name:"Avocado"});
+  assert.equal(taxon.status,201);
+  const plant=await write("POST",base+"specimens",{taxon_id:taxon.body.id});
+  assert.equal(plant.status,201);
+  const id=plant.body.id,path=base+"specimens/"+id+"/publication";
+  const publish=await Promise.all(["Prima","Seconda"].map(summary=>write("PUT",path,{version:1,summary})));
+  assert.deepEqual(publish.map(x=>x.status).sort(),[200,409]);
+  assert.deepEqual(publish.find(x=>x.status===200).body,{id,published:true,version:2});
+  const listed=await get(worker,"/api/v1/catalog/"+id);
+  assert.equal(listed.status,200);
+  assert.ok(["Prima","Seconda"].includes(listed.body.summary));
+  const withdraw=await Promise.all([write("DELETE",path,{version:2}),write("DELETE",path,{version:2})]);
+  assert.deepEqual(withdraw.map(x=>x.status).sort(),[200,409]);
+  assert.deepEqual(withdraw.find(x=>x.status===200).body,{id,published:false,version:3});
+  assert.equal((await get(worker,"/api/v1/catalog/"+id)).status,404);
+  assert.equal((await write("DELETE",path,{version:3})).status,409);
+  assert.equal((await write("PUT",base+"specimens/missing/publication",{version:1})).status,404);
+  assert.equal((await db.prepare("SELECT version FROM specimens WHERE id=?").bind(id).first()).version,3);
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM public_listings").first()).n,0);
+});
