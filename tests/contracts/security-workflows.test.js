@@ -35,7 +35,9 @@ test("Dipendenze aggiornate settimanalmente", () => {
 });
 
 test("Il rilascio usa solo main verificato e lo stesso pacchetto, senza credenziali nelle PR", () => {
-  const deployment = ci.slice(ci.indexOf("  deploy:\n"));
+  const sections = ci.split(/  deploy:\r?\n/);
+  assert.equal(sections.length, 2, "Il job di pubblicazione deve comparire una volta");
+  const deployment = sections[1];
   assert.match(deployment, /needs: \[canonical, cloudflare-package\]/);
   assert.match(deployment, /github\.ref == 'refs\/heads\/main'/);
   assert.match(deployment, /github\.event_name != 'pull_request'/);
@@ -45,15 +47,6 @@ test("Il rilascio usa solo main verificato e lo stesso pacchetto, senza credenzi
   assert.match(deployment, /deploy --prebuilt --no-provision/);
   assert.match(deployment, /verify-live-release\.mjs preflight/);
   assert.match(deployment, /verify-live-release\.mjs postdeploy/);
-  assert.doesNotMatch(deployment, /secrets-file|migrations apply/);
-  const adoption = deployment.indexOf('adoption="$(node scripts/verify-live-release.mjs adoption)"');
-  const legacyArm = deployment.indexOf("legacy-api-v7)", adoption);
-  const force = deployment.indexOf("args+=(--force)", legacyArm);
-  const normalArm = deployment.indexOf("none) ;;", force);
-  const rejection = deployment.indexOf('*) echo "::error::Stato di adozione Cloudflare inatteso."; exit 1 ;;', normalArm);
-  assert.ok(adoption >= 0 && legacyArm > adoption && force > legacyArm &&
-    normalArm > force && rejection > normalArm, "Override ammesso solo dal guard della release legacy");
-  assert.equal((deployment.match(/args\+=\(--force\)/g) || []).length, 1);
-
-  assert.doesNotMatch(ci.slice(0,ci.indexOf("  deploy:\n")), /PIANTEE_CLOUDFLARE_API_TOKEN/);
+  assert.doesNotMatch(deployment, /--force|secrets-file|migrations apply/);
+  assert.doesNotMatch(sections[0], /PIANTEE_CLOUDFLARE_API_TOKEN/);
 });

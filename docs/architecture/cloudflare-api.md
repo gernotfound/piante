@@ -25,7 +25,7 @@ Il Worker seleziona solo colonne pubbliche della vista e ricostruisce ogni JSON 
 
 | Area | Operazioni disponibili nel Worker |
 | --- | --- |
-| Taxa e cultivar | Elenco/dettaglio di taxa; creazione e modifica con validazione. Elenco, creazione e modifica cultivar associate a un taxon |
+| Taxa e cultivar | Elenco/dettaglio di taxa; creazione e modifica con validazione. Elenco, creazione e modifica cultivar associate a un taxon. La lista privata cultivar comprende nome, note del frutto, impollinazione, temperatura minima, note sul freddo, URL della fonte e versione CAS: i campi sono gestiti solo dopo verifica Kinde owner |
 | Esemplari | Elenco/dettaglio privati, creazione e modifica, prenotazione atomica del codice, pubblicazione e ritiro dalla vista pubblica |
 | Lotti di semina | Elenco/dettaglio, creazione e modifica con controllo versione/CAS, collegamento a taxon coerente |
 | Diario | Elenco paginato e aggiunta eventi manuali append-only per esemplare; nessuna cancellazione del diario tramite API |
@@ -36,7 +36,7 @@ Le scritture richiedono JSON valido e controlli `Origin`/`Sec-Fetch-Site`, con e
 
 Le PR [#54](https://github.com/gernotfound/piante/pull/54), [#55](https://github.com/gernotfound/piante/pull/55), [#69](https://github.com/gernotfound/piante/pull/69) sono integrate; sulla v7 del solo Worker `piantee` sono stati osservati login Kinde owner, sessione autenticata e logout browser (prove separate del 30/11). **Non sono stati provati** CRUD su D1 reale, recovery, revoca server-side di cookie copiati, più dispositivi o la stessa procedura dopo un nuovo deployment. [CF-09 #42](https://github.com/gernotfound/piante/issues/42) resta aperta.
 
-I test `tests/contracts/`, `tests/native/cloudflare-runtime.test.js` e `tests/e2e/cloudflare-site.test.js` usano dati sintetici, SQLite/workerd locale e Chrome isolato. Non costituiscono prove di login reale o di configurazione provider. Per un nuovo rilascio servono gate CodeQL/Canonical Verification sull'esatto SHA, merge autorizzato, CI post-merge, deployment esplicitamente autorizzato e smoke runtime distinti.
+I test `tests/contracts/`, `tests/native/cloudflare-runtime.test.js` e `tests/e2e/cloudflare-site.test.js` usano dati sintetici, SQLite/workerd locale e Chrome isolato. Non costituiscono prove di login reale o di configurazione provider. Per un nuovo rilascio servono gate CodeQL/Canonical Verification sull'esatto SHA, squash merge con autorizzazione specifica, CI post-merge, deployment automatico sul solo Worker Piantee dopo i gate e smoke runtime distinti. Il proprietario ha autorizzato il deploy automatico degli aggiornamenti applicativi, non nuove migrazioni D1 o operazioni sui dati reali.
 
 La build attuale con `npm run build:cloudflare:cf` crea l'output Cloudflare `.cloudflare/output/v1` (toolchain `rc.4` introdotta dalla [PR #75](https://github.com/gernotfound/piante/pull/75)) ed esegue `cf workers check --prebuilt`; non pubblica risorse. Il packaging va verificato con le dipendenze dell'esatto `main` candidato, non usando un vecchio `v0` presente in checkpoint precedenti.
 

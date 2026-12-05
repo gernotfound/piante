@@ -79,21 +79,32 @@ test("Build Output: rifiuta asset aggiuntivi non autorizzati", () => {
   }
 });
 
-test("Build Output: non segue un symlink al posto del manifest", () => {
+function symlinkOrSkip(t, target, link, type) {
+  try { symlinkSync(target, link, type); return true; }
+  catch (error) {
+    if (process.platform === "win32" && error.code === "EPERM") {
+      t.skip("Il sistema Windows non consente la creazione del symlink: test di sicurezza obbligatorio su Linux CI");
+      return false;
+    }
+    throw error;
+  }
+}
+
+test("Build Output: non segue un symlink al posto del manifest", t => {
   const f = buildFixture();
   try {
     const manifest = join(f.base, "config.json");
     const other = join(f.root, "other.json");
     writeFileSync(other, "{}");
     rmSync(manifest);
-    symlinkSync(other, manifest);
+    if (!symlinkOrSkip(t, other, manifest)) return;
     assert.throws(f.run);
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }
 });
 
-test("Build Output: non riscrive una directory di destinazione collegata altrove", () => {
+test("Build Output: non riscrive una directory di destinazione collegata altrove", t => {
   const f = buildFixture();
   try {
     const external = join(f.root, "external");
@@ -101,7 +112,7 @@ test("Build Output: non riscrive una directory di destinazione collegata altrove
     writeFileSync(join(external, "sentinel"), "intatto");
     const output = join(f.root, ".cloudflare", "output");
     mkdirSync(dirname(output), { recursive: true });
-    symlinkSync(external, output, "dir");
+    if (!symlinkOrSkip(t, external, output, "dir")) return;
     assert.throws(f.run);
     assert.equal(readFileSync(join(external, "sentinel"), "utf8"), "intatto");
   } finally {

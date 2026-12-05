@@ -393,13 +393,13 @@ async function refreshCultivars() {
   cultivarPending = Boolean(taxonId);
   syncAssociationControls();
   if (!taxonId) {
-    choices(select, [], "Non specificata / pianta da seme");
+    choices(select, [], "Cultivar non specificata");
     return;
   }
   try {
     const data = await api("/api/v1/admin/cultivars?taxon_id=" + encodeURIComponent(taxonId));
     if (stamp !== cultivarRevision || taxonId !== $("new-specimen-taxon").value) return;
-    choices(select, data.items, "Non specificata / pianta da seme");
+    choices(select, data.items, "Cultivar non specificata");
   } catch {
     if (stamp === cultivarRevision) writeMessage("Cultivar non disponibili. Controlla la connessione.");
   } finally {
@@ -410,7 +410,7 @@ async function refreshCultivars() {
   }
 }
 $("new-specimen-taxon").addEventListener("change", () => {
-  choices($("new-specimen-cultivar"), [], "Non specificata / pianta da seme");
+  choices($("new-specimen-cultivar"), [], "Cultivar non specificata");
   choices($("new-specimen-lot"), [], "Nessun lotto associato");
   refreshCultivars();
   refreshLots();
@@ -437,6 +437,7 @@ formTaxon.addEventListener("submit", async event => {
   const data = new FormData(formTaxon);
   const saved = await sendWrite(formTaxon, "/api/v1/admin/taxa", {
     name: String(data.get("name")).trim(),
+    kind: String(data.get("kind")),
     scientific_name: String(data.get("scientific_name")).trim() || null,
     category: String(data.get("category")).trim() || null
   });
@@ -481,22 +482,28 @@ formSpecimen.addEventListener("submit", async event => {
 function field(form, key, value, labelText, multiline = false) {
   const lbl = document.createElement("label");
   lbl.textContent = labelText;
-  const control = document.createElement(multiline ? "textarea" : "input");
+  const control = document.createElement(key === "kind" && form.dataset.editType === "taxa" ? "select" : multiline ? "textarea" : "input");
+  if (key === "kind" && form.dataset.editType === "taxa") {
+    for (const [value,name] of [["unverified","Non verificato"],["species","Specie"],["hybrid","Ibrido"]]) {
+      const option=document.createElement("option");option.value=value;option.textContent=name;control.append(option);
+    }
+  }
   control.name = key;
   control.id = form.dataset.fieldPrefix ? form.dataset.fieldPrefix + "-" + key : "edit-" + key;
-  const maxLengths={name:120,kind:100,label:120,source_details:2000,
+  const maxLengths={name:120,label:120,source_details:2000,propagation_method:120,
+    growth_habit:300,cold_notes:2000,cold_source_url:2048,
     source_cultivar_label:200,private_notes:10000,internal_notes:10000,fruit_notes:3000,
     display_label:180,private_location:500,note:10000,scientific_name:180,
     category:120,description:3000,light:300,water:300,pollination:1000,
     life_stage:80,image_url:2048,summary:2500,photo_url:2048};
-  if(maxLengths[key])control.maxLength=maxLengths[key];
+  if(maxLengths[key])control.maxLength=key==="source_details" && form.dataset.editType==="specimens" ? 1500 : maxLengths[key];
   if(["name","label","kind","event_on"].includes(key))control.required=true;
   lbl.htmlFor = control.id;
   if (multiline) control.rows = 3;
   if (key === "sown_on") control.type = "date";
   if (key === "cold_min_c") { control.type = "number"; control.step = "any"; control.min = "-90"; control.max = "70"; }
-  if (key === "image_url" || key === "photo_url") control.type = "url";
-  control.value = value === null || value === undefined ? "" : String(value);
+  if (key.endsWith("_url") || key === "image_url" || key === "photo_url") control.type = "url";
+  control.value = value === null || value === undefined ? (key === "kind" && form.dataset.editType === "taxa" ? "unverified" : "") : String(value);
   form.append(lbl, control);
 }
 function formAction(form, text) {
@@ -528,12 +535,20 @@ function renderTaxonCultivars(taxon) {
         const heading=document.createElement("h3");heading.textContent=item.name;form.append(heading);
         field(form,"name",item.name,"Nome cultivar");
         field(form,"fruit_notes",item.fruit_notes,"Caratteristiche del frutto",true);
+        field(form,"pollination",item.pollination,"Impollinazione",true);
+        field(form,"cold_min_c",item.cold_min_c,"Temperatura minima documentata (°C)");
+        field(form,"cold_notes",item.cold_notes,"Note sulla resistenza al freddo",true);
+        field(form,"cold_source_url",item.cold_source_url,"Fonte temperatura HTTPS");
         formAction(form,"Salva cultivar esistente");
         form.addEventListener("submit",async event=>{
           event.preventDefault();
           const fields=Object.fromEntries(new FormData(form));
           const saved=await sendWrite(form,"/api/v1/admin/cultivars/"+encodeURIComponent(item.id),
-            {version:item.version,name:String(fields.name).trim(),fruit_notes:String(fields.fruit_notes).trim()||null},"PATCH");
+            {version:item.version,name:String(fields.name).trim(),fruit_notes:String(fields.fruit_notes).trim()||null,
+               pollination:String(fields.pollination).trim()||null,
+               cold_min_c:fields.cold_min_c===""?null:Number(fields.cold_min_c),
+               cold_notes:String(fields.cold_notes).trim()||null,
+               cold_source_url:String(fields.cold_source_url).trim()||null},"PATCH");
           if(!saved)return;
           if(!Number.isSafeInteger(saved.version)){writeMessage("Salvataggio da verificare. Ricarica la scheda.");form.querySelector('button[type="submit"]').disabled=true;return;}
           item.version=saved.version;
@@ -560,6 +575,7 @@ function renderEditForms(data, type) {
   for (const old of root.querySelectorAll(".admin-edit-form")) old.remove();
   const form = document.createElement("form");
   form.className = "admin-form admin-edit-form";
+  form.dataset.editType = type;
   form.noValidate = false;
   const title = document.createElement("h3");
   title.textContent = "Modifica scheda";
@@ -569,12 +585,14 @@ function renderEditForms(data, type) {
     ["source_cultivar_label","Cultivar del frutto sorgente"],["private_notes","Note private",true],
     ["sown_on","Data semina"]
   ] : type === "taxa" ? [
-    ["name","Nome comune"], ["scientific_name","Nome scientifico"],
+    ["name","Nome comune"], ["kind","Tipo botanico"], ["scientific_name","Nome scientifico"],
     ["category","Categoria"], ["description","Descrizione",true],
-    ["light","Esposizione"], ["water","Acqua"],
-    ["pollination","Impollinazione",true], ["cold_min_c","Minima documentata (°C)"]
+    ["growth_habit","Portamento"], ["light","Esposizione"], ["water","Acqua"],
+    ["pollination","Impollinazione",true], ["cold_min_c","Minima documentata (°C)"],
+    ["cold_notes","Note sulla resistenza al freddo",true], ["cold_source_url","Fonte temperatura HTTPS"]
   ] : [
     ["display_label","Etichetta"],["life_stage","Stato della pianta"],
+    ["propagation_method","Metodo di propagazione"],["source_details","Provenienza",true],
     ["private_location","Posizione privata"],["internal_notes","Note interne",true],
     ["sown_on","Data semina"],["image_url","Foto HTTPS"]
   ];
