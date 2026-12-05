@@ -33,5 +33,3 @@ Campi botanici o agronomici non verificati rimangono `NULL`; `taxa.kind='unverif
 ## Verifiche e operazioni remote
 
 Test SQLite/workerd e Chrome E2E con dati fittizi **non** provano persistenza remota, comportamento multi-device, backup o restore. Il D1 produttivo non va popolato per collaudi senza mandato specifico. Prima di accumulare dati non ricreabili, valutare con il proprietario un piano di protezione/recupero e la riconciliazione dei codici dopo un eventuale restore ([CF-08 #41](https://github.com/gernotfound/piante/issues/41)). Per il primo uso e le verifiche mancanti: [CF-09 #42](https://github.com/gernotfound/piante/issues/42).
-
-Lo storico delle vecchie candidate, delle migrazioni ancora non applicate e dell'assenza iniziale del Worker rimane nel [documento prima della pulizia](https://github.com/gernotfound/piante/blob/d00f83dea953865c44f24c6882b17e556e45cb6f/docs/architecture/cloudflare-data-model.md), senza valenza di stato attuale.

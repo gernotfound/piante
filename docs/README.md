@@ -22,5 +22,3 @@
 - **Contratti applicativi:** `cloudflare/worker/`, `cloudflare/site/`, migrazioni SQL, configurazioni e test sono le evidenze del comportamento del codice sullo SHA esaminato. I documenti di architettura e design ne spiegano invarianti e requisiti, ma non sostituiscono il codice.
 - **Stato live:** interrogare il provider competente. Il registro dei servizi esterni conserva **prove datate**, non certifica lo stato futuro e non va usato per dedurre che una PR sia già in produzione.
 - **Decisioni e lavori aperti:** il contesto migrazione conserva motivazioni non ovvie; l'[EPIC #32](https://github.com/gernotfound/piante/issues/32) indirizza alle issue con checklist e criteri di chiusura. PR e commit conservano lo storico senza trasformarlo in istruzioni correnti.
-
-Firebase, Vercel e Cloudflare Access non fanno parte del runtime adottato. Per lo stato del progetto legacy e dei servizi esterni consultare il registro aggiornato con data e limiti, senza inferire la cancellazione definitiva dal solo repository.

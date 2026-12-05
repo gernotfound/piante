@@ -2,17 +2,13 @@
 
 **Proposte UX nate il 06/11/2026, non implementazione confermata.** La priorità alle fruttifere e le categorie più ricche sono proposte da distinguere dallo stato attuale del Worker/D1. I filtri per **impollinazione, mesi di raccolta e coltivazione in vaso** sono requisiti di prodotto approvati ma **non sono implementati** come filtri pubblici nel Fresh Start Cloudflare; la definizione concreta di campi, comportamento, priorità e verifiche rimane in [CF-04 #37](https://github.com/gernotfound/piante/issues/37). Nessun dato Firebase viene importato.
 
-## Benchmark consultato il 2026-11-06
+## Fonti botaniche (consultate il 06/11/2026)
 
-- [Vendita Piante Online](https://www.venditapianteonline.it/categoria-prodotto/orto-frutteto-cucina/piante-da-frutto/): filtri per resistenza al gelo con soglie in °C, esposizione, altezza, fogliame.
-- [Ingegnoli](https://www.ingegnoli.it/ita/piante/piante-da-frutto): tipologie fruttifere, autofertilità, fruttificazione, forme nane e colonnari.
-- [Promesse de Fleurs](https://www.promessedefleurs.it/alberi-da-frutto.html): resistenza al freddo, altezza adulta e adattamento al giardino.
-- [Food Forest Nursery](https://www.foodforestnursery.com/shop/fruit-trees/): zone di rusticità, ore di freddo, impollinazione, epoca di raccolta, coltivazione in vaso.
-- [RHS hardiness](https://www.rhs.org.uk/advice/rhs-hardiness-rating): fasce di rusticità indicative, fortemente influenzate dalle condizioni concrete.
-- [UC IPM avocado](https://ipm.ucanr.edu/home-and-landscape/avocado-site-selection/): tolleranza diversa per cultivar, esposizione, durata del freddo e stato della pianta.
-- [UCANR semenzali](https://ucanr.edu/county/cooperative-extension-ventura-county/growing-avocado-seed): da seme non si ottiene in generale un'identica varietà clonale.
+- [RHS — rusticità delle piante](https://www.rhs.org.uk/advice/rhs-hardiness-rating): le classi climatiche sono indicative e dipendono dalle condizioni di coltivazione.
+- [UC IPM — scelta del sito per avocado](https://ipm.ucanr.edu/home-and-landscape/avocado-site-selection/): cultivar, esposizione e durata del freddo influiscono sulla tolleranza.
+- [UCANR — avocado da seme](https://ucanr.edu/county/cooperative-extension-ventura-county/growing-avocado-seed): i semenzali non riproducono necessariamente una cultivar clonale.
 
-Non copiare immagini, descrizioni o database dei vivai; i riferimenti sono spunti UX e di affidabilità delle informazioni.
+Queste fonti non sostituiscono la verifica delle caratteristiche della singola pianta; non copiare immagini o descrizioni di terzi.
 
 ## Classificazione
 
@@ -21,22 +17,9 @@ Gruppo principale, non esclusivamente botanico:
 - **Orto e tuberi**: piante coltivate soprattutto per radici, tuberi o altri organi non-frutti.
 - **Altre piante**: ornamentali, aromatiche, succulente non classificate fra le fruttifere e altre.
 
-La **forma di crescita** è un asse indipendente (albero, arbusto, rampicante, erbacea, succulenta). Una succulenta può anche essere una fruttifera. Questi gruppi sono una proposta UX: lo schema D1 corrente espone `category` e `growth_habit`, non i campi legacy `plantGroup` e `fruitType`.
+La **forma di crescita** è un asse indipendente (albero, arbusto, rampicante, erbacea, succulenta). Una succulenta può anche essere una fruttifera. Questi gruppi sono una proposta UX: lo schema D1 corrente espone `category` e `growth_habit`, non una tassonomia pubblica più articolata.
 
-Esempi dalle conversazioni precedenti (non inventario live verificato):
-
-| Pianta menzionata | Gruppo proposto | Tipo / forma | Cautela |
-|---|---|---|---|
-| Avocado da seme di un frutto Hass | Piante da frutto | Tropicali e subtropicali / albero | Non assegnare la cultivar Hass al semenzale senza conferma |
-| Passiflora edulis | Piante da frutto | Tropicali e subtropicali / rampicante | Non confondere con altre Passiflora rustiche |
-| Passiflora ligularis | Piante da frutto | Tropicali e subtropicali / rampicante | Specie distinta da edulis |
-| Fico d'India (Opuntia) | Piante da frutto | Mediterranee / succulenta | Non inventare cultivar, pezzatura o dolcezza |
-| Batata | Orto e tuberi | Erbacea | Parte raccolta: radice tuberizzata |
-| Topinambur | Orto e tuberi | Erbacea | Parte raccolta: tubero |
-| Aloe spp. | Altre piante | Succulenta | Identificazione e uso alimentare non accertati |
-| Cotone | Altre piante | Erbacea / fibrosa | Capsula botanica non implica pianta fruttifera alimentare |
-
-Queste specie sono state discusse nelle chat; non assumere che siano tutte oggi coltivate, vendute o pubblicate. Nessuna riga D1 va creata automaticamente a partire dalle chat.
+**Nessun dato ricavato dalle vecchie conversazioni costituisce inventario commerciale.** Le classificazioni proposte richiedono identificazione botanica e conferma del proprietario: non creare automaticamente taxa, cultivar o esemplari nel D1, né attribuire al semenzale la cultivar del frutto madre.
 
 ## Ricerca intelligente senza servizi esterni
 
@@ -66,7 +49,7 @@ Nel modello corrente la fonte è `cold_source_url` (HTTPS) e l'annotazione `cold
 
 ## Confine fra proposta e implementazione
 
-Lo schema conserva alias e mesi di raccolta, ma la vista `public_catalog` e la ricerca pubblica non li usano come filtri. L'API attuale supporta solo testo/codice e categoria; vedi [contratto API](../architecture/cloudflare-api.md) e [schema D1](../architecture/cloudflare-data-model.md). Ogni filtro aggiuntivo richiede una decisione sulla semantica, i dati pubblicabili e le verifiche di privacy/accessibilità; non aggiungere campi o servizi a pagamento per il solo fatto che erano presenti nella vecchia proposta Firebase.
+Lo schema conserva alias e mesi di raccolta, ma la vista `public_catalog` e la ricerca pubblica non li usano come filtri. L'API attuale supporta solo testo/codice e categoria; vedi [contratto API](../architecture/cloudflare-api.md) e [schema D1](../architecture/cloudflare-data-model.md). Ogni filtro aggiuntivo richiede di definire semantica, dati pubblicabili e verifiche di privacy/accessibilità; non aggiungere campi o servizi a pagamento senza effettiva necessità e autorizzazione. L'approvazione dei tre filtri già elencati non va richiesta nuovamente.
 
 ## Verifica manuale necessaria
 

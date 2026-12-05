@@ -12,6 +12,4 @@
 
 **Verifiche e limiti:** lo schema D1 v1/v2, le route e le protezioni principali sono coperti dai test. In Production sono stati osservati in passato login e logout owner; gli smoke automatici verificano asset/API anonime, non un nuovo login autenticato o CRUD reale. Non inferire da questi test la revoca server-side di cookie copiati, il restore o la UX su dispositivi fisici. Per deployment, binding, dati e prove provider correnti consultare il [registro servizi](../operations/external-services-register.md) e le issue [CF-09 #42](https://github.com/gernotfound/piante/issues/42), [CF-05 #38](https://github.com/gernotfound/piante/issues/38) e [CF-08 #41](https://github.com/gernotfound/piante/issues/41).
 
-**Legacy:** Firebase, Vercel e Cloudflare Access non fanno parte del runtime; lo stato della cancellazione Firebase è una prova esterna datata, non una proprietà del repository. Le risorse TheLogBook restano distinte e fuori perimetro.
-
 Per i contratti effettivi consultare [API](cloudflare-api.md), [schema](cloudflare-data-model.md), codice e test.
