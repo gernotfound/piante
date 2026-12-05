@@ -4,7 +4,7 @@ Catalogo botanico pubblico e gestionale personale con una sola identità amminis
 
 ## Architettura
 
-- `cloudflare/site/`: sito pubblico e area privata Mobile First (320 px). Catalogo anonimo tramite API pubblica; gestione owner di specie, cultivar, esemplari, pubblicazioni, lotti e diario (PR #54 e #55 già integrate).
+- `cloudflare/site/`: sito pubblico e area privata Mobile First (320 px). Catalogo anonimo tramite API pubblica; gestione owner di specie, cultivar, esemplari, pubblicazioni, lotti e diario (contratti effettivi descritti nei moduli Worker e nei test).
 - `cloudflare/worker/`: API isolate con controlli di sessione Kinde su tutte le route private.
 - `cloudflare/migrations/`: schema D1 in `0001_initial.sql` e versionamento delle pubblicazioni in `0002_publication_version.sql`. Nessuna importazione di dati preesistenti.
 - `cloudflare.config.ts`: Worker `piantee`, D1 `piantee-db`, configurazione Kinde separata da TheLogBook.
@@ -16,4 +16,4 @@ Catalogo botanico pubblico e gestionale personale con una sola identità amminis
 
 La build locale Cloudflare non pubblica risorse. Su GitHub, il workflow `main` pubblica automaticamente il solo Worker `piantee` **dopo** Canonical Verification con credenziali dedicate, senza eseguire migrazioni D1. Nessun sito di sviluppo pubblico. Per lo stato live e le limitazioni dei collaudi consultare il [registro servizi](docs/operations/external-services-register.md); codice, CI e deployment non provano da soli il funzionamento autenticato.
 
-L'accesso amministrativo usa Kinde, email/password e **un solo account** creato manualmente. Registrazione pubblica disabilitata. Campi botanici sconosciuti non vengono inventati, note private non entrano nella vista pubblica e le fotografie devono corrispondere alla pianta reale.
+L'accesso amministrativo usa Kinde, email/password e **un solo account** creato manualmente. Il prodotto **non prevede** registrazioni pubbliche: self-signup da mantenere disabilitato nel tenant, il cui stato corrente va ricontrollato dal provider. Campi botanici sconosciuti non vengono inventati, note private non entrano nella vista pubblica e le fotografie devono corrispondere alla pianta reale.

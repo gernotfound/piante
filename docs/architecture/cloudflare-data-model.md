@@ -1,6 +1,6 @@
 # Piantee — modello dati D1
 
-**Modello adottato:** SQL Cloudflare D1 `piantee-db` in giurisdizione UE. Schema nei file `cloudflare/migrations/0001_initial.sql` e `0002_publication_version.sql`; test in `tests/contracts/cloudflare-schema.test.js` e `tests/native/cloudflare-runtime.test.js`. Secondo il read-back provider del 18/11/2026 entrambe le migration sono state applicate. Una query aggregata di sola lettura del 05/12/2026 ha confermato **zero record in tutte le dieci tabelle** (`meta.changes=0`): fotografia datata, non garanzia futura.
+**Modello implementato:** SQL Cloudflare D1 `piantee-db` in giurisdizione UE. Il contratto dello schema è in `cloudflare/migrations/0001_initial.sql` e `0002_publication_version.sql`, verificato da `tests/contracts/cloudflare-schema.test.js` e `tests/native/cloudflare-runtime.test.js`. Le migration SQL sono state osservate applicate al D1 reale, inclusi i tre trigger di pubblicazione; consultare il [registro servizi](../operations/external-services-register.md) per data, prove provider e stato dei dati, non deducibile dal solo schema.
 
 ## Tabelle e visibilità
 
@@ -16,14 +16,16 @@
 | `public_listings` | Atto esplicito di pubblicazione e relativo riepilogo/foto |
 | `public_catalog` | **Vista SQL pubblica** limitata ai campi consentiti; esclude lotto, provenienza, posizione, note interne e diario |
 
-Campi botanici o agronomici non verificati rimangono `NULL`; `taxa.kind='unverified'` permette di creare un profilo senza inventare la specie. La registrazione manuale di cultivar, temperatura minima o impollinazione richiede evidenza adeguata; una fonte per la rusticità non deve diventare automaticamente una promessa commerciale.
+**Schema predisposto ≠ funzione disponibile:** `taxon_aliases` e le due tabelle dei mesi di raccolta non sono esposte attualmente da route di ricerca/filtri pubblici, né sono gestite dai percorsi di modifica CRUD attuali. L'API pubblica ricerca soltanto nome, nome scientifico, cultivar e codice, con filtro per categoria. Non promettere sinonimi, impollinazione, raccolta o idoneità al vaso come filtri già operativi.
+
+Campi botanici o agronomici non verificati rimangono `NULL`; `taxa.kind='unverified'` permette di creare un profilo senza inventare la specie. La registrazione manuale di cultivar, temperatura minima o impollinazione richiede evidenza adeguata; una fonte per la rusticità non deve diventare automaticamente una promessa commerciale. Questo è un vincolo editoriale: il Worker valida tipo/intervallo di `cold_min_c` e formato HTTPS di `cold_source_url`, ma **non** impone che la fonte sia compilata insieme al valore.
 
 ## Invarianti da preservare
 
 - Foreign key, vincoli `UNIQUE`/`CHECK` e chiavi composte mantengono coerenti specie, cultivar, lotti e piante. I test sintetici provano anche collisioni e casi `INSERT OR REPLACE`.
 - Un codice riservato è associato atomicamente all'esemplare e non si modifica/ricicla. Non presumere che trigger e vincoli sopravvivano a `DROP TABLE` o che un restore vecchio preservi la storia delle prenotazioni successive.
 - Il diario è immutabile: una pianta con eventi non può essere eliminata mediante i percorsi SQL previsti. La futura eliminazione richiede una decisione esplicita che eviti la perdita di osservazioni.
-- Aggiornamenti gestionali con `version`/CAS: se `UPDATE ... WHERE version=?` cambia zero righe, il Worker deve distinguere conflitto e record mancante. `0002_publication_version.sql` aggiorna anche la versione dell'esemplare alla pubblicazione/ritiro.
+- Aggiornamenti gestionali con `version`/CAS: se `UPDATE ... WHERE version=?` cambia zero righe, il Worker deve distinguere conflitto e record mancante. `0002_publication_version.sql` aggiorna anche la versione dell'esemplare alla pubblicazione/ritiro. Il trigger SQL del ritiro scrive `OLD.updated_at` e può retrodatare l'inventario: il Worker deve ripristinare il timestamp coerente **nello stesso batch D1**, solo dopo un DELETE riuscito ([PR #95](https://github.com/gernotfound/piante/pull/95)). Conservare tale invariante quando cambiano trigger, ordinamenti o cursori.
 - La vista `public_catalog` riflette i profili tramite join; il ritiro elimina la riga pubblica, e le risposte API sono `no-store`. L'API pubblica usa query parametrizzate e una seconda allowlist di serializzazione.
 - Filtri e ricerche correnti usano `LIKE` con wildcard escapate, filtro categoria `NOCASE` ASCII e paginazione keyset. Per dataset molto più grandi verificare il piano di query; FTS5 non è in uso.
 

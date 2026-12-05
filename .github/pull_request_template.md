@@ -12,7 +12,8 @@ Descrivere cosa cambia e perché, distinguendo modifiche estetiche, funzionali e
 
 ## Verifiche sul candidato
 
-- [ ] Sintassi, unit test, workerd/D1 isolato, browser E2E, packaging Cloudflare e CodeQL riusciti sullo SHA candidato
+- [ ] Individuati i contratti coinvolti; per modifiche solo documentali, nessun test manuale o runtime non pertinente è dichiarato eseguito
+- [ ] Sintassi, unit test, workerd/D1 isolato, browser E2E, packaging Cloudflare e CodeQL riusciti sullo SHA candidato tramite i gate CI obbligatori
 - [ ] Gate `Canonical Verification` verde
 - [ ] Diff, effetti collaterali e procedure di recupero controllati
 - [ ] I controlli browser/manuali non eseguiti sono dichiarati esplicitamente

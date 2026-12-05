@@ -1,6 +1,6 @@
 # Piantee — contratto API Cloudflare Workers
 
-**Architettura adottata al 30/11/2026:** un Worker `piantee`, Static Assets, D1 `piantee-db`, unico proprietario autenticato con Kinde. Nessun Firebase Auth, Cloudflare Access o Vercel nel runtime. Questo documento è una mappa dei contratti: la fonte determinante rimane `cloudflare/worker/` con i test, mentre il [registro provider](../operations/external-services-register.md) distingue il codice dal deployment effettivo.
+**Contratto implementato:** un Worker `piantee`, Static Assets, D1 `piantee-db`, unico proprietario autenticato con Kinde. Nessun Firebase Auth, Cloudflare Access o Vercel nel runtime. Questo documento è una mappa dei contratti: la fonte determinante rimane `cloudflare/worker/` con i test, mentre il [registro provider](../operations/external-services-register.md) distingue il codice dal deployment effettivo.
 
 ## Letture pubbliche
 
@@ -34,10 +34,8 @@ Le scritture richiedono JSON valido e controlli `Origin`/`Sec-Fetch-Site`, con e
 
 ## Verifiche e limiti
 
-Le PR [#54](https://github.com/gernotfound/piante/pull/54), [#55](https://github.com/gernotfound/piante/pull/55), [#69](https://github.com/gernotfound/piante/pull/69) sono integrate; sulla v7 del solo Worker `piantee` sono stati osservati login Kinde owner, sessione autenticata e logout browser (prove separate del 30/11). **Non sono stati provati** CRUD su D1 reale, recovery, revoca server-side di cookie copiati, più dispositivi o la stessa procedura dopo un nuovo deployment. [CF-09 #42](https://github.com/gernotfound/piante/issues/42) resta aperta.
+I test in `tests/contracts/`, `tests/native/` e `tests/e2e/` esercitano contratti e comportamenti con dati sintetici. Non dimostrano login owner o CRUD in Production. Le verifiche di codice, CI, provider e browser sono distinte: fare riferimento al [registro dei servizi](../operations/external-services-register.md) per le evidenze datate e a [CF-09 #42](https://github.com/gernotfound/piante/issues/42) per i collaudi mancanti.
 
-I test `tests/contracts/`, `tests/native/cloudflare-runtime.test.js` e `tests/e2e/cloudflare-site.test.js` usano dati sintetici, SQLite/workerd locale e Chrome isolato. Non costituiscono prove di login reale o di configurazione provider. Per un nuovo rilascio servono gate CodeQL/Canonical Verification sull'esatto SHA, squash merge con autorizzazione specifica, CI post-merge, deployment automatico sul solo Worker Piantee dopo i gate e smoke runtime distinti. Il proprietario ha autorizzato il deploy automatico degli aggiornamenti applicativi, non nuove migrazioni D1 o operazioni sui dati reali.
-
-La build attuale con `npm run build:cloudflare:cf` crea l'output Cloudflare `.cloudflare/output/v1` (toolchain Cloudflare `rc.7` e Vite `8.4.0`, aggiornate su `main` il 05/12/2026) ed esegue `cf workers check --prebuilt`; non pubblica risorse. Il packaging va verificato con le dipendenze dell'esatto `main` candidato, non usando un vecchio `v0` presente in checkpoint precedenti.
+La build `npm run build:cloudflare:cf` produce e controlla `.cloudflare/output/v1` ma non pubblica risorse. Su `main`, dopo Canonical Verification, il workflow pubblica soltanto l'applicazione modificata senza migrazioni D1 automatiche; consultare la [procedura attiva](../operations/automatic-deploy.md). Le creazioni non sono tutte idempotenti in caso di risposta persa: [CF-05 #38](https://github.com/gernotfound/piante/issues/38).
 
 Lo **storico delle scelte non più adottate** (Cloudflare Access, vecchie candidate Firebase e checkpoint con Worker non ancora pubblicato) è rintracciabile nel [file prima della pulizia](https://github.com/gernotfound/piante/blob/d00f83dea953865c44f24c6882b17e556e45cb6f/docs/architecture/cloudflare-api.md) e nelle issue/PR collegate, non è un contratto operativo corrente.
