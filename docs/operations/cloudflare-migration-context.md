@@ -27,11 +27,4 @@
 
 Le regole di sviluppo, autorizzazione, CI e sicurezza sono in `AGENTS.md` e nel [runbook GitHub](github-security-runbook.md), non in checkpoint di migrazione. I dati Production, IAM, billing, Kinde e legacy non possono essere modificati senza mandato specifico.
 
-- **CF-03 #36:** riconferma login owner sulla release corrente, recovery/scadenza e rischio di revoca sessione.
-- **CF-04 #37:** filtri e SEO/UX; impollinazione, raccolta e vaso sono requisiti approvati ma non filtri pubblici implementati.
-- **CF-05 #38:** idempotenza delle creazioni/ACK perso e concorrenza, con collaudo reale solo autorizzato.
-- **CF-07 #40:** sicurezza, limiti condivisi, misure quote e abuso. Fotografia Analytics ≠ prova sotto carico o prova del piano Free.
-- **CF-08 #41:** recupero dei **dati futuri** prima che siano non ricreabili, senza bloccare l'esplorazione di un D1 vuoto.
-- **CF-09 #42:** primo uso live e conferma separata della cancellazione definitiva Firebase, senza nuove operazioni distruttive.
-
-**Issue attive e checklist:** [#36](https://github.com/gernotfound/piante/issues/36), [#37](https://github.com/gernotfound/piante/issues/37), [#38](https://github.com/gernotfound/piante/issues/38), [#40](https://github.com/gernotfound/piante/issues/40), [#41](https://github.com/gernotfound/piante/issues/41), [#42](https://github.com/gernotfound/piante/issues/42). La [EPIC #32](https://github.com/gernotfound/piante/issues/32) è un indice, non una seconda checklist. Ricontrollare ogni issue prima di agire.
+Le **attività residue e i criteri di chiusura** sono mantenuti nelle issue: [CF-03 #36](https://github.com/gernotfound/piante/issues/36) (sessioni), [CF-04 #37](https://github.com/gernotfound/piante/issues/37) (filtri approvati non ancora implementati, SEO/UX), [CF-05 #38](https://github.com/gernotfound/piante/issues/38) (CRUD, concorrenza e risposte perse), [CF-07 #40](https://github.com/gernotfound/piante/issues/40) (sicurezza/quote), [CF-08 #41](https://github.com/gernotfound/piante/issues/41) (recupero dei dati futuri) e [CF-09 #42](https://github.com/gernotfound/piante/issues/42) (collaudi reali e verifica legacy). La [EPIC #32](https://github.com/gernotfound/piante/issues/32) è **solo un indice**, non una seconda checklist. Ricontrollare lo stato delle issue su GitHub prima di riprendere il lavoro.
