@@ -1,6 +1,7 @@
 // The Worker, not client state or a proxy header, authorizes the unique Kinde subject.
 const FLOW = "__Host-piantee_flow", SESSION = "__Host-piantee_session";
 const MAX_FLOW = 300, MAX_SESSION = 3600;
+const PROVIDER_TIMEOUT_MS = 10000, TOKEN_MAX_BYTES = 32000, JWKS_MAX_BYTES = 64000;
 const encoder = new TextEncoder();
 const encode = bytes => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 function decode(value) {
@@ -86,6 +87,30 @@ function invalidClaimsReason(c, cfg, nonce, now) {
   }
   return null;
 }
+// Bound decoded provider bytes before accumulating them in memory. A response
+// body can outlive its headers, so the fetch signal must cover the body too.
+async function boundedProviderText(response, maxBytes) {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let size = 0, text = "", complete = false;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) {
+        text += decoder.decode();
+        complete = true;
+        return text;
+      }
+      size += value.byteLength;
+      if (size > maxBytes) return null;
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    if (!complete) void reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
 async function verifyId(raw, cfg, nonce, now, fetcher) {
   if (typeof raw !== "string" || raw.length > 12000) return { failure: "id_token_missing" };
   const parts = raw.split(".");
@@ -105,17 +130,19 @@ async function verifyId(raw, cfg, nonce, now, fetcher) {
   try {
     // Older Workers compatibility dates reject redirect:"error" before issuing a request.
     // "manual" plus explicit rejection preserves the no-redirect JWKS trust boundary.
-    response = await fetcher(cfg.issuer + "/.well-known/jwks", { redirect: "manual" });
+    response = await fetcher(cfg.issuer + "/.well-known/jwks", {
+      redirect: "manual", signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS)
+    });
   } catch { return { failure: "jwks_fetch_exception" }; }
-  if (!response || typeof response.ok !== "boolean" || typeof response.text !== "function") {
+  if (!(response instanceof Response)) {
     return { failure: "jwks_response_invalid" };
   }
   if (response.status >= 300 && response.status < 400) return { failure: "jwks_redirect" };
   if (!response.ok) return { failure: "jwks_http" };
   let text;
-  try { text = await response.text(); }
+  try { text = await boundedProviderText(response, JWKS_MAX_BYTES); }
   catch { return { failure: "jwks_body_exception" }; }
-  if (typeof text !== "string" || text.length > 64000) return { failure: "jwks_format" };
+  if (text === null) return { failure: "jwks_format" };
   let keys;
   try { keys = JSON.parse(text)?.keys; }
   catch { return { failure: "jwks_json_invalid" }; }
@@ -206,7 +233,7 @@ export async function handleKindeAuth(request, env, {
   try {
     response = await fetcher(cfg.issuer + "/oauth2/token", {
       // Inspect but never follow an unexpected token-endpoint redirect.
-      method: "POST", redirect: "manual",
+      method: "POST", redirect: "manual", signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ grant_type: "authorization_code",
         client_id: cfg.clientId, client_secret: cfg.clientSecret, code,
@@ -214,14 +241,13 @@ export async function handleKindeAuth(request, env, {
         redirect_uri: cfg.site + "/api/auth/callback" }).toString()
     });
   } catch { return invalid("token_fetch_exception"); }
-  if (!response || typeof response.ok !== "boolean" ||
-      typeof response.text !== "function") return invalid("token_response_invalid");
+  if (!(response instanceof Response)) return invalid("token_response_invalid");
   if (response.status >= 300 && response.status < 400) return invalid("token_exchange_redirect");
   if (!response.ok) return invalid("token_exchange_http");
   let body;
-  try { body = await response.text(); }
+  try { body = await boundedProviderText(response, TOKEN_MAX_BYTES); }
   catch { return invalid("token_body_exception"); }
-  if (typeof body !== "string" || body.length > 32000) return invalid("token_response_format");
+  if (body === null) return invalid("token_response_format");
   let tokenResponse;
   try { tokenResponse = JSON.parse(body); }
   catch { return invalid("token_json_invalid"); }

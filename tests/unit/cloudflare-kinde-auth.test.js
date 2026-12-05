@@ -20,7 +20,14 @@ async function fixture(t) {
   let authorizeUrl, claims = {}, jwksBroken = false, jwksFault = null,
     tokenBroken = false, tokenFault = null, tokenKeyId = KEY_ID;
   const originalFetch = globalThis.fetch;
-  let tokenRequests = 0, jwksRequests = 0;
+  let tokenRequests = 0, jwksRequests = 0, cancelledBodies = 0;
+  const oversized = size => new Response(new ReadableStream({
+    start(controller) { controller.enqueue(new Uint8Array(size + 1)); },
+    cancel() { cancelledBodies++; }
+  }));
+  const brokenBody = () => new Response(new ReadableStream({
+    start(controller) { controller.error(Error("synthetic response body failure")); }
+  }));
   const b64 = value => Buffer.from(JSON.stringify(value)).toString("base64url");
   async function signedId() {
     const now = Math.floor(Date.now() / 1000);
@@ -36,6 +43,8 @@ async function fixture(t) {
   globalThis.fetch = async (target, options = {}) => {
     if (target === ISSUER + "/oauth2/token") {
       tokenRequests++;
+      assert.ok(options.signal instanceof AbortSignal);
+      options.signal.throwIfAborted();
       assert.equal(options.method, "POST");
       assert.equal(options.redirect, "manual");
       const data = new URLSearchParams(options.body);
@@ -47,9 +56,8 @@ async function fixture(t) {
       assert.equal(pkce, authorizeUrl.searchParams.get("code_challenge"));
       if (tokenFault === "fetch") throw Error("synthetic outbound network failure");
       if (tokenFault === "response") return {};
-      if (tokenFault === "body") return { ok: true, text: async () => {
-        throw Error("synthetic response body failure");
-      } };
+      if (tokenFault === "body") return brokenBody();
+      if (tokenFault === "oversized") return oversized(32000);
       if (tokenFault === "redirect") return Response.redirect(ISSUER + "/login", 302);
       if (tokenFault === "json") return new Response("not-json", { status: 200 });
       if (tokenBroken) return Response.json({ error: "invalid_grant" }, { status: 400 });
@@ -60,14 +68,15 @@ async function fixture(t) {
     }
     if (target === ISSUER + "/.well-known/jwks") {
       jwksRequests++;
+      assert.ok(options.signal instanceof AbortSignal);
+      options.signal.throwIfAborted();
       // Production on compatibilityDate 2026-08-06 rejects redirect:"error" before fetch.
       assert.equal(options.redirect, "manual");
       if (jwksFault === "fetch") throw Error("synthetic JWKS fetch failure");
       if (jwksFault === "response") return {};
       if (jwksFault === "redirect") return Response.redirect(ISSUER + "/untrusted", 302);
-      if (jwksFault === "body") return { ok: true, status: 200, text: async () => {
-        throw Error("synthetic JWKS read failure");
-      } };
+      if (jwksFault === "body") return brokenBody();
+      if (jwksFault === "oversized") return oversized(64000);
       if (jwksFault === "json") return new Response("invalid JSON", { status: 200 });
       if (jwksFault === "format") return Response.json({ keys: {} });
       if (jwksFault === "null_key") return Response.json({ keys: [null] });
@@ -105,7 +114,8 @@ async function fixture(t) {
     setJwksFault: v => { jwksFault = v; },
     setBadToken: v => { tokenBroken = v; }, setTokenKeyId: v => { tokenKeyId = v; },
     setTokenFault: v => { tokenFault = v; },
-    count: () => ({ tokenRequests, jwksRequests }) };
+    count: () => ({ tokenRequests, jwksRequests }),
+    cancelled: () => cancelledBodies };
 }
 
 test("Kinde: ID token con kid che contiene due punti, PKCE, nonce e owner verificati", async t => {
@@ -294,4 +304,51 @@ test("Kinde: il callback di una scheda obsoleta non cancella il flow della sched
   assert.equal(staleCallback.headers.has("Set-Cookie"), false);
   assert.equal((await f.finish(newestCookie)).status, 303);
   assert.notEqual(firstCookie, newestCookie);
+});
+
+
+test("Kinde: risposte eccessive annullano lo stream senza creare sessione; nuovo login recuperabile", async t => {
+  const f = await fixture(t);
+  const logs = [];
+  t.mock.method(console, "warn", message => logs.push(JSON.parse(message)));
+  f.setTokenFault("oversized");
+  const token = await f.finish(await f.start());
+  assert.equal(token.status, 403);
+  assert.ok(!token.headers.getSetCookie().some(c => c.startsWith("__Host-piantee_session=")));
+  assert.equal(f.cancelled(), 1);
+  assert.deepEqual(f.count(), { tokenRequests: 1, jwksRequests: 0 });
+  f.setTokenFault(null);
+  f.setJwksFault("oversized");
+  const jwks = await f.finish(await f.start());
+  assert.equal(jwks.status, 403);
+  assert.ok(!jwks.headers.getSetCookie().some(c => c.startsWith("__Host-piantee_session=")));
+  assert.equal(f.cancelled(), 2);
+  assert.deepEqual(logs.map(x => x.reason), ["token_response_format", "jwks_format"]);
+  f.setJwksFault(null);
+  assert.equal((await f.finish(await f.start())).status, 303);
+});
+
+test("Kinde: il timeout del provider non viene ritentato e non crea una sessione", async t => {
+  const f = await fixture(t);
+  const logs = [];
+  t.mock.method(console, "warn", message => logs.push(JSON.parse(message)));
+  let call = 0, abortAt = 1;
+  t.mock.method(AbortSignal, "timeout", ms => {
+    assert.equal(ms, 10000);
+    call++;
+    return call === abortAt ? AbortSignal.abort(new DOMException("Timeout", "TimeoutError")) :
+      new AbortController().signal;
+  });
+  const token = await f.finish(await f.start());
+  assert.equal(token.status, 403);
+  assert.ok(!token.headers.getSetCookie().some(c => c.startsWith("__Host-piantee_session=")));
+  assert.deepEqual(f.count(), { tokenRequests: 1, jwksRequests: 0 });
+  abortAt = 3;
+  const jwks = await f.finish(await f.start());
+  assert.equal(jwks.status, 403);
+  assert.ok(!jwks.headers.getSetCookie().some(c => c.startsWith("__Host-piantee_session=")));
+  assert.deepEqual(f.count(), { tokenRequests: 2, jwksRequests: 1 });
+  assert.deepEqual(logs.map(x => x.reason), ["token_fetch_exception", "jwks_fetch_exception"]);
+  abortAt = -1;
+  assert.equal((await f.finish(await f.start())).status, 303);
 });
