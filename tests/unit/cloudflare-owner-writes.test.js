@@ -67,6 +67,47 @@ async function fixture(t){
   }
   return {...db,call,cookie,env};
 }
+test("retry POST con UUID dell'owner restituisce la stessa ricevuta senza duplicati",async t=>{
+  const f=await fixture(t),base="/api/v1/admin/";
+  const taxonId=crypto.randomUUID(),taxonBody={id:taxonId,name:"Passiflora",kind:"species"};
+  const first=await f.call("POST",base+"taxa",taxonBody);
+  assert.equal(first.status,201);
+  assert.deepEqual((await f.call("POST",base+"taxa",taxonBody)).body,first.body);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM taxa").get().n,1);
+  assert.equal((await f.call("POST",base+"taxa",{...taxonBody,name:"Mango"})).status,409);
+  assert.equal((await f.call("POST",base+"taxa",{...taxonBody,id:"not-a-uuid"})).status,400);
+  const cultivar={id:crypto.randomUUID(),taxon_id:taxonId,name:"Edulis"};
+  const createdCultivar=await f.call("POST",base+"cultivars",cultivar);
+  assert.equal(createdCultivar.status,201);
+  assert.deepEqual((await f.call("POST",base+"cultivars",cultivar)).body,createdCultivar.body);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM cultivars").get().n,1);
+  const lot={id:crypto.randomUUID(),taxon_id:taxonId,label:"Lotto seminato"};
+  const createdLot=await f.call("POST",base+"seed-lots",lot);
+  assert.equal(createdLot.status,201);
+  assert.deepEqual((await f.call("POST",base+"seed-lots",lot)).body,createdLot.body);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM seed_lots").get().n,1);
+  const plant={id:crypto.randomUUID(),taxon_id:taxonId,cultivar_id:cultivar.id,
+    seed_lot_id:lot.id,display_label:"Da seme"};
+  const firstPlant=await f.call("POST",base+"specimens",plant);
+  assert.equal(firstPlant.status,201);
+  assert.deepEqual((await f.call("POST",base+"specimens",plant)).body,firstPlant.body);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM specimens").get().n,1);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM specimen_code_reservations").get().n,1);
+  const journal={id:crypto.randomUUID(),kind:"Irrigazione",event_on:"2026-11-18",note:"Privata"};
+  const journalPath=base+"specimens/"+plant.id+"/journal";
+  const createdEntry=await f.call("POST",journalPath,journal);
+  assert.equal(createdEntry.status,201);
+  assert.deepEqual((await f.call("POST",journalPath,journal)).body,createdEntry.body);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM journal_entries").get().n,1);
+  assert.equal((await f.call("POST",journalPath,{...journal,note:"Diversa"})).status,409);
+  assert.equal((await f.call("POST",base+"specimens",{...plant,display_label:"Diversa"})).status,409);
+  assert.equal((await f.call("PATCH",base+"specimens/"+plant.id,
+    {version:1,display_label:"Aggiornata"})).status,200);
+  assert.equal((await f.call("POST",base+"specimens",plant)).status,409,
+    "Una creazione precedente poi modificata non deve apparire come nuova");
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM specimen_code_reservations").get().n,1);
+});
+
 test("owner Kinde crea specie ed esemplare, con codice immutabile e catalogo segregato",async t=>{
   const f=await fixture(t);
   const noSession=await f.call("POST","/api/v1/admin/taxa",{name:"Avocado"}, {}, false);
