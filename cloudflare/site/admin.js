@@ -460,7 +460,8 @@ function validWriteReceipt(path, method, body, saved) {
         saved.kind === body.kind && saved.event_on === body.event_on;
     }
     return !id && ["taxa","cultivars","seed-lots","specimens"].includes(table) &&
-      saved.version === 1 && (table !== "specimens" || /^[A-HJ-NP-Z2-9]{6}$/.test(saved.code || ""));
+      saved.version === 1 && (table !== "specimens" ||
+        (typeof saved.code === "string" && /^[A-HJ-NP-Z2-9]{6}$/.test(saved.code)));
   }
   if (saved.id !== id || !Number.isSafeInteger(saved.version) || saved.version !== body.version + 1) return false;
   if (method === "PATCH") return !operation;
