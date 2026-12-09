@@ -1,0 +1,65 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { setup,get,ownerSessionCookie } from "./support.js";
+
+test("workerd + D1: filtri globali sulle ultime osservazioni, discendenti, NULL e cursori",async t=>{
+  const {worker}=await setup(t,{owner:true});
+  const cookie=await ownerSessionCookie(),base="/api/v1/admin/";
+  const read=path=>get(worker,base+path,{headers:{Cookie:cookie}});
+  const write=(path,data)=>get(worker,base+path,{method:"POST",headers:{
+    Cookie:cookie,Origin:"https://piantee.example.test","Content-Type":"application/json"
+  },body:JSON.stringify(data)});
+  const create=(path,data)=>write(path,{id:crypto.randomUUID(),...data});
+  const ids=(res)=>{assert.equal(res.status,200);return res.body.items.map(row=>row.id);};
+  const taxon=await create("taxa",{name:"Guava",scientific_name:"Psidium guajava"});
+  const root=await create("locations",{name:"Proprietà",parent_id:null});
+  const child=await create("locations",{name:"Terrazzo",parent_id:root.body.id});
+  const pot=await create("containers",{name:"Vaso grande",capacity_l:60});
+  assert.equal((await create("containers/"+pot.body.id+"/placements",{location_id:child.body.id,placed_on:"2026-02-01"})).status,201);
+  const a=await create("specimens",{taxon_id:taxon.body.id,display_label:"Àrbol %_ raro",propagation_method:"Innesto"});
+  const b=await create("specimens",{taxon_id:taxon.body.id,display_label:"Seconda",propagation_method:"Seme"});
+  const c=await create("specimens",{taxon_id:taxon.body.id,display_label:"Senza misure"});
+  const d=await create("specimens",{taxon_id:taxon.body.id,display_label:"Àrbol %_ raro"});
+  const ap="specimens/"+a.body.id,bp="specimens/"+b.body.id;
+  assert.equal((await create(ap+"/placements",{mode:"container",container_id:pot.body.id,location_id:null,placed_on:"2026-03-01"})).status,201);
+  assert.equal((await create(bp+"/placements",{mode:"ground",container_id:null,location_id:child.body.id,placed_on:"2026-03-01"})).status,201);
+  assert.equal((await create(ap+"/measurements",{measured_on:"2026-04-01",height_cm:0})).status,201);
+  assert.equal((await create(ap+"/measurements",{measured_on:"2026-05-01",stem_diameter_mm:4})).status,201);
+  assert.equal((await create(bp+"/measurements",{measured_on:"2026-04-01",height_cm:100})).status,201);
+  assert.equal((await create(ap+"/cultivation-events",{kind:"health",event_on:"2026-03-01",health_status:"healthy"})).status,201);
+  assert.equal((await create(ap+"/cultivation-events",{kind:"health",event_on:"2026-05-01",health_status:"stressed"})).status,201);
+  assert.equal((await create(ap+"/cultivation-events",{kind:"germination",event_on:"2025-03-01"})).status,201);
+  assert.equal((await create(bp+"/cultivation-events",{kind:"death",event_on:"2026-06-01"})).status,201);
+  const first=await read("specimens?limit=1");
+  assert.equal(first.status,200);assert.ok(first.body.nextCursor);
+  const literal=await read("specimens?q="+encodeURIComponent("%_"));
+  assert.deepEqual(new Set(ids(literal)),new Set([a.body.id,d.body.id]));
+  assert.deepEqual(ids(await read("specimens?q="+encodeURIComponent("#"+b.body.code))),[b.body.id]);
+  assert.equal(ids(await read("specimens?q=Psidium")).length,4);
+  assert.deepEqual(ids(await read("specimens?mode=container&min_capacity_l=60&max_capacity_l=60&max_height_cm=0&health=stressed&propagation=innesto")),[a.body.id]);
+  assert.deepEqual(new Set(ids(await read("specimens?location_id="+root.body.id))),new Set([a.body.id,b.body.id]));
+  assert.deepEqual(ids(await read("specimens?container_id="+pot.body.id)),[a.body.id]);
+  assert.deepEqual(ids(await read("specimens?death=recorded")),[b.body.id]);
+  assert.deepEqual(ids(await read("specimens?germinated_from=2025-01-01&germinated_to=2025-12-31")),[a.body.id]);
+  assert.deepEqual(ids(await read("specimens?min_height_cm=1")),[b.body.id]);
+  const detail=await read(ap);
+  assert.equal(detail.body.height_cm,0);
+  assert.equal(detail.body.height_measured_on,"2026-04-01");
+  assert.equal(detail.body.location_name,"Terrazzo");
+  assert.equal(detail.body.health_status,"stressed");
+  assert.equal(detail.body.capacity_l,60);
+  assert.equal((await read("specimens?min_height_cm=50&max_height_cm=1")).status,400);
+  assert.equal((await read("specimens?mode=wrong")).status,400);
+  assert.equal((await read("specimens?germinated_from=2026-02-30")).status,400);
+  const sorted=await read("specimens?sort=name");
+  const expected=ids(sorted),received=[];
+  let cursor=null;
+  do{
+    const page=await read("specimens?sort=name&limit=1"+(cursor?"&cursor="+cursor:""));
+    received.push(...ids(page));cursor=page.body.nextCursor;
+    assert.ok(received.length<=4);
+  }while(cursor);
+  assert.deepEqual(received,expected);assert.equal(new Set(received).size,4);
+  assert.equal((await read("specimens?sort=name&cursor="+first.body.nextCursor)).status,400);
+  assert.equal((await get(worker,base+"specimens?health=stressed")).status,403);
+});

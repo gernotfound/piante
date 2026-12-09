@@ -57,7 +57,7 @@ function describe(key,value){
   const [label,type,extra]=FIELDS[key];
   return label+": "+(type==="select"?extra[value]:typeof value==="number"?formatted.format(value)+(extra?" "+extra:""):value);
 }
-export function renderCultivationEvents({details,specimen,api,sendWrite,formSnapshot,detailBaselines,isBusy}){
+export function renderCultivationEvents({details,specimen,api,sendWrite,formSnapshot,detailBaselines,isBusy,refreshSpecimenInventory}){
   const section=node("section");section.className="admin-edit-form admin-cultivation-events";
   const title=node("h3","Ciclo di vita e interventi");
   const help=node("p","Per semina e rinvasi usa la data di semina e lo storico degli spostamenti. Registra solo i dati che conosci.");
@@ -160,6 +160,7 @@ export function renderCultivationEvents({details,specimen,api,sendWrite,formSnap
     detailBaselines.set(form,formSnapshot(form));
     // Show the confirmed event even when the previous filter would exclude it.
     if(filter.value&&filter.value!==body.kind)filter.value=body.kind;
+    refreshSpecimenInventory();
     await load(true);
   });
 }

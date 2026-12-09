@@ -60,7 +60,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     const selectors = details.contains(form) ? "form input, form select, form textarea, form button" : "input, select, textarea, button";
     const controls = new Set([
       ...(details.contains(form) ? details : form).querySelectorAll(selectors),
-      ...owner.querySelectorAll('button[type="submit"], .admin-navigation button, #logout, #inventory-new, .admin-tabs button, #close-detail, .admin-row, #load-more, .inventory-tools input, .inventory-tools select')
+      ...owner.querySelectorAll('button[type="submit"], .admin-navigation button, #logout, #inventory-new, .admin-tabs button, #close-detail, .admin-row, #load-more, #inventory-filter-reset, .inventory-tools input, .inventory-tools select')
     ]);
     const enabled = [...controls].filter(control => !control.disabled);
     for (const control of enabled) control.disabled = true;

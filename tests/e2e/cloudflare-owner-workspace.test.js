@@ -4,14 +4,20 @@ import { browser, url, specimen, json, registerTestEnvironment } from "./support
 
 registerTestEnvironment();
 
-test("gestionale responsive: pannelli, bozze, filtri locali, dashboard e modifica cultivar",async()=>{
+test("gestionale responsive: pannelli, bozze, filtri globali, dashboard e modifica cultivar",async()=>{
   const page=await browser.newPage({viewport:{width:320,height:740}});
   const plants=[{id:"p1",display_label:"Avocado",taxon_name:"Avocado",code:"ABC123",published_at:null,version:1},
     {id:"p2",display_label:"Mango",taxon_name:"Mango",code:"DEF456",published_at:"2026-11-18T12:00:00Z",version:1}];
   let cultivarVersion=1;
   try{
     await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
-    await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:plants,nextCursor:null})));
+    await page.route("**/api/v1/admin/specimens?*",route=>{
+      const params=new URL(route.request().url()).searchParams;
+      const q=params.get("q"),publication=params.get("publication");
+      const items=plants.filter(row=>(!q||("#"+row.code).includes(q)||row.display_label.includes(q))&&
+        (!publication||(publication==="private"?row.published_at===null:row.published_at!==null)));
+      return route.fulfill(json({items,nextCursor:null}));
+    });
     await page.route("**/api/v1/admin/taxa?*",route=>route.fulfill(json({items:[{id:"t1",name:"Avocado",version:1}],nextCursor:null})));
     await page.route("**/api/v1/admin/taxa/t1",route=>route.fulfill(json({id:"t1",name:"Avocado",kind:"species",version:1,growth_habit:"Arboreo",cold_min_c:0})));
     await page.route("**/api/v1/admin/cultivars?*",route=>route.fulfill(json({items:[{id:"c1",taxon_id:"t1",name:"Bacon",fruit_notes:null,pollination:null,cold_min_c:0,cold_notes:null,cold_source_url:null,version:cultivarVersion}]})));
@@ -40,9 +46,15 @@ test("gestionale responsive: pannelli, bozze, filtri locali, dashboard e modific
     }
     await page.setViewportSize({width:320,height:740});
     await page.locator("#inventory-query").fill("#DEF456");
+    await page.getByText(/Filtri modificati, non ancora applicati/).waitFor();
+    assert.equal(await page.locator("#admin-list button").count(),2);
+    await page.getByRole("button",{name:"Applica filtri"}).click();
+    await page.getByRole("button",{name:"Avocado",exact:true}).waitFor({state:"detached"});
     assert.equal(await page.locator("#admin-list button").count(),1);
     await page.locator("#inventory-query").fill("");
     await page.locator("#inventory-publication").selectOption("private");
+    await page.getByRole("button",{name:"Applica filtri"}).click();
+    await page.getByRole("button",{name:"Mango",exact:true}).waitFor({state:"detached"});
     assert.equal(await page.locator("#admin-list button").count(),1);
     await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
     await page.locator('[data-create="taxon-create"]').click();
@@ -245,10 +257,14 @@ test("workspace: una scheda lenta non sottrae il focus al filtro e la chiusura h
   const started=new Promise(resolve=>{start=resolve;});
   try {
     await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
-    await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:[
-      {id:"p1",display_label:"Avocado",code:"ABC234",published_at:null},
-      {id:"p2",display_label:"Avocado",code:"DEF234",published_at:null}
-    ],nextCursor:null})));
+    await page.route("**/api/v1/admin/specimens?*",route=>{
+      const q=new URL(route.request().url()).searchParams.get("q");
+      const items=[
+        {id:"p1",display_label:"Avocado",code:"ABC234",published_at:null},
+        {id:"p2",display_label:"Avocado",code:"DEF234",published_at:null}
+      ].filter(row=>!q||row.code.includes(q));
+      return route.fulfill(json({items,nextCursor:null}));
+    });
     await page.route("**/api/v1/admin/specimens/p1/journal?*",route=>route.fulfill(json({items:[],nextCursor:null})));
     await page.route("**/api/v1/admin/specimens/p1",async route=>{
       start();
@@ -263,6 +279,9 @@ test("workspace: una scheda lenta non sottrae il focus al filtro e la chiusura h
     await rows.first().click();
     await started;
     await page.locator("#inventory-query").fill("DEF234");
+    await page.getByRole("button",{name:"Applica filtri"}).click();
+    await page.locator('[data-record-id="p1"]').waitFor({state:"detached"});
+    await page.locator("#inventory-query").focus();
     release();
     await page.locator("#admin-detail").waitFor({state:"visible"});
     assert.equal(await page.evaluate(()=>document.activeElement.id),"inventory-query");

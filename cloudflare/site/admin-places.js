@@ -32,7 +32,7 @@ function control(form,prefix,key,label,type="text",value=""){
 function option(select,value,label){
   const el=node("option",label);el.value=value;select.append(el);
 }
-async function choices(api,type){
+export async function choices(api,type){
   const records=new Map(),seen=new Set();let cursor=null;
   do{
     const params=new URLSearchParams({limit:"40"});
@@ -58,7 +58,7 @@ async function choices(api,type){
   return [...records.values()].map(row=>({id:row.id,label:type==="locations"?locationPath(row):
     row.name+(row.capacity_l==null?"":" · "+row.capacity_l+" L")})).sort((a,b)=>a.label.localeCompare(b.label,"it"));
 }
-function fill(select,items,empty){
+export function fill(select,items,empty){
   const prior=select.value;
   if(prior&&!items.some(x=>x.id===prior))throw Error("missing_choice");
   select.replaceChildren();option(select,"",empty);
@@ -122,7 +122,7 @@ export function renderPlaceDetail({details,data,type,sendWrite,mayReplaceDetail,
   });
   details.append(form);
 }
-export function renderPlacementHistory({details,data,type,api,sendWrite,formSnapshot,detailBaselines,isBusy}){
+export function renderPlacementHistory({details,data,type,api,sendWrite,formSnapshot,detailBaselines,isBusy,refreshSpecimenInventory}){
   const plant=type==="specimens",path=ROOT+type+"/"+encodeURIComponent(data.id)+"/placements";
   const section=node("section");section.className="admin-edit-form";
   const heading=node("h3",plant?"Coltivazione e spostamenti":"Ubicazione del contenitore");
@@ -215,6 +215,7 @@ export function renderPlacementHistory({details,data,type,api,sendWrite,formSnap
     const saved=await sendWrite(form,path,body);
     if(!saved)return;
     detailBaselines.set(form,formSnapshot(form));
+    if(plant)refreshSpecimenInventory();
     await load(true);
   });
 }

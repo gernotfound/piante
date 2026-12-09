@@ -4,7 +4,7 @@ const FIELDS=[
   ["crown_width_cm","Larghezza della chioma (cm)","cm"]
 ];
 
-export function renderMeasurements({details,specimen,api,sendWrite,formSnapshot,detailBaselines,isBusy}) {
+export function renderMeasurements({details,specimen,api,sendWrite,formSnapshot,detailBaselines,isBusy,refreshSpecimenInventory}) {
   const section=document.createElement("section");
   section.className="admin-measurements admin-edit-form";
   const title=document.createElement("h3");
@@ -94,6 +94,7 @@ export function renderMeasurements({details,specimen,api,sendWrite,formSnapshot,
       const saved=await sendWrite(editor,path+"/"+encodeURIComponent(row.id),{version:row.version,...fields},"PATCH");
       if(!saved)return;
       correction.replaceChildren();
+      refreshSpecimenInventory();
       await load(true);
       if(section.isConnected)more.focus();
     });
@@ -208,6 +209,7 @@ export function renderMeasurements({details,specimen,api,sendWrite,formSnapshot,
     if(!saved)return;
     for(const [key] of FIELDS)form.elements.namedItem(key).value="";
     detailBaselines.set(form,formSnapshot(form));
+    refreshSpecimenInventory();
     await load(true);
   });
 }

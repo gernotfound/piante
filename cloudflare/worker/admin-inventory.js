@@ -5,16 +5,19 @@ const CURSOR = /^[A-Za-z0-9_-]{1,512}$/;
 const MAX_LIMIT = 40;
 const DEFAULT_LIMIT = 20;
 
-export class InvalidAdminQuery extends Error {}
+import { InvalidAdminQuery, readSpecimenPage } from "./admin-specimen-search.js";
+export { InvalidAdminQuery };
 
 const SPECIMEN_LIST_FIELDS = [
   "id", "code", "taxon_id", "taxon_name", "cultivar_id", "cultivar_name",
   "seed_lot_id", "display_label", "life_stage", "image_url",
-  "updated_at", "version", "published_at"
+  "updated_at", "version", "published_at", "scientific_name", "propagation_method",
+  "cultivation_mode", "container_id", "container_name", "capacity_l", "location_id", "location_name",
+  "height_cm", "height_measured_on", "health_status", "health_on", "death_on", "germinated_on"
 ];
 const SPECIMEN_DETAIL_FIELDS = [
   ...SPECIMEN_LIST_FIELDS,
-  "propagation_method", "source_details", "private_location", "internal_notes",
+  "source_details", "private_location", "internal_notes",
   "sown_on", "created_at", "seed_lot_label", "publication_summary", "publication_photo_url"
 ];
 const TAXON_LIST_FIELDS = [
@@ -28,21 +31,26 @@ const TAXON_DETAIL_FIELDS = [
 const SPECIMEN_FROM = `FROM specimens AS s
   JOIN taxa AS t ON t.id = s.taxon_id
   LEFT JOIN cultivars AS c ON c.id = s.cultivar_id
-  LEFT JOIN public_listings AS l ON l.specimen_id = s.id`;
+  LEFT JOIN public_listings AS l ON l.specimen_id = s.id
+  LEFT JOIN specimen_cultivation_state AS state ON state.specimen_id = s.id`;
 
+const STATE_COLUMNS = `t.scientific_name AS scientific_name, s.propagation_method AS propagation_method,
+  state.cultivation_mode, state.container_id, state.container_name, state.capacity_l,
+  state.location_id, state.location_name, state.height_cm, state.height_measured_on,
+  state.health_status, state.health_on, state.death_on, state.germinated_on`;
 const SPECIMEN_LIST_SQL = `SELECT s.id AS id, s.code AS code, s.taxon_id AS taxon_id,
   t.name AS taxon_name, s.cultivar_id AS cultivar_id, c.name AS cultivar_name,
   s.seed_lot_id AS seed_lot_id, s.display_label AS display_label,
   s.life_stage AS life_stage, s.image_url AS image_url,
   s.updated_at AS updated_at, s.version AS version,
-  l.published_at AS published_at ${SPECIMEN_FROM}`;
+  l.published_at AS published_at, ${STATE_COLUMNS} ${SPECIMEN_FROM}`;
 
 const SPECIMEN_DETAIL_SQL = `SELECT s.id AS id, s.code AS code, s.taxon_id AS taxon_id,
   t.name AS taxon_name, s.cultivar_id AS cultivar_id, c.name AS cultivar_name,
   s.seed_lot_id AS seed_lot_id, s.display_label AS display_label,
   s.life_stage AS life_stage, s.image_url AS image_url,
   s.updated_at AS updated_at, s.version AS version,
-  l.published_at AS published_at, s.propagation_method AS propagation_method,
+  l.published_at AS published_at, ${STATE_COLUMNS},
   s.source_details AS source_details, s.private_location AS private_location,
   s.internal_notes AS internal_notes, s.sown_on AS sown_on,
   s.created_at AS created_at, b.label AS seed_lot_label,
@@ -163,12 +171,11 @@ export async function readAdminInventory(db, path, searchParams) {
       ? getDetail(db, SPECIMEN_DETAIL_SQL, specimenId, SPECIMEN_DETAIL_FIELDS)
       : getDetail(db, TAXON_DETAIL_SQL, taxonId, TAXON_DETAIL_FIELDS);
   }
-  const options = parseListOptions(searchParams);
   if (path === PATHS.specimens) {
-    return getPage(db, SPECIMEN_LIST_SQL, options, SPECIMEN_LIST_FIELDS, "s");
+    return readSpecimenPage(db,SPECIMEN_LIST_SQL,searchParams,row=>safeRow(row,SPECIMEN_LIST_FIELDS));
   }
   if (path === PATHS.taxa) {
-    return getPage(db, TAXON_LIST_SQL, options, TAXON_LIST_FIELDS, "taxa");
+    return getPage(db, TAXON_LIST_SQL, parseListOptions(searchParams), TAXON_LIST_FIELDS, "taxa");
   }
   throw new InvalidAdminQuery("Unknown private route");
 }

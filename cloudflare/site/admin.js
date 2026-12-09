@@ -1,7 +1,7 @@
 import { createAdminDetails } from "./admin-details.js";
 import { createAdminEditor } from "./admin-editor.js";
 import { renderMeasurements } from "./admin-measurements.js";
-import { renderPlaceDetail, renderPlacementHistory } from "./admin-places.js";
+import { renderPlaceDetail, renderPlacementHistory, choices as loadPlaceChoices, fill as fillPlaceChoices } from "./admin-places.js";
 import { renderCultivationEvents } from "./admin-events.js";
 
 "use strict";
@@ -14,13 +14,26 @@ const list = $("admin-list"), listStatus = $("admin-list-status");
 const details = $("admin-detail"), detailFields = $("admin-detail-fields");
 const more = $("load-more");
 let selected = "specimens", cursor = null, busy = false, generation = 0;
-let detailRevision = 0, loggingOut = false;
+let detailRevision = 0, stateRevision=0, loggingOut = false;
 let selectedDetailId = null, selectedDetailType = null;
 const detailBaselines = new WeakMap();
 const seenIds = new Set(), seenCursors = new Set();
 let panel = "inventory", inventoryRows = [];
 let dashboardRevision = 0;
 const filterDrafts = new Map();
+const FILTER_CONTROLS={
+  q:"inventory-query",sort:"inventory-sort",publication:"inventory-publication",
+  mode:"filter-mode",health:"filter-health",death:"filter-death",
+  location_id:"filter-location",container_id:"filter-container",
+  min_capacity_l:"filter-min-capacity",max_capacity_l:"filter-max-capacity",
+  min_height_cm:"filter-min-height",max_height_cm:"filter-max-height",
+  propagation:"filter-propagation",germinated_from:"filter-germinated-from",germinated_to:"filter-germinated-to"
+};
+const emptyFilters=()=>Object.fromEntries(Object.keys(FILTER_CONTROLS).map(key=>[key,key==="sort"?"recent":""]));
+let appliedSpecimenFilters=emptyFilters(),pendingSpecimenFilters=null;
+let placeFilterRevision=0;
+const HEALTH_LABELS={healthy:"Sana",stressed:"Stressata",diseased:"Malata",pest_damage:"Danni da parassiti",unknown:"Stato sanitario non conosciuto"};
+const MODE_LABELS={ground:"Piena terra",container:"Vaso",unknown:"Modalità non conosciuta"};
 
 const editor = createAdminEditor({
   $, owner, details, api,
@@ -123,14 +136,46 @@ async function loadDashboard() {
   }
 }
 function filterValues() {
-  return {query:$("inventory-query").value, sort:$("inventory-sort").value, publication:$("inventory-publication").value};
+  return Object.fromEntries(Object.entries(FILTER_CONTROLS).map(([key,id])=>[key,$(id).value]));
+}
+function normalizedFilters(values){
+  return {...values,q:values.q.trim(),propagation:values.propagation.trim()};
+}
+function setFilters(values){
+  for(const [key,id] of Object.entries(FILTER_CONTROLS))$(id).value=values[key]??"";
 }
 function syncInventoryFilters() {
-  const f=filterDrafts.get(selected)||{query:"",sort:"recent",publication:""};
-  $("inventory-query").value=f.query;
-  $("inventory-sort").value=f.sort;
-  $("inventory-publication").value=f.publication;
-  $("inventory-publication-field").hidden=selected!=="specimens";
+  setFilters(filterDrafts.get(selected)||emptyFilters());
+  const specimen=selected==="specimens";
+  $("inventory-publication-field").hidden=!specimen;
+  $("inventory-advanced").hidden=!specimen;
+  $("inventory-apply-actions").hidden=!specimen;
+  $("inventory-query-label").textContent=specimen?"Cerca nell'inventario":"Cerca nei risultati caricati";
+  $("inventory-sort-label").textContent=specimen?"Ordina piante":"Ordina risultati caricati";
+}
+function filterStatus(count){
+  const specimen=selected==="specimens";
+  const draftDirty=specimen&&JSON.stringify(normalizedFilters(filterValues()))!==JSON.stringify(appliedSpecimenFilters);
+  const text=specimen?count+" piante caricate"+(cursor?" · altre corrispondenze disponibili":""):
+    count+" di "+inventoryRows.length+" risultati caricati"+(cursor?" · altre pagine disponibili":"");
+  $("inventory-filter-status").textContent=text+"."+(draftDirty?" Filtri modificati, non ancora applicati.":"");
+}
+async function refreshFilterPlaces(){
+  if(editor.writing||loggingOut||selected!=="specimens")return;
+  const stamp=++placeFilterRevision,button=$("inventory-place-choices"),status=$("inventory-place-status");
+  button.disabled=true;status.textContent="Caricamento…";
+  try{
+    const [locations,containers]=await Promise.all([loadPlaceChoices(api,"locations"),loadPlaceChoices(api,"containers")]);
+    if(stamp!==placeFilterRevision||selected!=="specimens")return;
+    if(editor.writing||loggingOut)throw Error("busy");
+    const location=$("filter-location"),container=$("filter-container");
+    if(location.value&&!locations.some(row=>row.id===location.value)||container.value&&!containers.some(row=>row.id===container.value))throw Error("missing_choice");
+    fillPlaceChoices(location,locations,"Tutte");
+    fillPlaceChoices(container,containers,"Tutti");
+    status.textContent="";
+    button.textContent="Aggiorna ubicazioni e vasi";
+  }catch{if(stamp===placeFilterRevision)status.textContent="Associazioni non disponibili. Le scelte precedenti sono conservate.";}
+  finally{if(stamp===placeFilterRevision)button.disabled=false;}
 }
 function syncInventoryInteraction() {
   const locked = editor.writing || loggingOut;
@@ -140,13 +185,12 @@ function syncInventoryInteraction() {
 function renderInventory() {
   const focusedId = list.contains(document.activeElement) ? document.activeElement.dataset.recordId : null;
   const f=filterValues();
-  const q=f.query.trim().toLocaleLowerCase("it");
-  let rows=inventoryRows.filter(row=>{
+  const q=f.q.trim().toLocaleLowerCase("it");
+  let rows=selected==="specimens"?inventoryRows:inventoryRows.filter(row=>{
     const searchable=[label(row,selected),row.code,row.code?"#"+row.code:"",row.taxon_name,row.cultivar_name,row.scientific_name,row.category,row.parent_name,row.material,row.substrate].filter(Boolean).join(" ").toLocaleLowerCase("it");
-    return searchable.includes(q) && (!f.publication || selected!=="specimens" ||
-      (Object.hasOwn(row,"published_at") && (f.publication==="public" ? Boolean(row.published_at) : row.published_at===null)));
+    return searchable.includes(q);
   });
-  if(f.sort==="name")rows=rows.slice().sort((a,b)=>label(a,selected).localeCompare(label(b,selected),"it"));
+  if(selected!=="specimens"&&f.sort==="name")rows=rows.slice().sort((a,b)=>label(a,selected).localeCompare(label(b,selected),"it"));
   const type=selected;
   const nodes=rows.map(item=>{
     const li=document.createElement("li"), button=document.createElement("button");
@@ -166,7 +210,9 @@ function renderInventory() {
     }
     button.append(head);
     button.setAttribute("aria-label",label(item,type));
-    const meta=[item.code?"#"+item.code:"",item.taxon_name!==title.textContent?item.taxon_name:"",item.cultivar_name,item.scientific_name,item.category,item.parent_name,item.capacity_l==null?"":item.capacity_l+" L"].filter(Boolean);
+    const meta=[item.code?"#"+item.code:"",item.taxon_name!==title.textContent?item.taxon_name:"",item.cultivar_name,item.scientific_name,item.category,item.parent_name,item.container_name,item.location_name,item.capacity_l==null?"":item.capacity_l+" L",
+      MODE_LABELS[item.cultivation_mode],item.height_cm==null?"":item.height_cm+" cm",HEALTH_LABELS[item.health_status],
+      item.death_on?"Morte registrata":""].filter(Boolean);
     if(meta.length){
       const sub=document.createElement("span");
       sub.className="admin-row-meta";sub.id="admin-row-meta-"+item.id;sub.textContent=meta.join(" · ");
@@ -183,11 +229,36 @@ function renderInventory() {
     const row = [...list.querySelectorAll(".admin-row")].find(node => node.dataset.recordId === focusedId);
     (row || $("inventory-query")).focus({preventScroll:true});
   }
-  $("inventory-filter-status").textContent=rows.length+" di "+inventoryRows.length+" risultati caricati"+(cursor?" · altre pagine disponibili":"")+".";
+  filterStatus(rows.length);
 }
-for(const id of ["inventory-query","inventory-sort","inventory-publication"]){
-  $(id).addEventListener(id==="inventory-query"?"input":"change",()=>{filterDrafts.set(selected,filterValues());renderInventory();});
+for(const id of Object.values(FILTER_CONTROLS)){
+  $(id).addEventListener($(id).tagName==="INPUT"?"input":"change",()=>{
+    filterDrafts.set(selected,filterValues());
+    if(selected==="specimens")filterStatus(inventoryRows.length);
+    else renderInventory();
+  });
 }
+$("inventory-place-choices").addEventListener("click",refreshFilterPlaces);
+$("inventory-filters").addEventListener("submit",event=>{
+  event.preventDefault();
+  if(editor.writing||loggingOut||selected!=="specimens")return;
+  const next=normalizedFilters(filterValues());
+  for(const [min,max] of [["min_height_cm","max_height_cm"],["min_capacity_l","max_capacity_l"]]){
+    if(next[min]!==""&&next[max]!==""&&Number(next[min])>Number(next[max])){
+      message("Il valore minimo non può superare quello massimo.");return;
+    }
+  }
+  if(next.germinated_from&&next.germinated_to&&next.germinated_from>next.germinated_to){
+    message("La data iniziale non può superare quella finale.");return;
+  }
+  loadPage(true,next);
+});
+$("inventory-filter-reset").addEventListener("click",()=>{
+  if(editor.writing||loggingOut||selected!=="specimens")return;
+  setFilters(emptyFilters());
+  filterDrafts.set(selected,filterValues());
+  loadPage(true,emptyFilters());
+});
 const fieldNames = {
  code:"Codice identificativo", name:"Nome comune", scientific_name:"Nome scientifico",
  kind:"Tipo botanico", category:"Categoria", description:"Descrizione", growth_habit:"Portamento",
@@ -198,11 +269,16 @@ const fieldNames = {
  internal_notes:"Note interne", image_url:"Foto", sown_on:"Data semina", created_at:"Creata il",
  updated_at:"Ultimo aggiornamento", published_at:"Pubblicata il", publication_summary:"Descrizione pubblica",
  publication_photo_url:"Foto pubblica", seed_lot_label:"Lotto di semina", label:"Nome lotto",
- source_cultivar_label:"Cultivar del frutto sorgente", private_notes:"Note private", fruit_notes:"Caratteristiche del frutto"
+ source_cultivar_label:"Cultivar del frutto sorgente", private_notes:"Note private", fruit_notes:"Caratteristiche del frutto",
+ cultivation_mode:"Ultima modalità di coltivazione",container_name:"Contenitore",capacity_l:"Capacità (L)",
+ location_name:"Ubicazione registrata",height_cm:"Ultima altezza (cm)",height_measured_on:"Data dell'altezza",
+ health_status:"Ultimo stato sanitario",health_on:"Data dello stato sanitario",death_on:"Morte registrata il",germinated_on:"Germinazione"
 };
 function fieldDisplay(key,value){
   if(key==="kind")return ({unverified:"Non verificato",species:"Specie",hybrid:"Ibrido"})[value]||String(value);
   if(key==="code")return "#"+value;
+  if(key==="cultivation_mode")return MODE_LABELS[value]||String(value);
+  if(key==="health_status")return HEALTH_LABELS[value]||String(value);
   if(key.endsWith("_at") && typeof value==="string"){
     const date=new Date(value);
     if(Number.isFinite(date.getTime()))return date.toLocaleString("it-IT");
@@ -336,18 +412,20 @@ async function showDetail(id, type) {
       const dt = document.createElement("dt"), dd = document.createElement("dd");
       dt.textContent = fieldNames[key];
       dd.textContent = fieldDisplay(key,value);
+      dd.dataset.field=key;
       detailFields.append(dt, dd);
     }
     const placeOptions={details,data,type,api,sendWrite,formSnapshot,detailBaselines,
-      isBusy:()=>editor.writing||loggingOut,mayReplaceDetail,clearDetails,selectType};
+      isBusy:()=>editor.writing||loggingOut,mayReplaceDetail,clearDetails,selectType,
+      refreshSpecimenInventory};
     if(["locations","containers"].includes(type))renderPlaceDetail(placeOptions);
     else renderEditForms(data, type);
     if(["specimens","containers"].includes(type))renderPlacementHistory(placeOptions);
     if (type === "specimens") {
       renderMeasurements({details, specimen:data, api, sendWrite, formSnapshot, detailBaselines,
-        isBusy:()=>editor.writing||loggingOut});
+        isBusy:()=>editor.writing||loggingOut,refreshSpecimenInventory});
       renderCultivationEvents({details,specimen:data,api,sendWrite,formSnapshot,detailBaselines,
-        isBusy:()=>editor.writing||loggingOut});
+        isBusy:()=>editor.writing||loggingOut,refreshSpecimenInventory});
       renderJournal(data);
     }
     if (type === "taxa") renderTaxonCultivars(data);
@@ -371,55 +449,96 @@ async function showDetail(id, type) {
   }
 }
 
-async function loadPage() {
-  if (busy || editor.writing || loggingOut) return;
-  busy = true;
+async function loadPage(replace=false,requested=null) {
+  if(editor.writing||loggingOut)return;
+  if(replace){generation++;busy=false;}
+  if(busy)return;
+  busy=true;
   syncInventoryInteraction();
-  const stamp = generation;
-  const type = selected;
+  const stamp=generation,type=selected;
+  const filters=type==="specimens"?(requested||appliedSpecimenFilters):null;
+  if(replace&&type==="specimens")pendingSpecimenFilters=filters;
+  const oldCursor=replace?null:cursor;
+  const previousMore={hidden:more.hidden,text:more.textContent};
   message("Caricamento…");
   try {
     const params = new URLSearchParams({ limit: "20" });
-    if (cursor) params.set("cursor", cursor);
+    if(filters)for(const [key,value] of Object.entries(filters)){
+      if(value!==""&&!(key==="sort"&&value==="recent"))params.set(key,value);
+    }
+    if(oldCursor)params.set("cursor",oldCursor);
     const data = await api("/api/v1/admin/" + type + "?" + params);
     if (stamp !== generation) return;
-    if (!Array.isArray(data.items) ||
-        !(data.nextCursor === null || typeof data.nextCursor === "string") ||
+    if (!Array.isArray(data.items) || data.items.length>20 ||
+        !(data.nextCursor === null || typeof data.nextCursor === "string"&&data.nextCursor) ||
         data.items.some(item => !item || typeof item.id !== "string") ||
-        (data.nextCursor && (data.nextCursor === cursor || seenCursors.has(data.nextCursor)))) {
+        (!replace&&data.nextCursor&&(data.nextCursor===oldCursor||seenCursors.has(data.nextCursor)))) {
       throw new Error("invalid_response");
+    }
+    if(replace){
+      inventoryRows=[];seenIds.clear();seenCursors.clear();
+      if(type==="specimens")appliedSpecimenFilters=filters;
     }
     for (const item of data.items) {
       if (seenIds.has(item.id)) continue;
       seenIds.add(item.id);
       inventoryRows.push(item);
     }
-    if (cursor) seenCursors.add(cursor);
-    cursor = data.nextCursor;
+    if(oldCursor)seenCursors.add(oldCursor);
+    cursor=data.nextCursor;
     more.textContent = "Carica altre";
     more.hidden = !cursor;
     renderInventory();
-    message(inventoryRows.length ? "" : "Nessun elemento registrato.");
+    message(inventoryRows.length?"":type==="specimens"?"Nessuna pianta corrisponde ai filtri applicati.":"Nessun elemento registrato.");
   } catch (error) {
     if (stamp === generation) {
       message(error.message === "access_denied" ? "Sessione scaduta: recupera l'accesso senza ricaricare." :
         error.message === "request_forbidden" ? "Richiesta non consentita; la sessione è ancora valida." :
+        error.message==="invalid_request"?"Controlla i valori dei filtri. I risultati precedenti sono conservati.":
+        replace?"Ricerca non riuscita. I risultati precedenti sono conservati: riprova Applica filtri.":
         "Il database non è disponibile. Riprova.");
-      more.textContent = "Riprova";
-      more.hidden = false;
+      more.textContent=replace?previousMore.text:"Riprova";
+      more.hidden=replace?previousMore.hidden:false;
     }
   } finally {
-    if (stamp === generation) {
-      busy = false;
+    if(stamp===generation){
+      busy=false;pendingSpecimenFilters=null;
       syncInventoryInteraction();
     }
   }
 }
-
+function refreshSpecimenInventory(){
+  if(selected!=="specimens"||editor.writing||loggingOut)return;
+  loadPage(true,pendingSpecimenFilters||appliedSpecimenFilters);
+  const id=selectedDetailId,stamp=detailRevision,revision=++stateRevision;
+  if(!id||selectedDetailType!=="specimens")return;
+  const keys=["cultivation_mode","container_name","capacity_l","location_name","height_cm","height_measured_on",
+    "health_status","health_on","death_on","germinated_on"];
+  api("/api/v1/admin/specimens/"+encodeURIComponent(id)).then(data=>{
+    if(stamp!==detailRevision||revision!==stateRevision||selectedDetailId!==id||!authenticated)return;
+    if(data?.id!==id)throw Error("invalid_response");
+    for(const key of keys){
+      if(!Object.hasOwn(data,key))continue;
+      const existing=[...detailFields.querySelectorAll("dd")].find(dd=>dd.dataset.field===key);
+      if(data[key]===null){
+        if(existing){existing.previousElementSibling.remove();existing.remove();}
+      }else if(existing)existing.textContent=fieldDisplay(key,data[key]);
+      else{
+        const dt=document.createElement("dt"),dd=document.createElement("dd");
+        dt.textContent=fieldNames[key];dd.dataset.field=key;dd.textContent=fieldDisplay(key,data[key]);
+        detailFields.append(dt,dd);
+      }
+    }
+  }).catch(()=>{
+    if(stamp===detailRevision&&revision===stateRevision)
+      $("inventory-detail-status").textContent="Salvataggio confermato; riepilogo non aggiornato. Riapri la scheda per verificarlo.";
+  });
+}
 function selectType(type, preserveDetail = false) {
   if (!preserveDetail && !mayReplaceDetail()) return;
   generation++;
   busy = false;
+  pendingSpecimenFilters=null;
   selected = type;
   cursor = null;
   inventoryRows = [];
@@ -454,7 +573,7 @@ $("close-detail").addEventListener("click", () => {
   const row = [...list.querySelectorAll(".admin-row")].find(node => node.dataset.recordId === previous);
   (row || $("admin-list-title")).focus();
 });
-more.addEventListener("click", loadPage);
+more.addEventListener("click",()=>loadPage());
 $("logout").addEventListener("click", async () => {
   if (editor.writing || loggingOut) return;
   if (!window.confirm("Vuoi uscire dal gestionale? Le modifiche non salvate andranno perse.")) return;

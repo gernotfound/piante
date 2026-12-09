@@ -208,3 +208,13 @@
 .cultivation-event-fields { display: grid; gap: 10px; min-width: 0; }
 .cultivation-event-fields:empty { display: none; }
 .admin-cultivation-events .admin-form { margin-top: 12px; }
+
+.inventory-advanced,.inventory-apply-actions { grid-column: 1 / -1; min-width: 0; }
+.inventory-advanced { padding: 12px; border: 1px solid var(--sage); border-radius: 12px; background: white; }
+.inventory-advanced summary { min-height: 44px; padding: 10px 0; cursor: pointer; color: var(--forest); font-weight: 750; }
+.inventory-advanced-fields { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; }
+.inventory-advanced p { font-size: .85rem; margin-bottom: 0; }
+.inventory-apply-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.inventory-apply-actions .button,.inventory-choice-actions .button { min-height: 44px; max-width: 100%; }
+@media (min-width:560px) { .inventory-advanced-fields { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (min-width:1000px) { .inventory-advanced-fields { grid-template-columns: repeat(3,minmax(0,1fr)); } }

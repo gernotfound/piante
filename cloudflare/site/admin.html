@@ -217,20 +217,82 @@
         <button type="button" id="show-locations" aria-pressed="false" class="button button-secondary">Ubicazioni</button>
         <button type="button" id="show-containers" aria-pressed="false" class="button button-secondary">Vasi</button>
       </div>
-      <div class="inventory-tools">
+      <form class="inventory-tools" id="inventory-filters">
         <div class="inventory-field">
-          <label for="inventory-query">Cerca nei risultati caricati</label>
-          <input id="inventory-query" type="search" placeholder="Nome, codice o cultivar">
+          <label id="inventory-query-label" for="inventory-query">Cerca nell'inventario</label>
+          <input id="inventory-query" type="search" maxlength="120" placeholder="Nome, codice o cultivar">
         </div>
         <div class="inventory-field">
-          <label for="inventory-sort">Ordina risultati caricati</label>
+          <label id="inventory-sort-label" for="inventory-sort">Ordina piante</label>
           <select id="inventory-sort"><option value="recent">Ultimi aggiornati</option><option value="name">Nome A–Z</option></select>
         </div>
         <div class="inventory-field" id="inventory-publication-field">
           <label id="inventory-publication-label" for="inventory-publication">Visibilità</label>
           <select id="inventory-publication"><option value="">Tutte</option><option value="public">Pubblicate</option><option value="private">Private</option></select>
         </div>
-      </div>
+        <details id="inventory-advanced" class="inventory-advanced">
+          <summary>Filtri di coltivazione</summary>
+          <div class="inventory-advanced-fields">
+            <div class="inventory-field">
+              <label for="filter-mode">Modalità</label>
+              <select id="filter-mode"><option value="">Tutte</option><option value="ground">Piena terra</option><option value="container">Vaso</option><option value="unknown">Non conosciuta</option><option value="unrecorded">Non registrata</option></select>
+            </div>
+            <div class="inventory-field">
+              <label for="filter-health">Stato sanitario</label>
+              <select id="filter-health"><option value="">Tutti</option><option value="healthy">Sana</option><option value="stressed">Stressata</option><option value="diseased">Malata</option><option value="pest_damage">Danni da parassiti</option><option value="unknown">Non conosciuto</option><option value="unrecorded">Non registrato</option></select>
+            </div>
+            <div class="inventory-field">
+              <label for="filter-death">Mortalità registrata</label>
+              <select id="filter-death"><option value="">Tutte</option><option value="recorded">Morte registrata</option><option value="unrecorded">Morte non registrata</option></select>
+            </div>
+            <div class="inventory-field">
+              <label for="filter-location">Ubicazione (incluse sottozone)</label>
+              <select id="filter-location"><option value="">Tutte</option></select>
+            </div>
+            <div class="inventory-field">
+              <label for="filter-container">Contenitore</label>
+              <select id="filter-container"><option value="">Tutti</option></select>
+            </div>
+            <div class="inventory-field inventory-choice-actions">
+              <button type="button" class="button button-secondary" id="inventory-place-choices">Carica ubicazioni e vasi</button>
+              <p id="inventory-place-status" role="status"></p>
+            </div>
+            <div class="inventory-field">
+              <label for="filter-min-capacity">Capacità minima (L)</label>
+              <input id="filter-min-capacity" type="number" min="0" max="100000" step="any">
+            </div>
+            <div class="inventory-field">
+              <label for="filter-max-capacity">Capacità massima (L)</label>
+              <input id="filter-max-capacity" type="number" min="0" max="100000" step="any">
+            </div>
+            <div class="inventory-field">
+              <label for="filter-min-height">Altezza minima (cm)</label>
+              <input id="filter-min-height" type="number" min="0" max="100000" step="any">
+            </div>
+            <div class="inventory-field">
+              <label for="filter-max-height">Altezza massima (cm)</label>
+              <input id="filter-max-height" type="number" min="0" max="100000" step="any">
+            </div>
+            <div class="inventory-field">
+              <label for="filter-propagation">Metodo di propagazione</label>
+              <input id="filter-propagation" type="search" maxlength="120">
+            </div>
+            <div class="inventory-field">
+              <label for="filter-germinated-from">Germinazione dal</label>
+              <input id="filter-germinated-from" type="date">
+            </div>
+            <div class="inventory-field">
+              <label for="filter-germinated-to">Germinazione al</label>
+              <input id="filter-germinated-to" type="date">
+            </div>
+          </div>
+          <p>Le misure e le condizioni sono quelle delle ultime osservazioni registrate; i valori non conosciuti non corrispondono ai filtri numerici.</p>
+        </details>
+        <div id="inventory-apply-actions" class="inventory-apply-actions">
+          <button type="submit" class="button button-primary" id="inventory-filter-apply">Applica filtri</button>
+          <button type="button" class="button button-secondary" id="inventory-filter-reset">Azzera filtri</button>
+        </div>
+      </form>
       <p id="inventory-filter-status" role="status" class="inventory-filter-status"></p>
       <p id="inventory-detail-status" role="status" class="admin-status"></p>
       <div class="inventory-browser" id="inventory-browser">
