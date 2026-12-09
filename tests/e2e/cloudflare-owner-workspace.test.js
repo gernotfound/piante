@@ -141,3 +141,47 @@ test("admin: associazioni indisponibili o incoerenti impediscono di salvare e il
   }finally{await page.close();}
 });
 
+
+
+test("workspace: navigazione mobile essenziale, scheda affiancata su desktop e azioni rapide",async()=>{
+  const page=await browser.newPage({viewport:{width:320,height:740}});
+  const failures=[];
+  page.on("pageerror",error=>failures.push(error.message));
+  try{
+    await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
+    await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:[
+      {id:"plant-1",display_label:"Avocado in vaso",taxon_name:"Avocado",code:"ABC234",published_at:null,version:1},
+      {id:"plant-2",display_label:"Mango",taxon_name:"Mango",code:"DEF234",published_at:"2026-12-01T10:00:00Z",version:1}
+    ],nextCursor:null})));
+    await page.route("**/api/v1/admin/specimens/plant-1",route=>route.fulfill(json({
+      id:"plant-1",display_label:"Avocado in vaso",taxon_name:"Avocado",code:"ABC234",
+      private_location:"Serra",internal_notes:"Nota interna"
+    })));
+    await page.route("**/api/v1/admin/taxa?*",route=>route.fulfill(json({items:[],nextCursor:null})));
+    await page.goto(url+"/admin.html");
+    await page.getByRole("button",{name:"Avocado in vaso"}).waitFor();
+    assert.equal(await page.locator(".admin-navigation button").count(),3);
+    assert.equal(await page.locator(".admin-navigation #logout").count(),0);
+    assert.equal(await page.locator(".admin-row-status").count(),2);
+    assert.deepEqual(await page.locator(".admin-row-status").allTextContents(),["Privata","Pubblicata"]);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+    await page.getByRole("button",{name:"Avocado in vaso"}).click();
+    assert.equal(await page.locator("#admin-detail").isVisible(),true);
+    assert.equal(await page.locator("#admin-detail-fields").getByText("Nota interna").count(),1);
+    await page.setViewportSize({width:1200,height:800});
+    assert.equal(await page.locator("#inventory-browser").evaluate(node=>getComputedStyle(node).display),"grid");
+    assert.equal(await page.locator(".admin-navigation").evaluate(node=>getComputedStyle(node).position),"sticky");
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+    await page.getByRole("button",{name:"Chiudi dettaglio"}).click();
+    assert.equal(await page.locator("#inventory-browser").evaluate(node=>getComputedStyle(node).display),"block");
+    await page.getByRole("button",{name:"Panoramica",exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector("#metric-plants").textContent==="2");
+    await page.getByRole("button",{name:"Registra una pianta"}).click();
+    assert.equal(await page.locator("#create-panel").isVisible(),true);
+    assert.equal(await page.locator("#specimen-create").isVisible(),true);
+    await page.getByRole("button",{name:"Inventario",exact:true}).click();
+    await page.getByRole("button",{name:"Nuova pianta"}).click();
+    assert.equal(await page.locator("#specimen-create").isVisible(),true);
+    assert.deepEqual(failures,[]);
+  } finally {await page.close();}
+});
