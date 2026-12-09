@@ -188,12 +188,18 @@
         <button type="button" id="show-lots" aria-pressed="false" class="button button-secondary">Lotti di semina</button>
       </div>
       <div class="inventory-tools">
-        <label for="inventory-query">Cerca nei risultati caricati</label>
-        <input id="inventory-query" type="search" placeholder="Nome, codice o cultivar">
-        <label for="inventory-sort">Ordina risultati caricati</label>
-        <select id="inventory-sort"><option value="recent">Ultimi aggiornati</option><option value="name">Nome A–Z</option></select>
-        <label id="inventory-publication-label" for="inventory-publication">Visibilità</label>
-        <select id="inventory-publication"><option value="">Tutte</option><option value="public">Pubblicate</option><option value="private">Private</option></select>
+        <div class="inventory-field">
+          <label for="inventory-query">Cerca nei risultati caricati</label>
+          <input id="inventory-query" type="search" placeholder="Nome, codice o cultivar">
+        </div>
+        <div class="inventory-field">
+          <label for="inventory-sort">Ordina risultati caricati</label>
+          <select id="inventory-sort"><option value="recent">Ultimi aggiornati</option><option value="name">Nome A–Z</option></select>
+        </div>
+        <div class="inventory-field" id="inventory-publication-field">
+          <label id="inventory-publication-label" for="inventory-publication">Visibilità</label>
+          <select id="inventory-publication"><option value="">Tutte</option><option value="public">Pubblicate</option><option value="private">Private</option></select>
+        </div>
       </div>
       <p id="inventory-filter-status" role="status" class="inventory-filter-status"></p>
       <div class="inventory-browser" id="inventory-browser">
