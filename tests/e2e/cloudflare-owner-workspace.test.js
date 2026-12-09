@@ -196,3 +196,114 @@ test("workspace: navigazione mobile essenziale, scheda affiancata su desktop e a
     assert.deepEqual(failures,[]);
   } finally {await page.close();}
 });
+
+
+test("workspace: paginazione durante un salvataggio non riattiva righe o filtri",async()=>{
+  const page=await browser.newPage({viewport:{width:1024,height:740}});
+  let releasePage,releaseWrite,startPage,startWrite;
+  const pageStarted=new Promise(resolve=>{startPage=resolve;});
+  const writeStarted=new Promise(resolve=>{startWrite=resolve;});
+  try {
+    await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
+    await page.route("**/api/v1/admin/specimens?*",async route=>{
+      const cursor=new URL(route.request().url()).searchParams.get("cursor");
+      if(!cursor)return route.fulfill(json({items:[{id:"p1",display_label:"Avocado",code:"ABC234",published_at:null,version:1}],nextCursor:"page2"}));
+      startPage();
+      await new Promise(resolve=>{releasePage=resolve;});
+      return route.fulfill(json({items:[{id:"p2",display_label:"Mango",code:"DEF234",published_at:null,version:1}],nextCursor:null}));
+    });
+    await page.route("**/api/v1/admin/specimens/p1/journal?*",route=>route.fulfill(json({items:[],nextCursor:null})));
+    await page.route("**/api/v1/admin/specimens/p1",async route=>{
+      if(route.request().method()==="GET")return route.fulfill(json({id:"p1",display_label:"Avocado",code:"ABC234",published_at:null,version:1}));
+      assert.equal(route.request().method(),"PATCH");
+      startWrite();
+      await new Promise(resolve=>{releaseWrite=resolve;});
+      return route.fulfill(json({error:{code:"service_unavailable"}},503));
+    });
+    await page.goto(url+"/admin.html");
+    await page.getByRole("button",{name:"Avocado",exact:true}).click();
+    await page.locator("#edit-display_label").fill("Bozza");
+    await page.locator("#load-more").click();
+    await pageStarted;
+    await page.getByRole("button",{name:"Salva modifiche"}).click();
+    await writeStarted;
+    releasePage();
+    await page.getByRole("button",{name:"Mango",exact:true}).waitFor();
+    assert.equal(await page.getByRole("button",{name:"Mango",exact:true}).isDisabled(),true);
+    assert.equal(await page.locator("#inventory-query").isDisabled(),true);
+    releaseWrite();
+    await page.getByText(/Esito del salvataggio non confermato/).waitFor();
+    assert.equal(await page.locator("#edit-display_label").inputValue(),"Bozza");
+    assert.equal(await page.getByRole("button",{name:"Mango",exact:true}).isEnabled(),true);
+    assert.equal(await page.locator("#inventory-query").isEnabled(),true);
+  } finally {if(releasePage)releasePage();if(releaseWrite)releaseWrite();await page.close();}
+});
+
+test("workspace: una scheda lenta non sottrae il focus al filtro e la chiusura ha un fallback",async()=>{
+  const page=await browser.newPage({viewport:{width:320,height:740}});
+  let start,release;
+  const started=new Promise(resolve=>{start=resolve;});
+  try {
+    await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
+    await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:[
+      {id:"p1",display_label:"Avocado",code:"ABC234",published_at:null},
+      {id:"p2",display_label:"Avocado",code:"DEF234",published_at:null}
+    ],nextCursor:null})));
+    await page.route("**/api/v1/admin/specimens/p1/journal?*",route=>route.fulfill(json({items:[],nextCursor:null})));
+    await page.route("**/api/v1/admin/specimens/p1",async route=>{
+      start();
+      await new Promise(resolve=>{release=resolve;});
+      return route.fulfill(json({id:"p1",display_label:"Avocado",code:"ABC234"}));
+    });
+    await page.goto(url+"/admin.html");
+    const rows=page.getByRole("button",{name:"Avocado",exact:true});
+    await rows.first().waitFor();
+    assert.match(await rows.first().getAttribute("aria-describedby"),/admin-row-meta-p1/);
+    assert.match(await rows.nth(1).getAttribute("aria-describedby"),/admin-row-meta-p2/);
+    await rows.first().click();
+    await started;
+    await page.locator("#inventory-query").fill("DEF234");
+    release();
+    await page.locator("#admin-detail").waitFor({state:"visible"});
+    assert.equal(await page.evaluate(()=>document.activeElement.id),"inventory-query");
+    await page.getByRole("button",{name:"Chiudi dettaglio"}).click();
+    assert.equal(await page.evaluate(()=>document.activeElement.id),"admin-list-title");
+  } finally {if(release)release();await page.close();}
+});
+
+test("workspace: un read-back 403 obsoleto non sospende la sessione ripristinata",async()=>{
+  const page=await browser.newPage({viewport:{width:390,height:740}});
+  let sessionCalls=0, releaseOld, oldStarted;
+  const oldCheck=new Promise(resolve=>{oldStarted=resolve;});
+  try {
+    await page.route("**/api/v1/admin/session",async route=>{
+      sessionCalls++;
+      if(sessionCalls===2){
+        oldStarted();
+        await new Promise(resolve=>{releaseOld=resolve;});
+        return route.fulfill(json({error:{code:"forbidden"}},403));
+      }
+      if(sessionCalls===3)return route.fulfill(json({error:{code:"forbidden"}},403));
+      return route.fulfill(json({authenticated:true}));
+    });
+    await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:[
+      {id:"p1",display_label:"Prima pianta"},{id:"p2",display_label:"Seconda pianta"}
+    ],nextCursor:null})));
+    await page.route("**/api/v1/admin/specimens/p1",route=>route.fulfill(json({error:{code:"forbidden"}},403)));
+    await page.route("**/api/v1/admin/specimens/p2",route=>route.fulfill(json({error:{code:"forbidden"}},403)));
+    await page.goto(url+"/admin.html");
+    await page.getByRole("button",{name:"Prima pianta"}).click();
+    await oldCheck;
+    await page.getByRole("button",{name:"Seconda pianta"}).click();
+    await page.getByRole("heading",{name:"Sessione scaduta"}).waitFor();
+    await page.getByRole("button",{name:"Verifica nuovo accesso"}).click();
+    await page.getByText(/Accesso ripristinato/).waitFor();
+    const response=page.waitForResponse("**/api/v1/admin/session");
+    releaseOld();
+    await response;
+    await page.waitForLoadState("networkidle");
+    assert.equal(await page.locator("#admin-owner").isVisible(),true);
+    assert.equal(await page.locator("#admin-reauth").isVisible(),false);
+    assert.equal(sessionCalls,4);
+  } finally {if(releaseOld)releaseOld();await page.close();}
+});
