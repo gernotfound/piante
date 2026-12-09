@@ -242,6 +242,51 @@ test("risposta lenta di un vecchio filtro non sovrascrive il filtro successivo",
 });
 
 
+test("il dettaglio obsoleto non riapre il dialog né sovrascrive una nuova pianta", async () => {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  let startSlow, finishSlow;
+  const started = new Promise(resolve => { startSlow = resolve; });
+  const settled = new Promise(resolve => { finishSlow = resolve; });
+  let releaseSlow;
+  try {
+    await page.route("**/api/v1/catalog**", async route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith("/categories")) {
+        await route.fulfill(json({ categories: [] }));
+      } else if (path.endsWith("/plant-000")) {
+        startSlow();
+        await new Promise(resolve => { releaseSlow = resolve; });
+        try { await route.fulfill(json({ ...specimen(0), summary: "DETTAGLIO OBSOLETO" })); }
+        catch { /* Il dialog chiuso ha annullato questa richiesta. */ }
+        finally { finishSlow(); }
+      } else if (path.endsWith("/plant-001")) {
+        await route.fulfill(json({ ...specimen(1), summary: "DETTAGLIO CORRENTE" }));
+      } else {
+        await route.fulfill(json({ items: [specimen(0), specimen(1)], nextCursor: null }));
+      }
+    });
+    await page.goto(url + "/");
+    await page.locator(".plant-card").nth(1).waitFor();
+    await page.locator(".plant-card").nth(0).getByRole("button", { name: /Dettagli/ }).click();
+    await started;
+    await page.getByRole("button", { name: "Chiudi dettagli" }).click();
+    assert.equal(await page.locator("#plant-dialog").evaluate(element => element.open), false);
+    await page.locator(".plant-card").nth(1).getByRole("button", { name: /Dettagli/ }).click();
+    await page.locator("#dialog-body").getByText("DETTAGLIO CORRENTE", { exact: true }).waitFor();
+    releaseSlow();
+    await settled;
+    assert.equal(await page.locator("#plant-dialog").evaluate(element => element.open), true);
+    assert.equal(await page.locator("#dialog-body").getByText("DETTAGLIO CORRENTE", { exact: true }).count(), 1);
+    assert.equal(await page.locator("#dialog-body").getByText("DETTAGLIO OBSOLETO").count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    releaseSlow?.();
+    await page.close();
+  }
+});
+
 test("link con categoria in maiuscole diverse non duplica il selettore; Unicode resta distinto", async () => {
   const page = await browser.newPage();
   try {
