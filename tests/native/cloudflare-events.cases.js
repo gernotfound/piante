@@ -45,6 +45,23 @@ test("workerd + D1: eventi strutturati, retry, filtri, privacy e immutabilità",
   assert.equal((await read("specimens/absent/cultivation-events")).status,404);
   assert.equal((await get(worker,base+path,{method:"PATCH",headers:{Cookie:cookie,Origin:"https://piantee.example.test"}})).status,405);
   assert.equal((await db.prepare("SELECT count(*) AS n FROM cultivation_events").first()).n,6);
+  const death=(await read(path+"?kind=death")).body.items[0];
+  const voidDeath=event("death",{supersedes_id:death.id,voided:1,death_cause:death.death_cause});
+  const voidReceipt=await write(path,voidDeath);
+  assert.equal(voidReceipt.status,201);
+  assert.deepEqual((await write(path,voidDeath)).body,voidReceipt.body);
+  const history=await read(path+"?kind=death");
+  assert.equal(history.body.items.length,2);
+  assert.equal(history.body.items.find(x=>x.id===death.id).superseded,1);
+  assert.equal(history.body.items.find(x=>x.id===voidDeath.id).voided,1);
+  const detail=await read("specimens/"+plant.body.id);
+  assert.equal(detail.body.death_on,null);
+  assert.equal((await write(path,event("death",{supersedes_id:death.id}))).status,409);
+  assert.equal((await write(path,event("death",{voided:1}))).status,400);
+  const other=await write("specimens",{taxon_id:taxon.body.id});
+  assert.equal((await write("specimens/"+other.body.id+"/cultivation-events",event("death",{supersedes_id:voidDeath.id}))).status,409);
+  const fixes=await Promise.all([write(path,event("harvest",{supersedes_id:harvest.id,fruit_count:5})),write(path,event("harvest",{supersedes_id:harvest.id,fruit_count:6}))]);
+  assert.deepEqual(fixes.map(x=>x.status).sort(),[201,409]);
   const published=await get(worker,base+"specimens/"+plant.body.id+"/publication",{method:"PUT",headers:{
     Cookie:cookie,Origin:"https://piantee.example.test","Content-Type":"application/json"
   },body:JSON.stringify({version:1,summary:"Pubblica",photo_url:null})});

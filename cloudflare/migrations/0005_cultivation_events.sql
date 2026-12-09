@@ -24,14 +24,21 @@ CREATE TABLE cultivation_events (
   death_cause TEXT CHECK(death_cause IS NULL OR (kind IN ('death') AND typeof(death_cause)='text' AND length(trim(death_cause)) BETWEEN 1 AND 2000)),
   note TEXT CHECK(note IS NULL OR (typeof(note)='text' AND length(note)<=10000)),
   created_at TEXT NOT NULL,
+  supersedes_id TEXT UNIQUE,
+  voided INTEGER NOT NULL DEFAULT 0 CHECK(voided IN (0,1)),
+  UNIQUE(id,specimen_id),
+  FOREIGN KEY(supersedes_id,specimen_id) REFERENCES cultivation_events(id,specimen_id) ON DELETE RESTRICT,
+  CHECK(supersedes_id IS NULL OR supersedes_id<>id),
+  CHECK(voided=0 OR supersedes_id IS NOT NULL),
   CHECK((dose IS NULL) = (dose_unit IS NULL)),
   CHECK(kind<>'health' OR health_status IS NOT NULL)
 );
 CREATE INDEX idx_cultivation_events_date ON cultivation_events(specimen_id,event_on DESC,created_at DESC,id DESC);
 CREATE INDEX idx_cultivation_events_kind ON cultivation_events(specimen_id,kind,event_on DESC);
 CREATE TRIGGER cultivation_events_no_replace BEFORE INSERT ON cultivation_events
-WHEN EXISTS(SELECT 1 FROM cultivation_events WHERE id=NEW.id)
-BEGIN SELECT RAISE(ABORT,'Cultivation event already recorded'); END;
+WHEN EXISTS(SELECT 1 FROM cultivation_events WHERE id=NEW.id OR (NEW.supersedes_id IS NOT NULL AND supersedes_id=NEW.supersedes_id))
+  OR (NEW.supersedes_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM cultivation_events WHERE id=NEW.supersedes_id AND specimen_id=NEW.specimen_id))
+BEGIN SELECT RAISE(ABORT,'Historical registration conflict'); END;
 CREATE TRIGGER cultivation_events_no_update BEFORE UPDATE ON cultivation_events
 BEGIN SELECT RAISE(ABORT,'Cultivation events are append-only'); END;
 CREATE TRIGGER cultivation_events_no_delete BEFORE DELETE ON cultivation_events

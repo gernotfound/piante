@@ -21,14 +21,17 @@ test("mobile: eventi tipizzati, quantità, filtro e recupero dopo ACK perso",asy
     await page.route("**"+root+"specimens/p1/cultivation-events",route=>{
       const body=route.request().postDataJSON();posts++;
       if(body.kind==="harvest"){
-        assert.equal(body.fruit_count,3);assert.equal(body.weight_g,350.5);
+        assert.equal(body.fruit_count,3);assert.equal(body.weight_g,body.supersedes_id?400:350.5);
         assert.equal(Object.hasOwn(body,"water_l"),false);
-        if(pending)assert.equal(body.id,pending);else pending=body.id;
+        if(!body.supersedes_id){if(pending)assert.equal(body.id,pending);else pending=body.id;}
       }else if(body.kind==="watering"){
         assert.equal(body.water_l,0);assert.equal(Object.hasOwn(body,"fruit_count"),false);
       }else assert.fail("Unexpected event");
-      const row={...Object.fromEntries(fields.map(key=>[key,null])),...body,specimen_id:"p1",created_at:"2026-12-09T10:00:00Z"};
-      if(!rows.some(x=>x.id===row.id))rows.unshift(row);
+      const row={...Object.fromEntries(fields.map(key=>[key,null])),supersedes_id:null,voided:0,superseded:0,...body,specimen_id:"p1",created_at:"2026-12-09T10:00:00Z"};
+      if(!rows.some(x=>x.id===row.id)){
+        if(row.supersedes_id)rows.find(x=>x.id===row.supersedes_id).superseded=1;
+        rows.unshift(row);
+      }
       if(fail)return route.fulfill(json({error:{code:"service_unavailable"}},503));
       return route.fulfill(json(row,201));
     });
@@ -59,6 +62,18 @@ test("mobile: eventi tipizzati, quantità, filtro e recupero dopo ACK perso",asy
     await section.getByLabel("Filtra eventi").selectOption("harvest");
     await section.getByText("1 eventi caricati.",{exact:true}).waitFor();
     assert.equal(await section.getByText("Acqua (L): 0 L",{exact:true}).count(),0);
+    await section.getByRole("button",{name:"Correggi evento Raccolta 2026-11-18"}).click();
+    assert.equal(await section.getByLabel("Peso raccolto (g)").inputValue(),"350.5");
+    await section.getByLabel("Peso raccolto (g)").fill("400");
+    await section.getByRole("button",{name:"Salva correzione evento"}).click();
+    await section.getByText("Peso raccolto (g): 400 g",{exact:true}).waitFor();
+    assert.equal(await section.getByText("Registrazione sostituita — non conteggiata",{exact:true}).count(),1);
+    assert.equal(rows.length,3);
+    await section.getByRole("button",{name:"Correggi evento Raccolta 2026-11-18"}).click();
+    page.once("dialog",dialog=>dialog.accept());
+    await section.getByRole("button",{name:"Annulla registrazione"}).click();
+    await section.getByText("Registrazione annullata — non conteggiata",{exact:true}).waitFor();
+    assert.equal(rows.length,4);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
   }finally{await page.close();}
 });

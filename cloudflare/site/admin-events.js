@@ -76,11 +76,42 @@ export function renderCultivationEvents({details,specimen,api,sendWrite,formSnap
   const date=control(form,"event_on","Data evento","date");date.value=dateNow();
   const dynamic=node("div");dynamic.className="cultivation-event-fields";form.append(dynamic);
   const note=control(form,"note","Note integrative (facoltative)","textarea");
-  const save=button("Registra evento","submit");form.append(save);
+  const save=button("Registra evento","submit"),cancel=button("Esci dalla correzione"),voidButton=button("Annulla registrazione");
+  const marker=node("input");marker.type="hidden";marker.name="supersedes_id";
+  const correctionHint=node("p");correctionHint.hidden=true;cancel.hidden=true;voidButton.hidden=true;
+  form.append(marker,correctionHint,save,cancel,voidButton);
   section.append(title,help,filters,status,open,list,more,form);details.append(section);
   const path="/api/v1/admin/specimens/"+encodeURIComponent(specimen.id)+"/cultivation-events";
   let activeKind="",cursor=null,revision=0,restartPending=false,loaded=false;
   const ids=new Set(),cursors=new Set();
+  let correcting=null;
+  function resetEditor(){
+    correcting=null;marker.value="";correctionHint.hidden=true;cancel.hidden=true;voidButton.hidden=true;
+    save.textContent="Registra evento";kind.value="";activeKind="";rebuild();note.value="";date.value=dateNow();
+    detailBaselines.set(form,formSnapshot(form));
+  }
+  function canReplaceEditor(){
+    return detailBaselines.get(form)===formSnapshot(form)||window.confirm("Scartare i dati non salvati nel modulo eventi?");
+  }
+  function openCorrection(row){
+    if(isBusy()||!canReplaceEditor())return;
+    correcting=row;marker.value=row.id;form.hidden=false;
+    kind.value=row.kind;activeKind=row.kind;rebuild();date.value=row.event_on;note.value=row.note??"";
+    for(const key of TYPES[row.kind][1])form.elements.namedItem(key).value=row[key]??"";
+    correctionHint.textContent="Correzione di "+TYPES[row.kind][0]+" del "+row.event_on.split("-").reverse().join("/")+". L'originale resterà nello storico.";
+    correctionHint.hidden=false;cancel.hidden=false;voidButton.hidden=row.voided===1;
+    save.textContent=row.voided===1?"Ripristina evento":"Salva correzione evento";
+    kind.focus();
+  }
+  cancel.addEventListener("click",()=>{if(!isBusy()&&canReplaceEditor()){resetEditor();open.focus();}});
+  voidButton.addEventListener("click",async()=>{
+    if(isBusy()||!correcting||!window.confirm("Annullare questa registrazione? I valori originali saranno conservati nello storico, ma esclusi dal riepilogo."))return;
+    const row=correcting,body={kind:row.kind,event_on:row.event_on,note:row.note,supersedes_id:row.id,voided:1};
+    for(const key of TYPES[row.kind][1])body[key]=row[key];
+    const saved=await sendWrite(form,path,body);
+    if(!saved)return;
+    resetEditor();refreshSpecimenInventory();await load(true);
+  });
   function rebuild(){
     dynamic.replaceChildren();
     for(const key of TYPES[activeKind]?.[1]||[])control(dynamic,key,...FIELDS[key]);
@@ -97,7 +128,9 @@ export function renderCultivationEvents({details,specimen,api,sendWrite,formSnap
   function validRow(row){
     if(!row||typeof row.id!=="string"||row.specimen_id!==specimen.id||!Object.hasOwn(TYPES,row.kind)||
       typeof row.event_on!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(row.event_on)||
-      row.note!==null&&typeof row.note!=="string")return false;
+      row.note!==null&&typeof row.note!=="string"||
+      ![0,1].includes(row.voided)||![0,1].includes(row.superseded)||
+      !(row.supersedes_id===null||typeof row.supersedes_id==="string"))return false;
     return Object.entries(FIELDS).every(([key,[,type,options]])=>{
       if(!Object.hasOwn(row,key))return false;
       const value=row[key];
@@ -113,6 +146,14 @@ export function renderCultivationEvents({details,specimen,api,sendWrite,formSnap
     li.append(node("strong",row.event_on.split("-").reverse().join("/")+" — "+label));
     for(const key of TYPES[row.kind][1])if(row[key]!==null)li.append(node("p",describe(key,row[key])));
     if(row.note)li.append(node("p",row.note));
+    if(row.superseded===1)li.append(node("p","Registrazione sostituita — non conteggiata"));
+    else{
+      if(row.voided===1)li.append(node("p","Registrazione annullata — non conteggiata"));
+      else if(row.supersedes_id)li.append(node("p","Registrazione corretta"));
+      const edit=button(row.voided===1?"Ripristina":"Correggi evento");
+      edit.setAttribute("aria-label",(row.voided===1?"Ripristina evento ":"Correggi evento ")+label+" "+row.event_on);
+      edit.addEventListener("click",()=>openCorrection(row));li.append(edit);
+    }
     return li;
   }
   async function load(restart=false){
@@ -154,10 +195,10 @@ export function renderCultivationEvents({details,specimen,api,sendWrite,formSnap
     if(Object.hasOwn(body,"dose")&&((body.dose===null)!==(body.dose_unit===null)||body.dose===0)){
       status.textContent="Indica una dose positiva e la relativa unità, oppure lascia vuoti entrambi i campi.";return;
     }
+    if(correcting)Object.assign(body,{supersedes_id:correcting.id,voided:0});
     const saved=await sendWrite(form,path,body);
     if(!saved)return;
-    kind.value="";activeKind="";rebuild();note.value="";
-    detailBaselines.set(form,formSnapshot(form));
+    resetEditor();
     // Show the confirmed event even when the previous filter would exclude it.
     if(filter.value&&filter.value!==body.kind)filter.value=body.kind;
     refreshSpecimenInventory();

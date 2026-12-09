@@ -1,6 +1,6 @@
 // Owner-only space inventory and dated placements. Table names and projections are fixed here.
 import { Invalid, Conflict, NotFound, respond, checkKeys, ident, version, text,
-  parseDate, parseBody, safeError, changed, versionAfterMiss, createInput, insertCreate } from "./admin-write-common.js";
+  parseDate, parseBody, safeError, changed, versionAfterMiss, createInput, insertCreate, correctionFields } from "./admin-write-common.js";
 const ROOT="/api/v1/admin/";
 const ENTITIES={
   locations:{table:"cultivation_locations",fields:["name","parent_id"],
@@ -89,9 +89,9 @@ async function editEntity(db,type,id,data,now){
 }
 function placementConfig(type){
   return type==="specimens"?{table:"specimen_placements",target:"specimen_id",parent:"specimens",
-    select:"SELECT x.id,x.specimen_id,x.mode,x.container_id,c.name AS container_name,c.capacity_l,x.location_id,l.name AS location_name,x.placed_on,x.created_at FROM specimen_placements x LEFT JOIN cultivation_containers c ON c.id=x.container_id LEFT JOIN cultivation_locations l ON l.id=x.location_id"}:
+    select:"SELECT x.id,x.specimen_id,x.mode,x.container_id,c.name AS container_name,c.capacity_l,x.location_id,l.name AS location_name,x.placed_on,x.created_at,x.supersedes_id,x.voided,EXISTS(SELECT 1 FROM specimen_placements successor WHERE successor.supersedes_id=x.id) AS superseded FROM specimen_placements x LEFT JOIN cultivation_containers c ON c.id=x.container_id LEFT JOIN cultivation_locations l ON l.id=x.location_id"}:
     {table:"container_placements",target:"container_id",parent:"cultivation_containers",
-    select:"SELECT x.id,x.container_id,x.location_id,l.name AS location_name,x.placed_on,x.created_at FROM container_placements x LEFT JOIN cultivation_locations l ON l.id=x.location_id"};
+    select:"SELECT x.id,x.container_id,x.location_id,l.name AS location_name,x.placed_on,x.created_at,x.supersedes_id,x.voided,EXISTS(SELECT 1 FROM container_placements successor WHERE successor.supersedes_id=x.id) AS superseded FROM container_placements x LEFT JOIN cultivation_locations l ON l.id=x.location_id"};
 }
 async function listPlacements(db,type,id,params){
   const config=placementConfig(type),{limit,cursor}=parsePage(params,true);
@@ -103,7 +103,7 @@ async function listPlacements(db,type,id,params){
 async function addPlacement(db,type,id,data,now){
   const plant=type==="specimens",config=placementConfig(type);
   const allowed=plant?["mode","container_id","location_id","placed_on"]:["location_id","placed_on"];
-  const identity=createInput(data,allowed,["id",...allowed]),content=identity.content;
+  const identity=createInput(data,[...allowed,"supersedes_id","voided"],["id",...allowed]),content=identity.content;
   const placedOn=parseDate(content.placed_on);
   if(!placedOn)throw new Invalid();
   const location=nullableId(content.location_id);
@@ -116,7 +116,7 @@ async function addPlacement(db,type,id,data,now){
       (mode==="unknown"&&(container!==null||location!==null)))throw new Invalid();
     Object.assign(fields,{mode,container_id:container});
   }
-  const expected={[config.target]:id,...fields};
+  const expected={[config.target]:id,...fields,...correctionFields(content)};
   const keys=Object.keys(expected);
   return insertCreate(db,identity,config.table,expected,{id:identity.id,...expected},async()=>{
     const count=await changed(db,"INSERT INTO "+config.table+" (id,"+keys.join(",")+",created_at) VALUES ("+

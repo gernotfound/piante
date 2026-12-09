@@ -28,7 +28,8 @@ test("mobile: ubicazioni gerarchiche, vaso condiviso e storico rinvaso",async()=
     await page.route("**"+root+"specimens/p1/placements",route=>{
       const body=route.request().postDataJSON();
       const pot=containers.find(x=>x.id===body.container_id),loc=locations.find(x=>x.id===body.location_id);
-      placements.unshift({...body,specimen_id:"p1",container_name:pot?.name??null,capacity_l:pot?.capacity_l??null,location_name:loc?.name??null});
+      if(body.supersedes_id)placements.find(x=>x.id===body.supersedes_id).superseded=1;
+      placements.unshift({supersedes_id:null,voided:0,superseded:0,...body,specimen_id:"p1",container_name:pot?.name??null,capacity_l:pot?.capacity_l??null,location_name:loc?.name??null});
       return route.fulfill(json({...body,specimen_id:"p1"},201));
     });
     await page.goto(url+"/admin.html");
@@ -60,6 +61,12 @@ test("mobile: ubicazioni gerarchiche, vaso condiviso e storico rinvaso",async()=
     await section.getByRole("button",{name:"Registra spostamento"}).click();
     await section.getByText("Piena terra · Terrazzo",{exact:true}).waitFor();
     assert.equal(await section.getByText("Vaso: Vaso 001 · 60 L",{exact:true}).count(),1);
+    await section.getByRole("button",{name:"Correggi spostamento 2026-12-01"}).click();
+    await section.getByLabel("Data spostamento").fill("2026-12-02");
+    await section.getByRole("button",{name:"Salva correzione spostamento"}).click();
+    await section.getByText("Spostamento corretto",{exact:true}).waitFor();
+    assert.equal(placements[0].placed_on,"2026-12-02");
+    assert.equal(await section.getByText("Spostamento sostituito — non conteggiato",{exact:true}).count(),1);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
   }finally{await page.close();}
 });

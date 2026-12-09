@@ -44,7 +44,7 @@ export async function setup(t, { withDb = true, owner = false, fetchMock } = {})
     .filter(line => !line.trimStart().startsWith("--")).join("\n");
   const statements = executable.split(/(?=^CREATE (?:TABLE|(?:UNIQUE )?INDEX|TRIGGER|VIEW)\b)/gm)
     .map(statement => statement.trim()).filter(Boolean);
-  assert.equal(statements.length, 45, "Review the loader when the migration set changes");
+  assert.equal(statements.length, 51, "Review the loader when the migration set changes");
   assert.ok(statements.every(statement => /^CREATE (?:TABLE|(?:UNIQUE )?INDEX|TRIGGER|VIEW)\b/.test(statement)
     && statement.endsWith(";")), "Unexpected SQL in initial migration");
   const applied = await db.batch(statements.map(statement =>

@@ -138,10 +138,49 @@ export function renderPlacementHistory({details,data,type,api,sendWrite,formSnap
   option(loc,"","Non conosciuta");
   const pot=plant?control(form,"placement","container_id","Contenitore","select"):null;
   if(pot)option(pot,"","Seleziona contenitore");
-  const save=button("Registra spostamento","submit"),refresh=button("Ricarica ubicazioni e contenitori");
-  form.append(refresh,save);section.append(heading,status,open,list,more,form);details.append(section);
+  const save=button("Registra spostamento","submit"),refresh=button("Ricarica ubicazioni e contenitori"),
+    cancel=button("Esci dalla correzione"),voidButton=button("Annulla spostamento");
+  const marker=node("input");marker.type="hidden";marker.name="supersedes_id";
+  const correctionHint=node("p");correctionHint.hidden=true;cancel.hidden=true;voidButton.hidden=true;
+  form.append(marker,correctionHint,refresh,save,cancel,voidButton);section.append(heading,status,open,list,more,form);details.append(section);
   let ready=false,choiceRevision=0,historyRevision=0,cursor=null,restartPending=false;
   const seen=new Set(),cursors=new Set();
+  let correcting=null;
+  function resetCorrection(){
+    correcting=null;marker.value="";correctionHint.hidden=true;cancel.hidden=true;voidButton.hidden=true;
+    save.textContent="Registra spostamento";
+  }
+  function canReplaceEditor(){
+    return detailBaselines.get(form)===formSnapshot(form)||window.confirm("Scartare i dati non salvati nel modulo spostamenti?");
+  }
+  function openCorrection(row){
+    if(isBusy()||!ready||!canReplaceEditor())return;
+    if(row.location_id&&!Array.from(loc.options).some(option=>option.value===row.location_id)||
+      plant&&row.container_id&&!Array.from(pot.options).some(option=>option.value===row.container_id)){
+      status.textContent="Ricarica ubicazioni e contenitori prima di correggere.";return;
+    }
+    correcting=row;marker.value=row.id;form.hidden=false;date.value=row.placed_on;
+    loc.value=row.location_id??"";
+    if(plant){mode.value=row.mode;pot.value=row.container_id??"";}
+    correctionHint.textContent="Correzione dello spostamento del "+row.placed_on.split("-").reverse().join("/")+". L'originale resterà nello storico.";
+    correctionHint.hidden=false;cancel.hidden=false;voidButton.hidden=row.voided===1;
+    save.textContent=row.voided===1?"Ripristina spostamento":"Salva correzione spostamento";
+    syncFields();date.focus();
+  }
+  cancel.addEventListener("click",()=>{
+    if(isBusy()||!canReplaceEditor())return;
+    resetCorrection();date.value=today();loc.value="";
+    if(plant){mode.value="ground";pot.value="";}
+    syncFields();detailBaselines.set(form,formSnapshot(form));open.focus();
+  });
+  voidButton.addEventListener("click",async()=>{
+    if(isBusy()||!correcting||!window.confirm("Annullare questo spostamento? L'originale resterà nello storico, ma non determinerà la collocazione."))return;
+    const row=correcting,body={placed_on:row.placed_on,location_id:row.location_id,supersedes_id:row.id,voided:1};
+    if(plant)Object.assign(body,{mode:row.mode,container_id:row.container_id});
+    const saved=await sendWrite(form,path,body);
+    if(!saved)return;
+    resetCorrection();detailBaselines.set(form,formSnapshot(form));if(plant)refreshSpecimenInventory();await load(true);
+  });
   function syncFields(){
     const useLocation=!plant||mode.value==="ground",usePot=plant&&mode.value==="container";
     loc.hidden=!useLocation;loc.previousElementSibling.hidden=!useLocation;loc.disabled=!useLocation;
@@ -167,13 +206,23 @@ export function renderPlacementHistory({details,data,type,api,sendWrite,formSnap
   function validRow(row){
     return row&&typeof row.id==="string"&&row[plant?"specimen_id":"container_id"]===data.id&&
       /^\d{4}-\d{2}-\d{2}$/.test(row.placed_on)&&
-      (!plant||["ground","container","unknown"].includes(row.mode));
+      (!plant||["ground","container","unknown"].includes(row.mode))&&
+      [0,1].includes(row.voided)&&[0,1].includes(row.superseded)&&
+      (row.supersedes_id===null||typeof row.supersedes_id==="string");
   }
   function render(row){
     const li=node("li"),description=!plant?(row.location_name||"Ubicazione non conosciuta"):
       row.mode==="container"?"Vaso: "+row.container_name+(row.capacity_l==null?"":" · "+row.capacity_l+" L"):
       row.mode==="ground"?"Piena terra"+(row.location_name?" · "+row.location_name:""):"Modalità non conosciuta";
     li.append(node("strong",row.placed_on.split("-").reverse().join("/")),node("p",description));
+    if(row.superseded===1)li.append(node("p","Spostamento sostituito — non conteggiato"));
+    else{
+      if(row.voided===1)li.append(node("p","Spostamento annullato — non conteggiato"));
+      else if(row.supersedes_id)li.append(node("p","Spostamento corretto"));
+      const edit=button(row.voided===1?"Ripristina":"Correggi spostamento");
+      edit.setAttribute("aria-label",(row.voided===1?"Ripristina spostamento ":"Correggi spostamento ")+row.placed_on);
+      edit.addEventListener("click",()=>openCorrection(row));li.append(edit);
+    }
     return li;
   }
   async function load(restart=false){
@@ -193,7 +242,7 @@ export function renderPlacementHistory({details,data,type,api,sendWrite,formSnap
       cursor=result.nextCursor;if(cursor)cursors.add(cursor);
       more.hidden=!cursor;more.textContent="Altri spostamenti";
       open.textContent="Aggiorna spostamenti";
-      status.textContent=seen.size?seen.size+" registrazioni caricate; la prima è l'ultima per data.":"Nessuno spostamento registrato.";
+      status.textContent=seen.size?seen.size+" registrazioni caricate, incluse le eventuali correzioni.":"Nessuno spostamento registrato.";
     }catch{
       if(stamp!==historyRevision||!section.isConnected)return;
       status.textContent="Storico non disponibile. Le registrazioni già caricate sono conservate.";
@@ -212,9 +261,10 @@ export function renderPlacementHistory({details,data,type,api,sendWrite,formSnap
     const body={placed_on:date.value,location_id:!plant||mode.value==="ground"?loc.value||null:null};
     if(plant)Object.assign(body,{mode:mode.value,container_id:mode.value==="container"?pot.value||null:null});
     if(plant&&mode.value==="container"&&!body.container_id)return;
+    if(correcting)Object.assign(body,{supersedes_id:correcting.id,voided:0});
     const saved=await sendWrite(form,path,body);
     if(!saved)return;
-    detailBaselines.set(form,formSnapshot(form));
+    resetCorrection();detailBaselines.set(form,formSnapshot(form));
     if(plant)refreshSpecimenInventory();
     await load(true);
   });

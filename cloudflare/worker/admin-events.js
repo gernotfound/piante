@@ -1,6 +1,6 @@
 // Private structured cultivation events. The Worker authenticates the owner before routing here.
 import { Invalid, NotFound, respond, checkKeys, ident, text, parseDate, parseBody,
-  safeError, changed, createInput, insertCreate } from "./admin-write-common.js";
+  safeError, changed, createInput, insertCreate, correctionFields } from "./admin-write-common.js";
 const ROUTE=/^\/api\/v1\/admin\/specimens\/([A-Za-z0-9_-]{1,96})\/cultivation-events$/;
 const RULES={
   "acquisition": [
@@ -61,7 +61,7 @@ const COUNTS=new Set(["flower_count","fruit_count","propagule_count"]);
 const NUMBERS=new Set(["weight_g","water_l","dose"]);
 const ENUMS={"dose_unit":["mg","g","kg","ml","l"],"outcome":["not_assessed","successful","failed"],"health_status":["healthy","stressed","diseased","pest_damage","unknown"]};
 const LONG_TEXT=new Set(["symptoms","death_cause","acquisition_source"]);
-const COLUMNS=["id","specimen_id","kind","event_on",...FIELDS,"note","created_at"];
+const COLUMNS=["id","specimen_id","kind","event_on",...FIELDS,"note","created_at","supersedes_id","voided"];
 function fieldValue(key,value){
   if(value===null)return null;
   if(COUNTS.has(key)||NUMBERS.has(key)){
@@ -112,15 +112,18 @@ async function list(db,specimen,params){
   if(kind!==null){where.push("kind=?");bind.push(kind);}
   if(cursor){where.push("(event_on<? OR (event_on=? AND (created_at<? OR (created_at=? AND id<?))))");
     bind.push(cursor[0],cursor[0],cursor[1],cursor[1],cursor[2]);}
-  const result=await db.prepare("SELECT "+COLUMNS.join(",")+" FROM cultivation_events WHERE "+where.join(" AND ")+
+  const result=await db.prepare("SELECT "+COLUMNS.map(key=>"e."+key).join(",")+
+    ",EXISTS(SELECT 1 FROM cultivation_events successor WHERE successor.supersedes_id=e.id) AS superseded FROM cultivation_events e WHERE "+where.join(" AND ")+
     " ORDER BY event_on DESC,created_at DESC,id DESC LIMIT ?").bind(...bind,limit+1).all();
   if(result?.success!==true||!Array.isArray(result.results)||result.results.length>limit+1)throw Error("D1 event list");
   const items=result.results.slice(0,limit);
   return respond({items,nextCursor:result.results.length>limit?encode(items.at(-1)):null});
 }
 async function create(db,specimen,data,now){
-  const identity=createInput(data,["kind","event_on","note",...FIELDS],["id","kind","event_on"]);
-  const expected={specimen_id:specimen,...eventFields(identity.content)};
+  const identity=createInput(data,["kind","event_on","note","supersedes_id","voided",...FIELDS],["id","kind","event_on"]);
+  const correction=correctionFields(identity.content);
+  const event=Object.fromEntries(Object.entries(identity.content).filter(([key])=>!["supersedes_id","voided"].includes(key)));
+  const expected={specimen_id:specimen,...eventFields(event),...correction};
   const keys=Object.keys(expected);
   return insertCreate(db,identity,"cultivation_events",expected,{id:identity.id,...expected},async()=>{
     const count=await changed(db,"INSERT INTO cultivation_events(id,"+keys.join(",")+",created_at) VALUES ("+

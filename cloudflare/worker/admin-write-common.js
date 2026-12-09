@@ -63,7 +63,7 @@ async function parseBody(request) {
 }
 function safeError(err){
   if(err instanceof Invalid)return respond({error:{code:"invalid_request"}},400);
-  if(err instanceof Conflict)return respond({error:{code:"conflict"}},409);
+  if(err instanceof Conflict||String(err?.message).includes("Historical registration conflict"))return respond({error:{code:"conflict"}},409);
   if(err instanceof NotFound)return respond({error:{code:"not_found"}},404);
   if(/\b(?:UNIQUE|FOREIGN KEY|CHECK) constraint failed\b/i.test(String(err?.message)))
     return respond({error:{code:"conflict"}},409);
@@ -81,6 +81,14 @@ async function versionAfterMiss(db,table,key,expected) {
   throw Error("D1 unexpected write count");
 }
 
+// Supersession inserts preserve the original; a void marker has no independent meaning.
+function correctionFields(content) {
+  const supersedes=Object.hasOwn(content,"supersedes_id")?ident(content.supersedes_id):null;
+  const voided=Object.hasOwn(content,"voided")?content.voided:0;
+  if(![0,1].includes(voided)||voided&&!supersedes)throw new Invalid();
+  return {supersedes_id:supersedes,voided};
+}
+ 
 // A caller-supplied UUID binds retries to one creation without new D1 tables.
 function createInput(data,allowed,required) {
   checkKeys(data,["id",...allowed],required);
@@ -109,4 +117,4 @@ async function insertCreate(db,identity,table,expected,receipt,write) {
 
 // A shared contract keeps owner CRUD and cultivation errors, validation and retries equivalent.
 export { ID, Invalid, Conflict, NotFound, respond, checkKeys, ident, version, text,
-  parseDate, parseBody, safeError, changed, versionAfterMiss, createInput, insertCreate };
+  parseDate, parseBody, safeError, changed, versionAfterMiss, createInput, insertCreate, correctionFields };
