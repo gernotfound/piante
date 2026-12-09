@@ -721,11 +721,12 @@ test("admin: risposta persa dopo il commit consente retry senza seconda creazion
       if(!firstId){
         firstId=body.id;
         rows=[{id:firstId,name:body.name,kind:body.kind,version:1}];
-        // The simulated server committed, but the client never received its ACK.
+        // Simulate a commit followed first by HTTP 503, then by a lost network ACK.
         return route.fulfill(json({error:{code:"service_unavailable"}},503));
       }
       assert.equal(body.id,firstId);
       assert.equal(rows.length,1,"retry must not create another taxon");
+      if(posts===2)return route.abort("failed");
       return route.fulfill(json({id:firstId,version:1},201));
     });
     await page.goto(url+"/admin.html");
@@ -737,8 +738,11 @@ test("admin: risposta persa dopo il commit consente retry senza seconda creazion
     await page.getByText(/Esito del salvataggio non confermato/).waitFor();
     assert.equal(await page.getByLabel("Nome comune").inputValue(),"Avocado");
     await save.click();
+    await page.waitForFunction(()=>document.querySelector("#admin-write-status").textContent.startsWith("Esito del salvataggio non confermato") && document.querySelector("#taxon-create button[type=submit]")?.disabled===false);
+    assert.equal(await page.getByLabel("Nome comune").inputValue(),"Avocado");
+    await save.click();
     await page.getByText("Salvato correttamente.").waitFor();
-    assert.equal(posts,2);
+    assert.equal(posts,3);
     assert.equal(rows.length,1);
   }finally{await page.close();}
 });
