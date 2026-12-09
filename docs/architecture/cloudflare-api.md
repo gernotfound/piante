@@ -21,6 +21,19 @@ Il Worker seleziona solo colonne pubbliche della vista e ricostruisce ogni JSON 
 - `POST /api/auth/logout`: controllo di origine/same-origin, scadenza dei cookie Piantee e ritorno al logout Kinde; una copia preesistente di una sessione firmata non è per questo revocata server-side.
 - `GET /api/v1/admin/session`: `{authenticated:true}` solo con sessione owner valida. Le altre API private applicano la stessa verifica **prima** di accedere al D1; 403 se anonimo o non owner. Solo la sessione Kinde valida per il subject owner sblocca l'amministrazione.
 
+### Recovery dell'accesso
+
+- **Callback OAuth fallito:** se il browser richiede HTML, il Worker risponde con 303 verso `/admin.html?auth=failed` (URL fisso, senza `code`/`state` e senza creare sessione); client non HTML ricevono ancora 403 JSON. Il login successivo ricrea PKCE, `state` e `nonce`: non ritentare automaticamente un codice OAuth monouso. Un callback obsoleto con `state` diverso non cancella il cookie del flow più recente.
+- **Sessione scaduta durante un'operazione:** dopo un 403 amministrativo l'interfaccia sospende l'area riservata mantenendo i moduli in memoria. L'owner può accedere in **un'altra scheda**, tornare a quella originale e verificare manualmente `GET /api/v1/admin/session`, senza ricaricarla. Nessuna mutazione viene ripetuta automaticamente; un eventuale POST conserva l'UUID del tentativo pendente. Se la scheda viene chiusa o ricaricata, i campi privati non sono recuperabili automaticamente: nessuna bozza privata viene salvata in storage.
+- **Logout:** dopo il successo della POST il browser considera subito terminata la propria sessione Piantee, prima di aprire il logout Kinde. Se la risposta è persa, una lettura indipendente di `admin/session` verifica l'eventuale cancellazione; in caso di rete indisponibile l'esito resta incerto e l'interfaccia non espone il gestionale. Il completamento del logout presso Kinde richiede comunque la navigazione al provider.
+
+### Recupero dell'identità owner e revoca d'emergenza
+
+- Il tenant Kinde deve mantenere **self-signup disabilitato**, MFA e codici di recupero configurati secondo la policy effettivamente verificata, e gli URL di callback e logout consentiti strettamente limitati all'origine di produzione.
+- Il recupero ordinario della password o dell'MFA deve conservare l'**identico subject Kinde**. Non eliminare/ricreare l'owner e non sostituire `KINDE_OWNER_SUB` senza verifica esplicita dell'identità e mandato: una modifica non controllata può impedire l'accesso.
+- Il logout ordinario elimina il cookie locale, **non revoca copie sottratte** di sessioni HMAC firmate valide fino a un'ora. Solo per compromissione accertata, una rotazione **autorizzata** di `KINDE_SESSION_KEY` del Worker Piantee invalida tutte le sessioni e tutti i flow firmati con la vecchia chiave. È un intervento globale e richiede piano di ripristino, verifica isolata, pubblicazione controllata e conferma del nuovo login. Non ruotare chiavi funzionanti durante i collaudi e non usare chiavi o valori segreti in documentazione/log.
+- MFA, self-signup, password recovery, perdita del secondo fattore e riaccesso browser sono **prove del provider reale**, non attestabili dai test con JWT sintetici.
+
 ## Gestione privata
 
 | Area | Operazioni disponibili nel Worker |
