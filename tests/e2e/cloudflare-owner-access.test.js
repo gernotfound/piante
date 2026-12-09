@@ -269,3 +269,32 @@ test("owner: errore OAuth nel browser mostra solo un nuovo login e rimuove il ma
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   } finally { await page.close(); }
 });
+
+test("owner: 403 della scrittura con sessione ancora valida non forza un nuovo login", async () => {
+  const page = await browser.newPage();
+  let checked = 0;
+  try {
+    await page.route("**/api/v1/admin/session", route => {
+      checked++;
+      return route.fulfill(json({ authenticated: true }));
+    });
+    await page.route("**/api/v1/admin/specimens?*", route =>
+      route.fulfill(json({ items: [], nextCursor: null })));
+    await page.route("**/api/v1/admin/taxa?*", route =>
+      route.fulfill(json({ items: [], nextCursor: null })));
+    await page.route("**/api/v1/admin/taxa", route =>
+      route.fulfill(json({ error: { code: "forbidden" } }, 403)));
+
+    await page.goto(url + "/admin.html");
+    await page.getByText("Accesso verificato.").waitFor();
+    await page.getByRole("button", { name: "Aggiungi", exact: true }).click();
+    await page.locator('[data-create="taxon-create"]').click();
+    await page.getByLabel("Nome comune").fill("Guava");
+    await page.getByRole("button", { name: "Salva specie" }).click();
+    await page.getByText(/Richiesta rifiutata con sessione ancora valida/).waitFor();
+    assert.equal(await page.locator("#admin-owner").isVisible(), true);
+    assert.equal(await page.locator("#admin-reauth").isVisible(), false);
+    assert.equal(await page.getByLabel("Nome comune").inputValue(), "Guava");
+    assert.ok(checked >= 2, "Read-back distinguishes authorization from expired authentication");
+  } finally { await page.close(); }
+});
