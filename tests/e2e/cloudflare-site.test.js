@@ -83,6 +83,16 @@ test("vetrina mobile e desktop senza overflow; scheda dettaglio e chiusura", asy
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       assert.ok(overflow <= 1, "Overflow orizzontale alla larghezza " + width + ": " + overflow);
     }
+    // Simula un aumento del testo del 200% e la rotazione dello schermo.
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      "Il testo ingrandito non deve creare scorrimento orizzontale a 320 CSS px");
+    await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+    await page.setViewportSize({ width: 568, height: 320 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      "La rotazione non deve creare overflow");
+    await page.setViewportSize({ width: 390, height: 740 });
     assert.equal(await page.locator(".plant-card").count(), 1);
     await page.getByRole("button", { name: "Dettagli di Pianta di prova" }).click();
     await page.locator("#plant-dialog[open]").waitFor();
