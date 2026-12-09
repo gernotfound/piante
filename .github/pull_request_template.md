@@ -5,7 +5,7 @@ Descrivere problema, causa e modifica minima. Indicare il rischio (STANDARD/SENS
 ## Sicurezza e rischio
 
 - [ ] Nessuna credenziale privata, token, JSON di service account o dati personali nel diff
-- [ ] Verificato che il diff non reintroduca Firebase, Vercel o Cloudflare Access nel runtime e nei workflow Piantee
+- [ ] Nessun servizio o workflow esterno non autorizzato introdotto nel runtime
 - [ ] Se il diff tocca autenticazione, dati privati, schema D1 o binding, rispettati i contratti e superati i test pertinenti (altrimenti N/A)
 - [ ] Nessuna modifica non autorizzata a ruoli IAM, billing o dati di produzione
 - [ ] Se il diff modifica dipendenze o GitHub Actions, versioni e permessi verificati (altrimenti N/A)
