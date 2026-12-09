@@ -9,7 +9,7 @@ export const OWNER="kp_owner_test_12345678";
 function database(){
   const sql=new DatabaseSync(":memory:");
   sql.exec("PRAGMA foreign_keys=ON;");
-  sql.exec([v1,v2,readFileSync(new URL("../../cloudflare/migrations/0003_specimen_measurements.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0004_cultivation_places.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0005_cultivation_events.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0006_specimen_inventory_state.sql",import.meta.url),"utf8")].join("\n"));
+  sql.exec([v1,v2,readFileSync(new URL("../../cloudflare/migrations/0003_specimen_measurements.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0004_cultivation_places.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0005_cultivation_events.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0006_specimen_inventory_state.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0007_cultivation_batches.sql",import.meta.url),"utf8")].join("\n"));
   const executors=new WeakMap();
   const d1={
     prepare(text){

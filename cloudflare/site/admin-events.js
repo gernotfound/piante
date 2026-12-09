@@ -52,6 +52,18 @@ function control(root,key,label,type="text",options){
 function dateNow(){
   const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");
 }
+function readEvent(form){
+  const kind=form.elements.namedItem("kind").value;
+  const body={kind,event_on:form.elements.namedItem("event_on").value,note:form.elements.namedItem("note").value.trim()||null};
+  for(const key of TYPES[kind][1]){
+    const el=form.elements.namedItem(key),type=FIELDS[key][1];
+    body[key]=el.value===""?null:type==="number"||type==="integer"?el.valueAsNumber:el.value.trim()||null;
+  }
+  return body;
+}
+function validDose(body){
+  return !Object.hasOwn(body,"dose")||((body.dose===null)===(body.dose_unit===null)&&body.dose!==0);
+}
 const formatted=new Intl.NumberFormat("it-IT",{maximumFractionDigits:6});
 function describe(key,value){
   const [label,type,extra]=FIELDS[key];
@@ -187,12 +199,8 @@ export function renderCultivationEvents({details,specimen,api,sendWrite,formSnap
   form.addEventListener("submit",async event=>{
     event.preventDefault();
     if(isBusy()||!Object.hasOwn(TYPES,kind.value))return;
-    const body={kind:kind.value,event_on:date.value,note:note.value.trim()||null};
-    for(const key of TYPES[body.kind][1]){
-      const el=form.elements.namedItem(key),type=FIELDS[key][1];
-      body[key]=el.value===""?null:type==="number"||type==="integer"?el.valueAsNumber:el.value.trim()||null;
-    }
-    if(Object.hasOwn(body,"dose")&&((body.dose===null)!==(body.dose_unit===null)||body.dose===0)){
+    const body=readEvent(form);
+    if(!validDose(body)){
       status.textContent="Indica una dose positiva e la relativa unità, oppure lascia vuoti entrambi i campi.";return;
     }
     if(correcting)Object.assign(body,{supersedes_id:correcting.id,voided:0});
@@ -204,4 +212,64 @@ export function renderCultivationEvents({details,specimen,api,sendWrite,formSnap
     refreshSpecimenInventory();
     await load(true);
   });
+}
+
+const BULK_TYPES=["watering","fertilization","pruning","treatment","pollination"];
+export function renderBulkEvents({details,targets,sendWrite,formSnapshot,detailBaselines,isBusy,remove,onSaved}){
+  const section=node("section");section.className="admin-edit-form";
+  const help=node("p","Seleziona da 2 a 20 piante nell'inventario, anche in pagine diverse. Le quantità dell'intervento sono riferite a ogni singola pianta, non al totale.");
+  const form=node("form");form.className="admin-form";
+  const selection=node("input");selection.type="hidden";selection.name="specimen_ids";selection.value="[]";
+  const summary=node("p","0 piante selezionate"),list=node("ul");list.className="bulk-selection-list";
+  const status=node("p");status.setAttribute("role","status");
+  form.append(selection,summary,list);
+  const kinds=Object.fromEntries(BULK_TYPES.map(key=>[key,TYPES[key][0]]));
+  const kind=control(form,"kind","Tipo di intervento","select",kinds);kind.options[0].textContent="Seleziona intervento";
+  const date=control(form,"event_on","Data intervento","date");date.value=dateNow();
+  const dynamic=node("div");dynamic.className="cultivation-event-fields";form.append(dynamic);
+  const note=control(form,"note","Note integrative (facoltative)","textarea");
+  const save=button("Registra intervento multiplo","submit");form.append(save,status);
+  section.append(help,form);details.append(section);
+  let activeKind="";
+  function rebuild(){
+    dynamic.replaceChildren();
+    for(const key of TYPES[activeKind]?.[1]||[])control(dynamic,key,...FIELDS[key]);
+  }
+  kind.addEventListener("change",()=>{
+    if(isBusy()){kind.value=activeKind;return;}
+    if([...dynamic.querySelectorAll("input,textarea,select")].some(el=>el.value!=="")&&
+      !window.confirm("Cambiare tipo di intervento? I campi specifici compilati verranno scartati.")){
+      kind.value=activeKind;return;
+    }
+    activeKind=kind.value;rebuild();
+  });
+  function update(){
+    selection.value=JSON.stringify([...targets.keys()].sort());
+    summary.textContent=targets.size+" piante selezionate";
+    list.replaceChildren();
+    for(const [id,row] of targets){
+      const li=node("li",row.label+(row.code?" #"+row.code:""));
+      const buttonRemove=button("Rimuovi");
+      buttonRemove.setAttribute("aria-label","Rimuovi "+row.label+(row.code?" #"+row.code:""));
+      buttonRemove.addEventListener("click",()=>remove(id));li.append(buttonRemove);list.append(li);
+    }
+    status.textContent="";
+    save.disabled=targets.size<2||isBusy();
+  }
+  form.addEventListener("submit",async event=>{
+    event.preventDefault();
+    if(isBusy()||targets.size<2||targets.size>20||!BULK_TYPES.includes(kind.value))return;
+    const body={...readEvent(form),specimen_ids:[...targets.keys()].sort()};
+    if(!validDose(body)){
+      status.textContent="Indica una dose positiva e la relativa unità, oppure lascia vuoti entrambi i campi.";return;
+    }
+    if(!window.confirm("Registrare "+TYPES[body.kind][0].toLowerCase()+" su "+targets.size+" piante? I valori indicati saranno registrati per ciascuna pianta."))return;
+    const saved=await sendWrite(form,"/api/v1/admin/cultivation-events/batch",body);
+    if(!saved)return;
+    kind.value="";activeKind="";rebuild();note.value="";date.value=dateNow();
+    onSaved();detailBaselines.set(form,formSnapshot(form));
+    status.textContent=saved.quantity+" interventi registrati.";
+  });
+  update();
+  return {update,limit:()=>{status.textContent="Puoi selezionare al massimo 20 piante per operazione."; }};
 }

@@ -1,6 +1,9 @@
 // Private structured cultivation events. The Worker authenticates the owner before routing here.
 import { Invalid, NotFound, respond, checkKeys, ident, text, parseDate, parseBody,
   safeError, changed, createInput, insertCreate, correctionFields } from "./admin-write-common.js";
+import { batchQuantity,commitCultivationBatch } from "./admin-batch.js";
+const BATCH_ROUTE="/api/v1/admin/cultivation-events/batch";
+const BULK_KINDS=new Set(["watering","fertilization","pruning","treatment","pollination"]);
 const ROUTE=/^\/api\/v1\/admin\/specimens\/([A-Za-z0-9_-]{1,96})\/cultivation-events$/;
 const RULES={
   "acquisition": [
@@ -131,14 +134,34 @@ async function create(db,specimen,data,now){
     if(count!==1)throw Error("D1 event insert");
   });
 }
+async function createBatch(db,data,now){
+  const identity=createInput(data,["kind","event_on","note","specimen_ids",...FIELDS],["id","kind","event_on","specimen_ids"]);
+  const {specimen_ids:raw,...content}=identity.content;
+  if(!Array.isArray(raw))throw new Invalid();
+  const quantity=batchQuantity(raw.length),targets=raw.map(ident).sort();
+  if(new Set(targets).size!==quantity||!BULK_KINDS.has(content.kind))throw new Invalid();
+  const fields=eventFields(content);
+  return commitCultivationBatch(db,{id:identity.id,kind:"events",canonical:{targets,...fields},quantity,targets,now,build:()=>{
+    const items=[],statements=[];
+    for(const specimen_id of targets){
+      const id=crypto.randomUUID(),expected={specimen_id,...fields};
+      const keys=Object.keys(expected);
+      items.push({id,specimen_id});
+      statements.push(db.prepare("INSERT INTO cultivation_events(id,"+keys.join(",")+",created_at) VALUES ("+
+        Array(keys.length+2).fill("?").join(",")+")").bind(id,...keys.map(key=>expected[key]),now));
+    }
+    return {items,statements};
+  }});
+}
 export async function adminEvents(request,db,url,now=new Date().toISOString()){
-  const match=url.pathname.match(ROUTE);
-  if(!match)return null;
+  const match=url.pathname.match(ROUTE),bulk=url.pathname===BATCH_ROUTE;
+  if(!match&&!bulk)return null;
   const method=request.method;
-  if(!["GET","POST"].includes(method))return respond({error:{code:"method_not_allowed"}},405);
+  if(!["GET","POST"].includes(method)||bulk&&method!=="POST")return respond({error:{code:"method_not_allowed"}},405);
   if(method==="POST"&&(url.search||request.headers.get("Origin")!==url.origin||
     ![null,"same-origin"].includes(request.headers.get("Sec-Fetch-Site"))))return respond({error:{code:"forbidden"}},403);
   try{
+    if(bulk)return await createBatch(db,await parseBody(request),now);
     return method==="GET"?await list(db,match[1],url.searchParams):await create(db,match[1],await parseBody(request),now);
   }catch(error){return safeError(error);}
 }

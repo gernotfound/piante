@@ -214,7 +214,12 @@
 .inventory-advanced summary { min-height: 44px; padding: 10px 0; cursor: pointer; color: var(--forest); font-weight: 750; }
 .inventory-advanced-fields { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; }
 .inventory-advanced p { font-size: .85rem; margin-bottom: 0; }
-.inventory-apply-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.inventory-apply-actions,.inventory-heading-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.inventory-heading-actions .button { min-height: 44px; max-width: 100%; }
+.admin-row[aria-pressed="true"] { border-color: var(--leaf); box-shadow: inset 0 0 0 2px var(--leaf); }
+.bulk-selection-list { display: grid; gap: 6px; padding-left: 20px; overflow-wrap: anywhere; }
+.bulk-selection-list li { margin: 0; }
+.bulk-selection-list button { min-height: 44px; margin: 4px; }
 .inventory-apply-actions .button,.inventory-choice-actions .button { min-height: 44px; max-width: 100%; }
 @media (min-width:560px) { .inventory-advanced-fields { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (min-width:1000px) { .inventory-advanced-fields { grid-template-columns: repeat(3,minmax(0,1fr)); } }

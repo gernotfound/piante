@@ -191,6 +191,9 @@
             </select>
             <p id="specimen-association-status" role="status" aria-live="polite"></p>
             <button type="button" id="specimen-associations-retry" class="button button-secondary" hidden>Riprova associazioni</button>
+            <label for="new-specimen-quantity">Numero di esemplari</label>
+            <input id="new-specimen-quantity" name="quantity" type="number" min="1" max="20" step="1" value="1" required>
+            <p>Per più esemplari con le stesse caratteristiche verranno creati codici individuali. L'etichetta, se compilata, avrà un numero progressivo.</p>
             <label for="new-specimen-label">Etichetta (facoltativa)</label>
             <input id="new-specimen-label" name="display_label" maxlength="180" placeholder="Es. Avocado vaso 60 L">
             <label for="new-specimen-location">Posizione privata (facoltativa)</label>
@@ -208,7 +211,10 @@
           <h2 id="admin-list-title" tabindex="-1">Le mie piante</h2>
           <p class="admin-panel-description">Consulta e aggiorna le schede del tuo vivaio.</p>
         </div>
-        <button type="button" id="inventory-new" class="button button-primary">Nuova pianta</button>
+        <div class="inventory-heading-actions">
+          <button type="button" id="inventory-new" class="button button-primary">Nuova pianta</button>
+          <button type="button" id="bulk-interventions" class="button button-secondary" aria-pressed="false">Interventi multipli</button>
+        </div>
       </div>
       <div class="admin-tabs" role="group" aria-label="Archivio del vivaio">
         <button type="button" id="show-specimens" aria-pressed="true" class="button button-primary">Le mie piante</button>

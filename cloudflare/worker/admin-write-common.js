@@ -63,7 +63,7 @@ async function parseBody(request) {
 }
 function safeError(err){
   if(err instanceof Invalid)return respond({error:{code:"invalid_request"}},400);
-  if(err instanceof Conflict||String(err?.message).includes("Historical registration conflict"))return respond({error:{code:"conflict"}},409);
+  if(err instanceof Conflict||/Historical registration conflict|Cultivation batch conflict/.test(String(err?.message)))return respond({error:{code:"conflict"}},409);
   if(err instanceof NotFound)return respond({error:{code:"not_found"}},404);
   if(/\b(?:UNIQUE|FOREIGN KEY|CHECK) constraint failed\b/i.test(String(err?.message)))
     return respond({error:{code:"conflict"}},409);

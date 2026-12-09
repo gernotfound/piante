@@ -60,7 +60,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     const selectors = details.contains(form) ? "form input, form select, form textarea, form button" : "input, select, textarea, button";
     const controls = new Set([
       ...(details.contains(form) ? details : form).querySelectorAll(selectors),
-      ...owner.querySelectorAll('button[type="submit"], .admin-navigation button, #logout, #inventory-new, .admin-tabs button, #close-detail, .admin-row, #load-more, #inventory-filter-reset, .inventory-tools input, .inventory-tools select')
+      ...owner.querySelectorAll('button[type="submit"], .admin-navigation button, #logout, #inventory-new, #bulk-interventions, .admin-tabs button, #close-detail, .admin-row, #load-more, #inventory-filter-reset, .inventory-tools input, .inventory-tools select')
     ]);
     const enabled = [...controls].filter(control => !control.disabled);
     for (const control of enabled) control.disabled = true;
@@ -197,6 +197,16 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     const [table,id,operation] = path.slice("/api/v1/admin/".length).split("/");
     if (method === "POST") {
       if (saved.id !== body.id) return false;
+      if((table==="specimens"&&!id&&Object.hasOwn(body,"quantity"))||
+          (table==="cultivation-events"&&id==="batch"&&!operation)){
+        const quantity=table==="specimens"?body.quantity:body.specimen_ids.length;
+        if(saved.quantity!==quantity||!Array.isArray(saved.items)||saved.items.length!==quantity||
+          !saved.items.every(row=>row&&typeof row.id==="string"&&CREATE_UUID.test(row.id))||
+          new Set(saved.items.map(row=>row.id)).size!==quantity)return false;
+        if(table==="specimens")return saved.items.every(row=>row.version===1&&typeof row.code==="string"&&/^[A-HJ-NP-Z2-9]{6}$/.test(row.code))&&
+          new Set(saved.items.map(row=>row.code)).size===quantity;
+        return [...body.specimen_ids].sort().every((target,index)=>saved.items[index].specimen_id===target);
+      }
       if (table === "specimens" && operation === "measurements") {
         return saved.version === 1 && saved.specimen_id === id && saved.measured_on === body.measured_on &&
           ["height_cm","stem_diameter_mm","crown_width_cm"].every(key=>Object.hasOwn(saved,key)&&saved[key]===body[key]);
@@ -307,7 +317,17 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
       return;
     }
     const data = new FormData(formSpecimen);
+    const quantity=Number(data.get("quantity"));
+    const label=String(data.get("display_label")).trim();
+    if(!Number.isSafeInteger(quantity)||quantity<1||quantity>20){
+      writeMessage("Indica da 1 a 20 esemplari.");return;
+    }
+    if(quantity>1&&label.length+(" "+quantity+"/"+quantity).length>180){
+      writeMessage("Accorcia l'etichetta per lasciare spazio alla numerazione.");return;
+    }
+    if(quantity>1&&!window.confirm("Creare "+quantity+" esemplari distinti con le associazioni e le informazioni indicate?"))return;
     const saved = await sendWrite(formSpecimen, "/api/v1/admin/specimens", {
+      ...(quantity>1?{quantity}:{}),
       taxon_id: String(data.get("taxon_id")),
       cultivar_id: String(data.get("cultivar_id")) || null,
       seed_lot_id: String(data.get("seed_lot_id")) || null,
@@ -316,6 +336,8 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
       internal_notes: String(data.get("internal_notes")).trim() || null
     });
     if (!saved) return;
+    if(quantity>1)writeMessage(quantity+" esemplari creati. Ogni pianta ha un codice individuale.");
+    formSpecimen.elements.namedItem("quantity").value="1";
     formSpecimen.elements.namedItem("display_label").value = "";
     formSpecimen.elements.namedItem("private_location").value = "";
     formSpecimen.elements.namedItem("internal_notes").value = "";

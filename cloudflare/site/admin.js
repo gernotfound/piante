@@ -2,7 +2,7 @@ import { createAdminDetails } from "./admin-details.js";
 import { createAdminEditor } from "./admin-editor.js";
 import { renderMeasurements } from "./admin-measurements.js";
 import { renderPlaceDetail, renderPlacementHistory, choices as loadPlaceChoices, fill as fillPlaceChoices } from "./admin-places.js";
-import { renderCultivationEvents } from "./admin-events.js";
+import { renderCultivationEvents,renderBulkEvents } from "./admin-events.js";
 
 "use strict";
 
@@ -16,6 +16,7 @@ const more = $("load-more");
 let selected = "specimens", cursor = null, busy = false, generation = 0;
 let detailRevision = 0, stateRevision=0, loggingOut = false;
 let selectedDetailId = null, selectedDetailType = null;
+let bulkSelection=null;
 const detailBaselines = new WeakMap();
 const seenIds = new Set(), seenCursors = new Set();
 let panel = "inventory", inventoryRows = [];
@@ -148,6 +149,7 @@ function syncInventoryFilters() {
   setFilters(filterDrafts.get(selected)||emptyFilters());
   const specimen=selected==="specimens";
   $("inventory-publication-field").hidden=!specimen;
+  $("bulk-interventions").hidden=!specimen;
   $("inventory-advanced").hidden=!specimen;
   $("inventory-apply-actions").hidden=!specimen;
   $("inventory-query-label").textContent=specimen?"Cerca nell'inventario":"Cerca nei risultati caricati";
@@ -195,17 +197,24 @@ function renderInventory() {
   const nodes=rows.map(item=>{
     const li=document.createElement("li"), button=document.createElement("button");
     button.type="button";button.className="admin-row";button.dataset.recordId=item.id;
-    button.setAttribute("aria-current",String(item.id===selectedDetailId && type===selectedDetailType));
+    if(bulkSelection&&type==="specimens")button.setAttribute("aria-pressed",String(bulkSelection.targets.has(item.id)));
+    else button.setAttribute("aria-current",String(item.id===selectedDetailId && type===selectedDetailType));
     const head=document.createElement("span");head.className="admin-row-main";
     const title=document.createElement("strong");title.className="admin-row-title";
     title.textContent=label(item,type);
     head.append(title);
+    if(bulkSelection&&type==="specimens"){
+      const badge=document.createElement("span");badge.className="admin-row-status";
+      badge.textContent=bulkSelection.targets.has(item.id)?"Selezionata":"Seleziona";
+      badge.id="admin-bulk-selection-"+item.id;button.setAttribute("aria-describedby",badge.id);
+      head.append(badge);
+    }
     if(type==="specimens" && Object.hasOwn(item,"published_at")){
       const badge=document.createElement("span");badge.className="admin-row-status";
       badge.textContent=item.published_at?"Pubblicata":"Privata";
       if(item.published_at)badge.classList.add("is-public");
       badge.id="admin-row-status-"+item.id;
-      button.setAttribute("aria-describedby",badge.id);
+      button.setAttribute("aria-describedby",[button.getAttribute("aria-describedby"),badge.id].filter(Boolean).join(" "));
       head.append(badge);
     }
     button.append(head);
@@ -220,7 +229,10 @@ function renderInventory() {
       button.setAttribute("aria-describedby",descriptions.join(" "));
       button.append(sub);
     }
-    button.addEventListener("click",()=>showDetail(item.id,type));
+    button.addEventListener("click",()=>{
+      if(bulkSelection&&type==="specimens")toggleBulkTarget(item);
+      else showDetail(item.id,type);
+    });
     li.append(button);return li;
   });
   list.replaceChildren(...nodes);
@@ -288,6 +300,9 @@ function fieldDisplay(key,value){
 
 function message(text) { listStatus.textContent = text; }
 function clearDetails() {
+  const wasBulk=Boolean(bulkSelection);
+  bulkSelection=null;
+  $("bulk-interventions").setAttribute("aria-pressed","false");
   detailRevision++;
   selectedDetailId = null;
   selectedDetailType = null;
@@ -297,7 +312,32 @@ function clearDetails() {
   $("inventory-detail-status").textContent = "";
   detailFields.replaceChildren();
   for (const element of details.querySelectorAll(".admin-edit-form, .admin-journal")) element.remove();
+  if(wasBulk)renderInventory();
 }
+function toggleBulkTarget(item){
+  if(!bulkSelection||editor.writing||loggingOut)return;
+  const targets=bulkSelection.targets;
+  if(targets.has(item.id))targets.delete(item.id);
+  else if(targets.size<20)targets.set(item.id,{id:item.id,label:label(item,"specimens"),code:item.code});
+  else{bulkSelection.limit();return;}
+  bulkSelection.update();renderInventory();
+}
+function startBulk(){
+  if(selected!=="specimens"||bulkSelection||!mayReplaceDetail())return;
+  clearDetails();
+  const targets=new Map();
+  const controller=renderBulkEvents({details,targets,sendWrite,formSnapshot,detailBaselines,
+    isBusy:()=>editor.writing||loggingOut,
+    remove:id=>{if(!bulkSelection||editor.writing||loggingOut)return;targets.delete(id);bulkSelection.update();renderInventory();},
+    onSaved:()=>{targets.clear();bulkSelection.update();renderInventory();refreshSpecimenInventory();}});
+  bulkSelection={targets,...controller};
+  $("admin-detail-title").textContent="Interventi multipli";
+  $("bulk-interventions").setAttribute("aria-pressed","true");
+  $("inventory-browser").classList.add("has-detail");
+  details.hidden=false;trackDetailForms();renderInventory();
+  $("admin-detail-title").focus();
+}
+$("bulk-interventions").addEventListener("click",startBulk);
 function formSnapshot(form) { return JSON.stringify([...new FormData(form)]); }
 function trackDetailForms() {
   for (const form of details.querySelectorAll("form")) detailBaselines.set(form, formSnapshot(form));

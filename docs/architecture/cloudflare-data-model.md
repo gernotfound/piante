@@ -1,6 +1,6 @@
 # Piantee — modello dati D1
 
-**Modello implementato:** SQL Cloudflare D1 `piantee-db` in giurisdizione UE. Il contratto dello schema è in `cloudflare/migrations/0001_initial.sql`, `0002_publication_version.sql`, `0003_specimen_measurements.sql`, `0004_cultivation_places.sql`, `0005_cultivation_events.sql` e `0006_specimen_inventory_state.sql`, verificato da `tests/contracts/cloudflare-schema.test.js` e `tests/native/cloudflare-runtime.test.js`. Lo schema v2 definisce tre trigger di pubblicazione; la loro applicazione effettiva al D1 reale, con data e prove provider, appartiene al [registro servizi](../operations/external-services-register.md), non si deduce dal solo codice.
+**Modello implementato:** SQL Cloudflare D1 `piantee-db` in giurisdizione UE. Il contratto dello schema è in `cloudflare/migrations/0001_initial.sql`, `0002_publication_version.sql`, `0003_specimen_measurements.sql`, `0004_cultivation_places.sql`, `0005_cultivation_events.sql`, `0006_specimen_inventory_state.sql` e `0007_cultivation_batches.sql`, verificato da `tests/contracts/cloudflare-schema.test.js` e `tests/native/cloudflare-runtime.test.js`. Lo schema v2 definisce tre trigger di pubblicazione; la loro applicazione effettiva al D1 reale, con data e prove provider, appartiene al [registro servizi](../operations/external-services-register.md), non si deduce dal solo codice.
 
 ## Tabelle e visibilità
 
@@ -20,6 +20,7 @@
 | `container_placements`, `specimen_placements` | Spostamenti datati; un contenitore può ospitare più esemplari. Per una pianta in vaso il riferimento è al contenitore, non una seconda ubicazione duplicata. Ordine per data, istante di inserimento e ID. Correzioni e annullamenti sono nuove registrazioni collegate alla precedente; nessuna sovrascrittura. |
 | `cultivation_events` | Eventi privati append-only, tipologia e data esplicite; colonne specifiche per acquisizione, germinazione, innesto, fioritura, allegagione, raccolta, irrigazione, concimazione, potatura, trattamenti, impollinazione, propagazione, stato sanitario e morte. Valori mancanti NULL; dose e unità insieme. Correzioni/annullamenti mantengono lo storico immutabile. |
 | `specimen_cultivation_state` | Vista privata derivata, non scritta: ultime collocazioni e ubicazione del vaso, ultima altezza non NULL, ultimo stato sanitario, data di morte registrata, prima germinazione registrata. Esclude gli eventi e gli spostamenti sostituiti o annullati; non inferisce età o salute da valori mancanti. |
+| `cultivation_batches` | Ricevute private immutabili delle operazioni multiple: UUID, tipo, digest SHA-256 del payload normalizzato, esito con ID/codici e data. Inserite atomicamente con gli esemplari o eventi; non duplicano note/dettagli privati. |
 | `public_listings` | Atto esplicito di pubblicazione e relativo riepilogo/foto |
 | `public_catalog` | **Vista SQL pubblica** limitata ai campi consentiti; esclude lotto, provenienza, posizione, note interne e diario |
 
