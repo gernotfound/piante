@@ -28,7 +28,8 @@ test("Vite usa solo la build pubblica e l'icona originali", () => {
   assert.match(vite, /\.\/cloudflare\/dist\//);
   assert.match(vite, /\.\/cloudflare\/public\//);
   assert.match(prep, /buildCloudflareSite\(\)/);
-  assert.match(prep, /copyFileSync\(join\(generated, "favicon\.svg"\)/);
+  assert.match(prep, /for \(const filename of \["favicon\.svg", "robots\.txt", "sitemap\.xml"\]\)/);
+  assert.match(prep, /copyFileSync\(join\(generated, filename\), join\(publicDir, filename\)\)/);
   assert.match(html, /src="\/app\.js" type="module"/);
   assert.doesNotMatch(vite, /src\/|root:\s*process\.cwd\(\)/);
 });
@@ -47,6 +48,8 @@ function buildFixture() {
     ["workers/default/assets/admin.html", "<html>admin</html>"],
     ["workers/default/assets/assets/admin-123abc.js", "export {};"],
     ["workers/default/assets/favicon.svg", "<svg></svg>"],
+    ["workers/default/assets/robots.txt", "User-agent: *"],
+    ["workers/default/assets/sitemap.xml", "<urlset/>"],
     ["workers/default/assets/assets/index-123abc.js", "export {};"],
     ["workers/default/assets/assets/styles-123abc.css", "body {}"]
   ];

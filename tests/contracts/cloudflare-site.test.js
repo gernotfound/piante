@@ -13,7 +13,9 @@ const SOURCES = {
   "admin.js": "cloudflare/site/admin.js",
   "app.js": "cloudflare/site/app.js",
   "styles.css": "cloudflare/site/styles.css",
-  "favicon.svg": "favicon.svg"
+  "favicon.svg": "favicon.svg",
+  "robots.txt": "cloudflare/site/robots.txt",
+  "sitemap.xml": "cloudflare/site/sitemap.xml"
 };
 const read = (path) => readFileSync(new URL("../../" + path, import.meta.url), "utf8");
 
@@ -67,6 +69,16 @@ test("tutte le risorse statiche HTML hanno un asset pubblicato e non importano F
   assert.match(html, /aria-live="polite"/);
   assert.match(html, /<dialog\b/);
   assert.match(html, /href="\/favicon.svg"/);
+  assert.ok(html.includes('rel="canonical" href="https://piantee.califano-ger.workers.dev/"'));
+  assert.ok(html.includes('property="og:type" content="website"'));
+  assert.ok(html.includes('property="og:url" content="https://piantee.califano-ger.workers.dev/"'));
+  const robots = read("cloudflare/site/robots.txt");
+  const sitemap = read("cloudflare/site/sitemap.xml");
+  assert.ok(robots.includes("Disallow: /admin"));
+  assert.ok(robots.includes("Disallow: /api/auth/"));
+  assert.ok(robots.includes("Sitemap: https://piantee.califano-ger.workers.dev/sitemap.xml"));
+  assert.ok(sitemap.includes("<loc>https://piantee.califano-ger.workers.dev/</loc>"));
+  assert.doesNotMatch(sitemap, /\/api\/|\/admin/);
   assert.doesNotMatch(html + js, /firebase\/|firebaseapp|firebaseConfig/i);
   assert.deepEqual([...html.matchAll(/<script\b[^>]*src="([^"]+)"/g)].map(match => match[1]), ["/app.js"]);
   assert.match(html, /<script src="\/app\.js" type="module"><\/script>/);

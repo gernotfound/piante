@@ -10,7 +10,9 @@ const PUBLIC_ASSETS = Object.freeze({
   "cloudflare/site/admin.js": "admin.js",
   "cloudflare/site/app.js": "app.js",
   "cloudflare/site/styles.css": "styles.css",
-  "favicon.svg": "favicon.svg"
+  "favicon.svg": "favicon.svg",
+  "cloudflare/site/robots.txt": "robots.txt",
+  "cloudflare/site/sitemap.xml": "sitemap.xml"
 });
 
 // Never discover assets recursively: an API module or private file must require
