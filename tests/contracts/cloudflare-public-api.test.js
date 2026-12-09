@@ -175,7 +175,7 @@ test("API sconosciute non ricadono nel fallback SPA; asset separati", async () =
 });
 
 test("query pubbliche parametrizzate e nessun SELECT da tabelle private", () => {
-  const source = readFileSync(new URL("../../cloudflare/worker/index.js", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../../cloudflare/worker/public-catalog.js", import.meta.url), "utf8");
   assert.match(source, /FROM public_catalog/);
   assert.doesNotMatch(source, /FROM\s+(?:specimens|seed_lots|journal_entries|specimen_code_reservations)\b/i);
   assert.doesNotMatch(source, /SELECT\s+\*/i);
