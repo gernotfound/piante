@@ -9,6 +9,21 @@ let selected = "specimens", cursor = null, busy = false, generation = 0;
 let detailRevision = 0, writing = false, loggingOut = false;
 const detailBaselines = new WeakMap();
 const pendingCreateIds = new WeakMap();
+const CREATE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const PENDING_CREATE_PREFIX = "piantee:pending-create:v1:";
+function rememberedCreateId(path) {
+  try {
+    const id = sessionStorage.getItem(PENDING_CREATE_PREFIX + path);
+    return id && CREATE_UUID.test(id) ? id : null;
+  } catch { return null; }
+}
+function rememberCreateId(path, id) {
+  // Persist only the tab-scoped operation ID, never the draft's private fields.
+  try { sessionStorage.setItem(PENDING_CREATE_PREFIX + path, id); } catch { /* Storage may be disabled. */ }
+}
+function forgetCreateId(path) {
+  try { sessionStorage.removeItem(PENDING_CREATE_PREFIX + path); } catch { /* Best effort. */ }
+}
 const seenIds = new Set(), seenCursors = new Set();
 let panel = "inventory", inventoryRows = [];
 let dashboardRevision = 0;
@@ -314,6 +329,23 @@ $("logout").addEventListener("click", async () => {
 
 const formTaxon = $("taxon-create"), formCultivar = $("cultivar-create");
 const formSpecimen = $("specimen-create"), writeStatus = $("admin-write-status");
+const resetPendingCreate = document.createElement("button");
+resetPendingCreate.type = "button";
+resetPendingCreate.className = "button button-secondary";
+resetPendingCreate.textContent = "Nuova creazione dopo verifica";
+resetPendingCreate.hidden = true;
+writeStatus.insertAdjacentElement("afterend", resetPendingCreate);
+let pendingCreateReset = null;
+resetPendingCreate.addEventListener("click", () => {
+  if (writing || loggingOut || !pendingCreateReset) return;
+  if (!window.confirm("Controlla prima nell'inventario o nel diario che il salvataggio precedente non sia già avvenuto. Avviare una nuova creazione potrebbe duplicare i dati. Hai completato la verifica?")) return;
+  const {form, path} = pendingCreateReset;
+  pendingCreateIds.delete(form);
+  forgetCreateId(path);
+  pendingCreateReset = null;
+  resetPendingCreate.hidden = true;
+  writeMessage("Identificativo precedente scartato. Procedi soltanto dopo aver verificato i dati registrati.");
+});
 let taxaRevision = 0;
 let cultivarRevision = 0;
 
@@ -474,26 +506,35 @@ async function sendWrite(form, path, body, method = "POST") {
   if (writing || loggingOut) return null;
   const unlock = lockWrite(form);
   writeMessage("Salvataggio…");
+  pendingCreateReset = null;
+  resetPendingCreate.hidden = true;
   try {
     // Reuse the same ID until the server confirms the create, even after errors.
     // A changed draft must not silently become a second record after a lost ACK.
     let payload = body;
     if (method === "POST") {
-      let id = pendingCreateIds.get(form);
-      if (!id) {
-        id = crypto.randomUUID();
-        pendingCreateIds.set(form, id);
-      }
+      let id = pendingCreateIds.get(form) || rememberedCreateId(path);
+      if (!id) id = crypto.randomUUID();
+      pendingCreateIds.set(form, id);
+      rememberCreateId(path, id);
       payload = {...body, id};
     }
     const saved = await api(path, { method, headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload) });
     if (!validWriteReceipt(path, method, payload, saved)) throw new Error("invalid_receipt");
-    if (method === "POST") pendingCreateIds.delete(form);
+    if (method === "POST") {
+      pendingCreateIds.delete(form);
+      forgetCreateId(path);
+    }
     writeMessage("Salvato correttamente.");
     return saved;
   } catch (error) {
     writeMessage(writeError(error));
+    if (method === "POST" && error.message === "conflict") {
+      // Only a deliberate action may replace the ID of an ambiguous creation.
+      pendingCreateReset = {form, path};
+      resetPendingCreate.hidden = false;
+    }
     return null;
   } finally {
     unlock();
