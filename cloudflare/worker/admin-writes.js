@@ -2,6 +2,7 @@
 const ID = /^[A-Za-z0-9_-]{1,96}$/;
 const ROOT = "/api/v1/admin/";
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const CREATE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const TAXON = { name:120, scientific_name:180, category:120,
   description:3000, growth_habit:300, light:300, water:300,
   pollination:1000, cold_notes:2000, cold_source_url:2048 };
@@ -117,35 +118,64 @@ async function versionAfterMiss(db,table,key,expected) {
   if(current.version!==expected)throw new Conflict();
   throw Error("D1 unexpected write count");
 }
+// A caller-supplied UUID binds retries to one creation without new D1 tables.
+function createInput(data,allowed,required) {
+  checkKeys(data,["id",...allowed],required);
+  const clientId=Object.hasOwn(data,"id")?ident(data.id):null;
+  if(clientId&&!CREATE_ID.test(clientId))throw new Invalid();
+  const content=Object.fromEntries(Object.entries(data).filter(([key])=>key!=="id"));
+  return {id:clientId??crypto.randomUUID(),clientId,content};
+}
+async function insertCreate(db,identity,table,expected,receipt,write) {
+  try {
+    await write();
+    return respond(receipt,201);
+  } catch(error) {
+    if(!identity.clientId)throw error;
+    const columns=[...Object.keys(expected),...(table==="specimens"?["code"]:[]),
+      ...(table==="journal_entries"?[]:["version"])];
+    const stored=await db.prepare("SELECT "+columns.join(",")+" FROM "+table+
+      " WHERE id=? LIMIT 1").bind(identity.id).first();
+    if(!stored)throw error;
+    // A conflicting UUID or a later edit must not be acknowledged as this create.
+    if(Object.entries(expected).some(([key,value])=>stored[key]!==value)||
+        (table!=="journal_entries"&&stored.version!==1))throw new Conflict();
+    return respond(table==="specimens"?{...receipt,code:stored.code}:receipt,201);
+  }
+}
 const selectorFields={taxa:TAXON,cultivars:CULTIVAR,specimens:PLANT};
 async function addTaxon(db,data,now) {
-  checkKeys(data,["kind","cold_min_c",...Object.keys(TAXON)],["name"]);
-  const v=fields(data,TAXON,["kind","cold_min_c"]);
+  const identity=createInput(data,["kind","cold_min_c",...Object.keys(TAXON)],["name"]);
+  const {id,content}=identity;
+  const v=fields(content,TAXON,["kind","cold_min_c"]);
   const keys=Object.keys(TAXON).filter(k=>k!=="name");
-  const id=crypto.randomUUID();
   const values=[id,v.kind??"unverified",v.name,nameKey(v.name),v.cold_min_c??null,
     ...keys.map(k=>v[k]??null),now,now];
   const cols=["id","kind","name","name_key","cold_min_c",...keys,"created_at","updated_at"];
   const sql="INSERT INTO taxa ("+cols.join(",")+") VALUES ("+cols.map(()=>"?").join(",")+")";
-  if(await changed(db,sql,values)!==1)throw Error("unexpected insert");
-  return respond({id,version:1},201);
+  const expected=Object.fromEntries(cols.slice(1,-2).map((key,i)=>[key,values[i+1]]));
+  return insertCreate(db,identity,"taxa",expected,{id,version:1},async()=>{
+    if(await changed(db,sql,values)!==1)throw Error("unexpected insert");
+  });
 }
 async function addCultivar(db,data,now) {
-  checkKeys(data,["taxon_id","cold_min_c",...Object.keys(CULTIVAR)],["taxon_id","name"]);
-  const v=fields(data,CULTIVAR,["taxon_id","cold_min_c"]);
-  const id=crypto.randomUUID();
+  const identity=createInput(data,["taxon_id","cold_min_c",...Object.keys(CULTIVAR)],["taxon_id","name"]);
+  const {id,content}=identity;
+  const v=fields(content,CULTIVAR,["taxon_id","cold_min_c"]);
   const keys=Object.keys(CULTIVAR).filter(k=>k!=="name");
   const cols=["id","taxon_id","name","name_key","cold_min_c",...keys,"created_at","updated_at"];
   const vals=[id,v.taxon_id,v.name,nameKey(v.name),v.cold_min_c??null,
     ...keys.map(k=>v[k]??null),now,now];
-  if(await changed(db,"INSERT INTO cultivars ("+cols.join(",")+") VALUES ("+
-    cols.map(()=>"?").join(",")+")",vals)!==1)throw Error("Unexpected insert");
-  return respond({id,version:1},201);
+  const expected=Object.fromEntries(cols.slice(1,-2).map((key,i)=>[key,vals[i+1]]));
+  return insertCreate(db,identity,"cultivars",expected,{id,version:1},async()=>{
+    if(await changed(db,"INSERT INTO cultivars ("+cols.join(",")+") VALUES ("+
+      cols.map(()=>"?").join(",")+")",vals)!==1)throw Error("Unexpected insert");
+  });
 }
 async function addPlant(db,data,now) {
-  checkKeys(data,["taxon_id","cultivar_id","seed_lot_id",...Object.keys(PLANT)],["taxon_id"]);
-  const v=fields(data,PLANT,["taxon_id","cultivar_id","seed_lot_id"]);
-  const id=crypto.randomUUID();
+  const identity=createInput(data,["taxon_id","cultivar_id","seed_lot_id",...Object.keys(PLANT)],["taxon_id"]);
+  const {id,content}=identity;
+  const v=fields(content,PLANT,["taxon_id","cultivar_id","seed_lot_id"]);
   const code=Array.from(crypto.getRandomValues(new Uint8Array(6)),
     byte=>CODE_ALPHABET[byte%CODE_ALPHABET.length]).join("");
   const keys=Object.keys(PLANT);
@@ -154,14 +184,18 @@ async function addPlant(db,data,now) {
     ...keys.map(k=>v[k]??null),now,now];
   const insert="INSERT INTO specimens ("+cols.join(",")+") VALUES ("+
     cols.map(()=>"?").join(",")+")";
-  const results=await db.batch([
-    db.prepare("INSERT INTO specimen_code_reservations (code,specimen_id,reserved_at) VALUES (?,?,?)")
-      .bind(code,id,now),
-    db.prepare(insert).bind(...vals)
-  ]);
-  if(!Array.isArray(results)||results.length!==2||results.some(r=>r.success!==true||r.meta?.changes!==1))
-    throw Error("Unexpected transaction");
-  return respond({id,code,version:1},201);
+  const expected={taxon_id:v.taxon_id,cultivar_id:v.cultivar_id??null,
+    seed_lot_id:v.seed_lot_id??null,...Object.fromEntries(keys.map(key=>[key,v[key]??null]))};
+  return insertCreate(db,identity,"specimens",expected,{id,code,version:1},async()=>{
+    const results=await db.batch([
+      db.prepare("INSERT INTO specimen_code_reservations (code,specimen_id,reserved_at) VALUES (?,?,?)")
+        .bind(code,id,now),
+      db.prepare(insert).bind(...vals)
+    ]);
+    if(!Array.isArray(results)||results.length!==2||
+        results.some(r=>r.success!==true||r.meta?.changes!==1))
+      throw Error("Unexpected transaction");
+  });
 }
 async function patch(db,table,id,data,now) {
   const extra=table==="taxa"?["kind","cold_min_c"]:
@@ -283,4 +317,5 @@ export async function adminMutation(request,db,url,now=new Date().toISOString())
 
 // Reuse exact validation, input limits and error semantics in cultivation APIs.
 export { Invalid, Conflict, NotFound, respond, checkKeys, ident, version, text,
+  createInput, insertCreate,
   parseDate, parseBody, safeError, changed, versionAfterMiss };

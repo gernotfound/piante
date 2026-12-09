@@ -373,7 +373,7 @@ test("logout admin: errore recuperabile e redirect Kinde solo dopo risposta vali
 
 test("admin mobile: aggiunta specie e pianta, reazione a conflitto senza perdere input", async () => {
   const page = await browser.newPage({ viewport: { width: 320, height: 690 } });
-  let species = [], plants = [], conflict = false;
+  let species = [], plants = [], conflict = false, taxonId = null;
   try {
     await page.route("**/api/v1/admin/session", route =>
       route.fulfill(json({authenticated:true})));
@@ -387,8 +387,9 @@ test("admin mobile: aggiunta specie e pianta, reazione a conflitto senza perdere
       const data=route.request().postDataJSON();
       assert.equal(data.name,"Avocado");
       assert.equal(data.kind,"species");
-      species=[{id:"tax-123",name:data.name,kind:data.kind,version:1}];
-      await route.fulfill(json({id:"tax-123",version:1},201));
+      taxonId=data.id;
+      species=[{id:taxonId,name:data.name,kind:data.kind,version:1}];
+      await route.fulfill(json({id:taxonId,version:1},201));
     });
     await page.route("**/api/v1/admin/cultivars?*", route =>
       route.fulfill(json({items:[]})));
@@ -396,10 +397,10 @@ test("admin mobile: aggiunta specie e pianta, reazione a conflitto senza perdere
       route.fulfill(json({items:[],nextCursor:null})));
     await page.route("**/api/v1/admin/specimens", async route => {
       const data=route.request().postDataJSON();
-      assert.equal(data.taxon_id,"tax-123");
+      assert.equal(data.taxon_id,taxonId);
       assert.equal(data.display_label,"Avocado balcone");
-      plants=[{id:"plant-123",taxon_name:"Avocado",display_label:data.display_label,version:1}];
-      await route.fulfill(json({id:"plant-123",code:"ABC234",version:1},201));
+      plants=[{id:data.id,taxon_name:"Avocado",display_label:data.display_label,version:1}];
+      await route.fulfill(json({id:data.id,code:"ABC234",version:1},201));
     });
     await page.goto(url+"/admin.html");
     await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
@@ -409,7 +410,7 @@ test("admin mobile: aggiunta specie e pianta, reazione a conflitto senza perdere
     await page.getByRole("button",{name:"Salva specie"}).click();
     await page.waitForFunction(()=>document.querySelector("#new-specimen-taxon").options.length===2);
     await page.locator('[data-create="specimen-create"]').click();
-    await page.getByLabel("Specie",{exact:true}).selectOption("tax-123");
+    await page.getByLabel("Specie",{exact:true}).selectOption(taxonId);
     await page.getByLabel("Etichetta (facoltativa)").fill("Avocado balcone");
     await page.waitForFunction(()=>!document.querySelector("#new-specimen-cultivar").disabled && !document.querySelector("#new-specimen-lot").disabled);
     await page.getByRole("button",{name:"Salva pianta"}).click();
@@ -428,7 +429,7 @@ test("admin mobile: aggiunta specie e pianta, reazione a conflitto senza perdere
 
 test("mobile: lotto privato e diario append-only senza esposizione nel catalogo",async()=>{
   const page=await browser.newPage({viewport:{width:320,height:740}});
-  let lots=[],notes=[{id:"evt-old",kind:"Irrigazione",note:"Evento precedente",event_on:"2026-11-17",origin:"manual"}],journalReadFailure=false;
+  let lots=[],lotId=null,notes=[{id:"evt-old",kind:"Irrigazione",note:"Evento precedente",event_on:"2026-11-17",origin:"manual"}],journalReadFailure=false;
   try{
     await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
     await page.route("**/api/v1/admin/taxa?*",route=>route.fulfill(json({
@@ -445,11 +446,12 @@ test("mobile: lotto privato e diario append-only senza esposizione nel catalogo"
       const input=route.request().postDataJSON();
       assert.equal(input.taxon_id,"tax-l");
       assert.equal(input.source_cultivar_label,"Frutto commerciale");
-      lots=[{id:"lot-1",taxon_id:"tax-l",label:input.label,
+      lotId=input.id;
+      lots=[{id:lotId,taxon_id:"tax-l",label:input.label,
         source_cultivar_label:input.source_cultivar_label,private_notes:"RISERVATO",version:1}];
-      return route.fulfill(json({id:"lot-1",version:1},201));
+      return route.fulfill(json({id:lotId,version:1},201));
     });
-    await page.route("**/api/v1/admin/seed-lots/lot-1",route=>route.fulfill(json(lots[0])));
+    await page.route("**/api/v1/admin/seed-lots/*",route=>route.fulfill(json(lots[0])));
     await page.route("**/api/v1/admin/cultivars?*",route=>route.fulfill(json({items:[]})));
     await page.route("**/api/v1/admin/specimens/plant-l/journal?*",route=>journalReadFailure?
       route.fulfill(json({error:{code:"service_unavailable"}},503)):
@@ -459,9 +461,9 @@ test("mobile: lotto privato e diario append-only senza esposizione nel catalogo"
       const data=route.request().postDataJSON();
       assert.equal(data.kind,"Concimazione");
       assert.equal(data.note,"Evento privato");
-      notes=[{id:"evt-1",kind:data.kind,note:data.note,event_on:data.event_on,origin:"manual"},...notes];
+      notes=[{id:data.id,kind:data.kind,note:data.note,event_on:data.event_on,origin:"manual"},...notes];
       journalReadFailure=true;
-      return route.fulfill(json({id:"evt-1",specimen_id:"plant-l",origin:"manual",kind:data.kind,event_on:data.event_on},201));
+      return route.fulfill(json({id:data.id,specimen_id:"plant-l",origin:"manual",kind:data.kind,event_on:data.event_on},201));
     });
     await page.goto(url+"/admin.html");
     await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
@@ -644,7 +646,7 @@ test("gestionale responsive: pannelli, bozze, filtri locali, dashboard e modific
 
 test("admin: associazioni indisponibili o incoerenti impediscono di salvare e il retry conserva la bozza", async()=>{
   const page=await browser.newPage({viewport:{width:320,height:740}});
-  let failCultivar=true,wrongLot=true,malformedCode=true,posts=0,plants=[];
+  let failCultivar=true,wrongLot=true,malformedCode=true,posts=0,plants=[],createId=null;
   try{
     await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
     await page.route("**/api/v1/admin/taxa?*",route=>route.fulfill(json({
@@ -657,11 +659,14 @@ test("admin: associazioni indisponibili o incoerenti impediscono di salvare e il
       items:[{id:"l1",taxon_id:wrongLot?"other":"t1",label:"Lotto avocado",version:1}],nextCursor:null})));
     await page.route("**/api/v1/admin/specimens",route=>{
       posts++;
-      assert.deepEqual(route.request().postDataJSON(),{taxon_id:"t1",cultivar_id:"c1",seed_lot_id:"l1",
-        display_label:"Bozza avocado",private_location:null,internal_notes:null});
-      if(malformedCode)return route.fulfill(json({id:"p1",code:234567,version:1},201));
-      plants=[{id:"p1",display_label:"Bozza avocado",taxon_name:"Avocado",version:1}];
-      return route.fulfill(json({id:"p1",code:"ABC234",version:1},201));
+      const payload=route.request().postDataJSON();
+      assert.deepEqual({...payload,id:null},{taxon_id:"t1",cultivar_id:"c1",seed_lot_id:"l1",
+        display_label:"Bozza avocado",private_location:null,internal_notes:null,id:null});
+      if(createId)assert.equal(payload.id,createId,"uncertain retry must keep its UUID");
+      else createId=payload.id;
+      if(malformedCode)return route.fulfill(json({id:payload.id,code:234567,version:1},201));
+      plants=[{id:payload.id,display_label:"Bozza avocado",taxon_name:"Avocado",version:1}];
+      return route.fulfill(json({id:payload.id,code:"ABC234",version:1},201));
     });
     await page.goto(url+"/admin.html");
     await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
@@ -702,17 +707,60 @@ test("admin: associazioni indisponibili o incoerenti impediscono di salvare e il
   }finally{await page.close();}
 });
 
+test("admin: risposta persa dopo il commit consente retry senza seconda creazione",async()=>{
+  const page=await browser.newPage();
+  let firstId=null,posts=0,rows=[];
+  try{
+    await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
+    await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:[],nextCursor:null})));
+    await page.route("**/api/v1/admin/taxa?*",route=>route.fulfill(json({items:rows,nextCursor:null})));
+    await page.route("**/api/v1/admin/taxa",route=>{
+      const body=route.request().postDataJSON();
+      posts++;
+      assert.match(body.id,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      if(!firstId){
+        firstId=body.id;
+        rows=[{id:firstId,name:body.name,kind:body.kind,version:1}];
+        // Simulate a commit followed first by HTTP 503, then by a lost network ACK.
+        return route.fulfill(json({error:{code:"service_unavailable"}},503));
+      }
+      assert.equal(body.id,firstId);
+      assert.equal(rows.length,1,"retry must not create another taxon");
+      if(posts===2)return route.abort("failed");
+      return route.fulfill(json({id:firstId,version:1},201));
+    });
+    await page.goto(url+"/admin.html");
+    await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
+    await page.locator('[data-create="taxon-create"]').click();
+    await page.getByLabel("Nome comune").fill("Avocado");
+    const save=page.getByRole("button",{name:"Salva specie"});
+    await save.click();
+    await page.getByText(/Esito del salvataggio non confermato/).waitFor();
+    assert.equal(await page.getByLabel("Nome comune").inputValue(),"Avocado");
+    await save.click();
+    await page.waitForFunction(()=>document.querySelector("#admin-write-status").textContent.startsWith("Esito del salvataggio non confermato") && document.querySelector("#taxon-create button[type=submit]")?.disabled===false);
+    assert.equal(await page.getByLabel("Nome comune").inputValue(),"Avocado");
+    await save.click();
+    await page.getByText("Salvato correttamente.").waitFor();
+    assert.equal(posts,3);
+    assert.equal(rows.length,1);
+  }finally{await page.close();}
+});
+
 test("admin: un HTTP 201 senza ricevuta valida non cancella la bozza né conferma il salvataggio", async()=>{
   const page=await browser.newPage();
-  let malformed=true,posts=0;
+  let malformed=true,posts=0,createId=null;
   try{
     await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
     await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:[],nextCursor:null})));
     await page.route("**/api/v1/admin/taxa?*",route=>route.fulfill(json({items:[],nextCursor:null})));
     await page.route("**/api/v1/admin/taxa",route=>{
       posts++;
-      assert.equal(route.request().postDataJSON().name,"Avocado");
-      return route.fulfill(json(malformed?{id:"t1"}:{id:"t1",version:1},201));
+      const data=route.request().postDataJSON();
+      assert.equal(data.name,"Avocado");
+      if(createId)assert.equal(data.id,createId,"retry preserves the original creation ID");
+      else createId=data.id;
+      return route.fulfill(json(malformed?{id:data.id}:{id:data.id,version:1},201));
     });
     await page.goto(url+"/admin.html");
     await page.getByRole("button",{name:"Aggiungi",exact:true}).click();

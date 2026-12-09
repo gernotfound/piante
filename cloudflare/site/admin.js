@@ -8,6 +8,7 @@ const more = $("load-more");
 let selected = "specimens", cursor = null, busy = false, generation = 0;
 let detailRevision = 0, writing = false, loggingOut = false;
 const detailBaselines = new WeakMap();
+const pendingCreateIds = new WeakMap();
 const seenIds = new Set(), seenCursors = new Set();
 let panel = "inventory", inventoryRows = [];
 let dashboardRevision = 0;
@@ -455,6 +456,7 @@ function validWriteReceipt(path, method, body, saved) {
   if (!saved || typeof saved.id !== "string" || !RECORD_ID.test(saved.id)) return false;
   const [table,id,operation] = path.slice("/api/v1/admin/".length).split("/");
   if (method === "POST") {
+    if (saved.id !== body.id) return false;
     if (table === "specimens" && operation === "journal") {
       return saved.specimen_id === id && saved.origin === "manual" &&
         saved.kind === body.kind && saved.event_on === body.event_on;
@@ -473,9 +475,21 @@ async function sendWrite(form, path, body, method = "POST") {
   const unlock = lockWrite(form);
   writeMessage("Salvataggio…");
   try {
+    // Reuse the same ID until the server confirms the create, even after errors.
+    // A changed draft must not silently become a second record after a lost ACK.
+    let payload = body;
+    if (method === "POST") {
+      let id = pendingCreateIds.get(form);
+      if (!id) {
+        id = crypto.randomUUID();
+        pendingCreateIds.set(form, id);
+      }
+      payload = {...body, id};
+    }
     const saved = await api(path, { method, headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body) });
-    if (!validWriteReceipt(path, method, body, saved)) throw new Error("invalid_receipt");
+      body: JSON.stringify(payload) });
+    if (!validWriteReceipt(path, method, payload, saved)) throw new Error("invalid_receipt");
+    if (method === "POST") pendingCreateIds.delete(form);
     writeMessage("Salvato correttamente.");
     return saved;
   } catch (error) {

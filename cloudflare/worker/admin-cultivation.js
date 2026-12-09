@@ -1,6 +1,6 @@
 // Seed lots and append-only journal. Router authenticates one Kinde owner before entry.
 import { Invalid, Conflict, NotFound, respond, checkKeys, ident, version, text,
-  parseDate, parseBody, safeError, changed, versionAfterMiss } from "./admin-writes.js";
+  parseDate, parseBody, safeError, changed, versionAfterMiss, createInput, insertCreate } from "./admin-writes.js";
 
 const LOT_LIST="/api/v1/admin/seed-lots";
 const JOURNAL=/^\/api\/v1\/admin\/specimens\/([A-Za-z0-9_-]{1,96})\/journal$/;
@@ -60,16 +60,18 @@ function lotValues(data) {
   return entries;
 }
 async function createLot(db,data,now) {
-  checkKeys(data,["taxon_id",...Object.keys(LOT_FIELDS)],["taxon_id","label"]);
-  const taxon=ident(data.taxon_id), vals=lotValues(Object.fromEntries(
-    Object.entries(data).filter(([k])=>k!=="taxon_id")));
-  const id=crypto.randomUUID();
+  const identity=createInput(data,["taxon_id",...Object.keys(LOT_FIELDS)],["taxon_id","label"]);
+  const {id,content}=identity;
+  const taxon=ident(content.taxon_id), vals=lotValues(Object.fromEntries(
+    Object.entries(content).filter(([k])=>k!=="taxon_id")));
   const keys=Object.keys(LOT_FIELDS);
   const cols=["id","taxon_id",...keys,"created_at","updated_at"];
-  const res=await changed(db,"INSERT INTO seed_lots ("+cols.join(",")+") VALUES ("+
-    cols.map(()=>"?").join(",")+")",[id,taxon,...keys.map(k=>vals[k]??null),now,now]);
-  if(res!==1)throw Error("D1 insert");
-  return respond({id,version:1},201);
+  const expected={taxon_id:taxon,...Object.fromEntries(keys.map(key=>[key,vals[key]??null]))};
+  return insertCreate(db,identity,"seed_lots",expected,{id,version:1},async()=>{
+    const res=await changed(db,"INSERT INTO seed_lots ("+cols.join(",")+") VALUES ("+
+      cols.map(()=>"?").join(",")+")",[id,taxon,...keys.map(k=>vals[k]??null),now,now]);
+    if(res!==1)throw Error("D1 insert");
+  });
 }
 async function editLot(db,id,data,now) {
   checkKeys(data,["version",...Object.keys(LOT_FIELDS)],["version"]);
@@ -94,16 +96,20 @@ async function listJournal(db,specimen,params) {
   return respond({items,nextCursor:result.results.length>limit?encodeCursor(items[items.length-1],"event_on"):null});
 }
 async function addEntry(db,specimen,data,now) {
-  checkKeys(data,["kind","note","event_on"],["kind","event_on"]);
-  const kind=text(data.kind,100,true);
-  const eventOn=parseDate(data.event_on);
+  const identity=createInput(data,["kind","note","event_on"],["kind","event_on"]);
+  const {id,content}=identity;
+  const kind=text(content.kind,100,true);
+  const eventOn=parseDate(content.event_on);
   if(!eventOn)throw new Invalid();
-  const note=data.note===undefined?null:text(data.note,10000);
-  const id=crypto.randomUUID();
-  const res=await changed(db,"INSERT INTO journal_entries (id,specimen_id,origin,kind,note,event_on,created_at) VALUES (?,?,'manual',?,?,?,?)",
-    [id,specimen,kind,note,eventOn,now]);
-  if(res!==1)throw Error("D1 journal insert");
-  return respond({id,specimen_id:specimen,origin:"manual",kind,event_on:eventOn},201);
+  const note=content.note===undefined?null:text(content.note,10000);
+  const receipt={id,specimen_id:specimen,origin:"manual",kind,event_on:eventOn};
+  return insertCreate(db,identity,"journal_entries",{
+    specimen_id:specimen,origin:"manual",kind,note,event_on:eventOn
+  },receipt,async()=>{
+    const res=await changed(db,"INSERT INTO journal_entries (id,specimen_id,origin,kind,note,event_on,created_at) VALUES (?,?,'manual',?,?,?,?)",
+      [id,specimen,kind,note,eventOn,now]);
+    if(res!==1)throw Error("D1 journal insert");
+  });
 }
 export async function adminCultivation(request,db,url,now=new Date().toISOString()) {
   const lot=url.pathname===LOT_LIST;
