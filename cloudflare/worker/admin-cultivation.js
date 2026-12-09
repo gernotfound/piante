@@ -1,6 +1,6 @@
 // Seed lots and append-only journal. Router authenticates one Kinde owner before entry.
 import { Invalid, Conflict, NotFound, respond, checkKeys, ident, version, text,
-  parseDate, parseBody, safeError, changed, versionAfterMiss, createInput, insertCreate } from "./admin-writes.js";
+  parseDate, parseBody, safeError, changed, versionAfterMiss, createInput, insertCreate } from "./admin-write-common.js";
 
 const LOT_LIST="/api/v1/admin/seed-lots";
 const JOURNAL=/^\/api\/v1\/admin\/specimens\/([A-Za-z0-9_-]{1,96})\/journal$/;
