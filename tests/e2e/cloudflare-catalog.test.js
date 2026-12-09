@@ -1,0 +1,298 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { browser, url, specimen, json, registerTestEnvironment } from "./support.js";
+
+registerTestEnvironment();
+
+test("vetrina mobile e desktop senza overflow; scheda dettaglio e chiusura", async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 740 } });
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  try {
+    // Playwright's single * does not cross '/': the detail route needs **.
+    await page.route("**/api/v1/catalog**", async route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith("/categories")) {
+        await route.fulfill(json({ categories: [] }));
+        return;
+      }
+      await route.fulfill(json(path.endsWith("/plant-000")
+        ? { ...specimen(0), taxon_cold_min_c: 0, taxon_pollination: "Impollinazione incrociata" } : { items: [specimen(0)], nextCursor: null }));
+    });
+    await page.goto(url + "/", { waitUntil: "networkidle" });
+    await page.locator(".plant-card").first().waitFor();
+    for (const width of [320, 360, 390, 430, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 740 });
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      assert.ok(overflow <= 1, "Overflow orizzontale alla larghezza " + width + ": " + overflow);
+    }
+    // Simula un aumento del testo del 200% e la rotazione dello schermo.
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      "Il testo ingrandito non deve creare scorrimento orizzontale a 320 CSS px");
+    await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+    await page.setViewportSize({ width: 568, height: 320 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      "La rotazione non deve creare overflow");
+    await page.setViewportSize({ width: 390, height: 740 });
+    assert.equal(await page.locator(".plant-card").count(), 1);
+    await page.getByRole("button", { name: "Dettagli di Pianta di prova" }).click();
+    await page.locator("#plant-dialog[open]").waitFor();
+    // Il dialog si apre prima della risposta HTTP: attendere il dettaglio effettivo,
+    // non scambiare lo stato di caricamento per un risultato definitivo.
+    await page.locator("#dialog-body").getByText("#A00000", { exact: true }).waitFor();
+    await page.locator("#dialog-body").getByText("0 °C", { exact: true }).waitFor();
+    await page.locator("#dialog-body").getByText("Impollinazione incrociata", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Chiudi dettagli" }).click();
+    assert.equal(await page.locator("#plant-dialog").evaluate(element => element.open), false);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test("paginazione e duplicati: non perde le piante già mostrate", async () => {
+  const page = await browser.newPage();
+  try {
+    await page.route("**/api/v1/catalog?*", async route => {
+      const parsed = new URL(route.request().url());
+      const next = parsed.searchParams.has("cursor");
+      await route.fulfill(json(next
+        ? { items: [specimen(19), specimen(20)], nextCursor: null }
+        : { items: Array.from({ length: 20 }, (_, i) => specimen(i)), nextCursor: "next-page" }));
+    });
+    await page.goto(url + "/");
+    await page.locator(".plant-card").nth(19).waitFor();
+    await page.getByRole("button", { name: "Mostra altre piante" }).click();
+    await page.locator(".plant-card").nth(20).waitFor();
+    assert.equal(await page.locator(".plant-card").count(), 21);
+    assert.equal(await page.getByRole("button", { name: "Mostra altre piante" }).isVisible(), false);
+  } finally { await page.close(); }
+});
+
+test("errore di rete, riprova e catalogo realmente vuoto", async () => {
+  const page = await browser.newPage();
+  let calls = 0;
+  try {
+    await page.route("**/api/v1/catalog?*", async route => {
+      calls++;
+      await route.fulfill(calls === 1 ? json({ error: { code: "service_unavailable" } }, 503)
+        : json({ items: [], nextCursor: null }));
+    });
+    await page.goto(url + "/");
+    await page.getByRole("button", { name: "Riprova" }).waitFor();
+    assert.ok((await page.locator("#catalog-status").innerText()).includes("non è disponibile"));
+    await page.getByRole("button", { name: "Riprova" }).click();
+    await page.getByText("Non ci sono ancora piante pubblicate.").waitFor();
+    assert.equal(await page.locator(".plant-card").count(), 0);
+    assert.equal(calls, 2);
+  } finally { await page.close(); }
+});
+
+test("testo pubblico non è interpretato come HTML eseguibile", async () => {
+  const page = await browser.newPage();
+  try {
+    const malicious = specimen(0, "<img src=x onerror=window.injectedByCatalog=true>");
+    await page.route("**/api/v1/catalog?*", async route =>
+      route.fulfill(json({ items: [malicious], nextCursor: null })));
+    await page.goto(url + "/");
+    await page.locator(".plant-card").first().waitFor();
+    assert.equal(await page.evaluate(() => window.injectedByCatalog === true), false);
+    assert.equal(await page.locator(".plant-card img").count(), 0);
+    assert.ok((await page.locator(".plant-description").innerText()).includes("<img"));
+  } finally { await page.close(); }
+});
+
+
+test("l'errore alla pagina successiva conserva le schede e il retry riprende dal cursore", async () => {
+  const page = await browser.newPage();
+  let secondPageCalls = 0;
+  try {
+    await page.route("**/api/v1/catalog?*", async route => {
+      const isSecondPage = new URL(route.request().url()).searchParams.has("cursor");
+      if (!isSecondPage) {
+        await route.fulfill(json({ items: [specimen(0)], nextCursor: "second-page" }));
+        return;
+      }
+      secondPageCalls++;
+      await route.fulfill(secondPageCalls === 1
+        ? json({ error: { code: "service_unavailable" } }, 503)
+        : json({ items: [specimen(1)], nextCursor: null }));
+    });
+    await page.goto(url + "/");
+    await page.locator(".plant-card").first().waitFor();
+    await page.getByRole("button", { name: "Mostra altre piante" }).click();
+    await page.getByRole("button", { name: "Riprova" }).waitFor();
+    assert.equal(await page.locator(".plant-card").count(), 1);
+    await page.getByRole("button", { name: "Riprova" }).click();
+    await page.locator(".plant-card").nth(1).waitFor();
+    assert.equal(await page.locator(".plant-card").count(), 2);
+    assert.equal(secondPageCalls, 2);
+  } finally { await page.close(); }
+});
+
+
+test("ricerca e categoria da URL, applicazione esplicita, navigazione Indietro", async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 740 } });
+  const requests = [];
+  try {
+    await page.route("**/api/v1/catalog?*", async route => {
+      const params = new URL(route.request().url()).searchParams;
+      requests.push({ q: params.get("q"), category: params.get("category") });
+      const result = params.get("q") === "Altro" ? [specimen(1)] : [specimen(0)];
+      await route.fulfill(json({ items: result, nextCursor: null }));
+    });
+    await page.route("**/api/v1/catalog/categories", route =>
+      route.fulfill(json({ categories: ["Fruttifere", "Ornamentali"] })));
+    await page.goto(url + "/?q=Pianta&category=Fruttifere");
+    await page.locator(".plant-card").first().waitFor();
+    assert.equal(await page.locator("#search-query").inputValue(), "Pianta");
+    assert.equal(await page.locator("#category-filter").inputValue(), "Fruttifere");
+    assert.deepEqual(requests[0], { q: "Pianta", category: "Fruttifere" });
+
+    await page.locator("#search-query").fill("Altro");
+    await page.locator("#category-filter").selectOption("Ornamentali");
+    assert.equal(requests.length, 1, "Modifiche non applicate non devono inviare richieste");
+    await page.getByRole("button", { name: "Applica filtri" }).click();
+    await page.locator(".plant-card .plant-code").getByText("#A00001").waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("q"), "Altro");
+    assert.equal(new URL(page.url()).searchParams.get("category"), "Ornamentali");
+    assert.deepEqual(requests.at(-1), { q: "Altro", category: "Ornamentali" });
+
+    await page.goBack();
+    await page.locator(".plant-card .plant-code").getByText("#A00000").waitFor();
+    assert.equal(await page.locator("#search-query").inputValue(), "Pianta");
+    assert.equal(await page.locator("#category-filter").inputValue(), "Fruttifere");
+
+    await page.getByRole("button", { name: "Azzera" }).click();
+    await page.waitForURL(href => !new URL(href).searchParams.has("q"));
+    assert.equal(await page.locator("#search-query").inputValue(), "");
+    assert.equal(await page.locator("#category-filter").inputValue(), "");
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.ok(overflow <= 1);
+  } finally { await page.close(); }
+});
+
+
+test("impollinazione dichiarata: URL, bozza filtri, indietro e reset mobile", async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 740 } });
+  const requests = [];
+  try {
+    await page.route("**/api/v1/catalog?*", route => {
+      const pollination = new URL(route.request().url()).searchParams.get("pollination");
+      requests.push(pollination);
+      return route.fulfill(json({ items: [specimen(pollination === "incrociata" ? 1 : 0)], nextCursor: null }));
+    });
+    await page.route("**/api/v1/catalog/categories", route =>
+      route.fulfill(json({ categories: [] })));
+    await page.goto(url + "/?pollination=autofertile");
+    await page.locator(".plant-card .plant-code").getByText("#A00000").waitFor();
+    assert.equal(await page.locator("#pollination-filter").inputValue(), "autofertile");
+    assert.equal(requests[0], "autofertile");
+    await page.locator("#pollination-filter").selectOption("incrociata");
+    assert.equal(requests.length, 1, "La scelta non applicata non deve avviare richieste");
+    await page.getByRole("button", { name: "Applica filtri" }).click();
+    await page.locator(".plant-card .plant-code").getByText("#A00001").waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("pollination"), "incrociata");
+    assert.equal(requests.at(-1), "incrociata");
+    await page.goBack();
+    await page.locator(".plant-card .plant-code").getByText("#A00000").waitFor();
+    assert.equal(await page.locator("#pollination-filter").inputValue(), "autofertile");
+    await page.getByRole("button", { name: "Azzera" }).click();
+    await page.waitForURL(href => !new URL(href).searchParams.has("pollination"));
+    assert.equal(await page.locator("#pollination-filter").inputValue(), "");
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.ok(overflow <= 1, "Nessun overflow con il terzo filtro a 320 CSS px");
+  } finally { await page.close(); }
+});
+
+test("risposta lenta di un vecchio filtro non sovrascrive il filtro successivo", async () => {
+  const page = await browser.newPage();
+  let releaseSlow;
+  let slowStarted;
+  const started = new Promise(resolve => { slowStarted = resolve; });
+  try {
+    await page.route("**/api/v1/catalog?*", async route => {
+      const q = new URL(route.request().url()).searchParams.get("q");
+      if (q === "Lenta") {
+        slowStarted();
+        await new Promise(resolve => { releaseSlow = resolve; });
+        try { await route.fulfill(json({ items: [specimen(9)], nextCursor: null })); }
+        catch { /* La richiesta è già stata annullata dal nuovo filtro. */ }
+        return;
+      }
+      await route.fulfill(json({ items: [specimen(q === "Veloce" ? 2 : 0)], nextCursor: null }));
+    });
+    await page.route("**/api/v1/catalog/categories", route =>
+      route.fulfill(json({ categories: [] })));
+    await page.goto(url + "/");
+    await page.locator(".plant-card").first().waitFor();
+    await page.locator("#search-query").fill("Lenta");
+    await page.getByRole("button", { name: "Applica filtri" }).click();
+    await started;
+    await page.locator("#search-query").fill("Veloce");
+    await page.getByRole("button", { name: "Applica filtri" }).click();
+    await page.locator(".plant-card .plant-code").getByText("#A00002").waitFor();
+    releaseSlow();
+    assert.equal(await page.locator(".plant-card").count(), 1);
+    assert.equal(new URL(page.url()).searchParams.get("q"), "Veloce");
+  } finally {
+    if (releaseSlow) releaseSlow();
+    await page.close();
+  }
+});
+
+
+test("link con categoria in maiuscole diverse non duplica il selettore; Unicode resta distinto", async () => {
+  const page = await browser.newPage();
+  try {
+    await page.route("**/api/v1/catalog?*", route =>
+      route.fulfill(json({ items: [], nextCursor: null })));
+    await page.route("**/api/v1/catalog/categories", route =>
+      route.fulfill(json({ categories: ["Fruttifere", "Épices", "épices"] })));
+    await page.goto(url + "/?category=fruttifere");
+    await page.waitForFunction(() =>
+      document.querySelector("#category-filter").options.length === 4);
+    assert.deepEqual(await page.locator("#category-filter option").evaluateAll(options =>
+      options.map(option => option.value)), ["", "Fruttifere", "Épices", "épices"]);
+    assert.equal(await page.locator("#category-filter").inputValue(), "Fruttifere");
+    assert.equal(new URL(page.url()).searchParams.get("category"), "fruttifere");
+  } finally { await page.close(); }
+});
+
+
+test("filtro freddo su mobile: URL, bozza non applicata, Indietro e azzeramento", async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 740 } });
+  const requests = [];
+  try {
+    await page.route("**/api/v1/catalog?*", route => {
+      const cold = new URL(route.request().url()).searchParams.get("cold_at_c");
+      requests.push(cold);
+      return route.fulfill(json({ items: [specimen(cold === "-10" ? 1 : 0)], nextCursor: null }));
+    });
+    await page.route("**/api/v1/catalog/categories", route =>
+      route.fulfill(json({ categories: [] })));
+    await page.goto(url + "/?cold_at_c=-5");
+    await page.locator(".plant-card .plant-code").getByText("#A00000").waitFor();
+    assert.equal(await page.locator("#cold-filter").inputValue(), "-5");
+    assert.deepEqual(requests, ["-5"]);
+    await page.locator("#cold-filter").fill("-10");
+    assert.equal(requests.length, 1, "Il filtro in bozza non avvia ricerche");
+    await page.getByRole("button", { name: "Applica filtri" }).click();
+    await page.locator(".plant-card .plant-code").getByText("#A00001").waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("cold_at_c"), "-10");
+    await page.goBack();
+    await page.locator(".plant-card .plant-code").getByText("#A00000").waitFor();
+    assert.equal(await page.locator("#cold-filter").inputValue(), "-5");
+    await page.getByRole("button", { name: "Azzera" }).click();
+    await page.waitForURL(href => !new URL(href).searchParams.has("cold_at_c"));
+    assert.equal(await page.locator("#cold-filter").inputValue(), "");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    // HTML number input accepts exponential notation: do not silently drop it.
+    await page.locator("#cold-filter").fill("1e1");
+    await page.getByRole("button", { name: "Applica filtri" }).click();
+    await page.waitForURL(href => new URL(href).searchParams.get("cold_at_c") === "10");
+    await page.locator(".plant-card .plant-code").getByText("#A00000").waitFor();
+    assert.equal(requests.at(-1), "10");
+  } finally { await page.close(); }
+});
+
