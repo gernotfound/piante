@@ -12,6 +12,7 @@ const PUBLIC_ASSETS = Object.freeze({
   "cloudflare/site/admin-details.js": "admin-details.js",
   "cloudflare/site/admin-editor.js": "admin-editor.js",
   "cloudflare/site/app.js": "app.js",
+  "cloudflare/site/catalog-view.js": "catalog-view.js",
   "cloudflare/site/styles.css": "styles.css",
   "favicon.svg": "favicon.svg",
   "cloudflare/site/robots.txt": "robots.txt",

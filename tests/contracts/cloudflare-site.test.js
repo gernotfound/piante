@@ -15,6 +15,7 @@ const SOURCES = {
   "admin-details.js": "cloudflare/site/admin-details.js",
   "admin-editor.js": "cloudflare/site/admin-editor.js",
   "app.js": "cloudflare/site/app.js",
+  "catalog-view.js": "cloudflare/site/catalog-view.js",
   "styles.css": "cloudflare/site/styles.css",
   "favicon.svg": "favicon.svg",
   "robots.txt": "cloudflare/site/robots.txt",
@@ -117,6 +118,15 @@ test("gli stili del gestionale non vengono caricati nella vetrina e le regole pu
   assert.doesNotMatch(publicCss, /\.admin-(?:shell|navigation|workspace|form)/);
   assert.match(adminCss, /\.admin-navigation/);
   assert.doesNotMatch(adminCss, /^(?:\.intro|\.plant-category|\.plant-content)\b/m);
+});
+
+test("catalogo pubblico: markup generato in un modulo esplicito senza inserire HTML non fidato", () => {
+  const app = read("cloudflare/site/app.js");
+  const view = read("cloudflare/site/catalog-view.js");
+  assert.match(app, /import \{[^}]*plantCard[^}]*\} from "\.\/catalog-view\.js"/);
+  assert.match(view, /function plantCard\(record, onDetails\)/);
+  assert.doesNotMatch(view + app, /innerHTML\s*=|outerHTML\s*=|insertAdjacentHTML\s*\(/);
+  assert.match(view, /\.textContent\s*=/);
 });
 
 test("script e source map backend, segreti e DB sono esclusi dalla vetrina", () => {
