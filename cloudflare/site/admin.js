@@ -513,7 +513,16 @@ async function sendWrite(form, path, body, method = "POST") {
     // A changed draft must not silently become a second record after a lost ACK.
     let payload = body;
     if (method === "POST") {
-      let id = pendingCreateIds.get(form) || rememberedCreateId(path);
+      const remembered = rememberedCreateId(path);
+      if (remembered && !pendingCreateIds.get(form) &&
+          !window.confirm("Questa scheda conserva l'identificativo di una creazione precedente non confermata. Hai verificato inventario o diario e vuoi riprovare ESATTAMENTE quella creazione? Se vuoi iniziarne una nuova, annulla e usa «Nuova creazione dopo verifica».")) {
+        // A new record with identical input could otherwise receive the old 201 receipt.
+        pendingCreateReset = {form, path};
+        resetPendingCreate.hidden = false;
+        writeMessage("Invio annullato. Verifica prima inventario o diario: puoi riprovare la creazione precedente oppure avviarne una nuova dopo la verifica.");
+        return null;
+      }
+      let id = pendingCreateIds.get(form) || remembered;
       if (!id) id = crypto.randomUUID();
       pendingCreateIds.set(form, id);
       rememberCreateId(path, id);

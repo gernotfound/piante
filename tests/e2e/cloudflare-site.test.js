@@ -1043,6 +1043,7 @@ test("admin: risposta persa e reload riusano lo stesso UUID senza conservare boz
     await page.getByRole("button", { name: "Aggiungi", exact: true }).click();
     await page.locator('[data-create="taxon-create"]').click();
     await page.getByLabel("Nome comune").fill("Avocado");
+    page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: "Salva specie" }).click();
     await page.getByText("Salvato correttamente.").waitFor();
     assert.equal(posts, 2);
@@ -1087,6 +1088,7 @@ test("admin: il conflitto dopo reload richiede verifica esplicita per un nuovo U
     await page.getByRole("button", { name: "Aggiungi", exact: true }).click();
     await page.locator('[data-create="taxon-create"]').click();
     await page.getByLabel("Nome comune").fill("Mango");
+    page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: "Salva specie" }).click();
     await page.getByText(/Conflitto/).waitFor();
     assert.equal(attempts, 2);
@@ -1101,5 +1103,53 @@ test("admin: il conflitto dopo reload richiede verifica esplicita per un nuovo U
     await page.getByRole("button", { name: "Salva specie" }).click();
     await page.getByText("Salvato correttamente.").waitFor();
     assert.equal(attempts, 3);
+  } finally { await page.close(); }
+});
+
+// A confirmed retry and an intended new creation are different operations even if
+// their form contents coincide; after reload the UI cannot infer user intent.
+test("admin: dopo reload non riusa silenziosamente l'UUID per una creazione nuova", async () => {
+  const page = await browser.newPage();
+  let requests = 0, originalId = null;
+  try {
+    await page.route("**/api/v1/admin/session", route =>
+      route.fulfill(json({ authenticated: true })));
+    await page.route("**/api/v1/admin/specimens?*", route =>
+      route.fulfill(json({ items: [], nextCursor: null })));
+    await page.route("**/api/v1/admin/taxa?*", route =>
+      route.fulfill(json({ items: [], nextCursor: null })));
+    await page.route("**/api/v1/admin/taxa", route => {
+      requests++;
+      originalId ??= route.request().postDataJSON().id;
+      return route.fulfill(json({ error: { code: "service_unavailable" } }, 503));
+    });
+    await page.goto(url + "/admin.html");
+    await page.getByRole("button", { name: "Aggiungi", exact: true }).click();
+    await page.locator('[data-create="taxon-create"]').click();
+    await page.getByLabel("Nome comune").fill("Avocado");
+    await page.getByRole("button", { name: "Salva specie" }).click();
+    await page.getByText(/Esito del salvataggio non confermato/).waitFor();
+    assert.equal(requests, 1);
+    await page.reload();
+    await page.getByRole("button", { name: "Aggiungi", exact: true }).click();
+    await page.locator('[data-create="taxon-create"]').click();
+    await page.getByLabel("Nome comune").fill("Avocado");
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.getByRole("button", { name: "Salva specie" }).click();
+    await page.getByText(/Invio annullato/).waitFor();
+    assert.equal(requests, 1, "Nessun retry dopo una conferma negata");
+    const reset = page.getByRole("button", { name: "Nuova creazione dopo verifica" });
+    assert.equal(await reset.isVisible(), true);
+    assert.equal(await page.evaluate(id =>
+      Object.values(sessionStorage).includes(id), originalId), true);
+    page.once("dialog", dialog => dialog.dismiss());
+    await reset.click();
+    assert.equal(await reset.isVisible(), true, "Il rifiuto non perde l'UUID precedente");
+    page.once("dialog", dialog => dialog.accept());
+    await reset.click();
+    assert.equal(await reset.isVisible(), false);
+    assert.equal(await page.evaluate(() =>
+      Object.keys(sessionStorage).filter(k => k.startsWith("piantee:pending-create:v1:")).length), 0);
+    assert.equal(requests, 1, "La cancellazione del marker non avvia POST");
   } finally { await page.close(); }
 });
