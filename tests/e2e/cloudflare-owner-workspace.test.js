@@ -170,12 +170,14 @@ test("workspace: navigazione mobile essenziale, scheda affiancata su desktop e a
     await page.getByRole("button",{name:"Avocado in vaso"}).click();
     assert.equal(await page.locator("#admin-detail").evaluate(node=>getComputedStyle(node).order),"1");
     assert.equal(await page.locator("#admin-detail").isVisible(),true);
+    assert.equal(await page.evaluate(()=>document.activeElement.id),"admin-detail-title");
     assert.equal(await page.locator("#admin-detail-fields").getByText("Nota interna").count(),1);
     await page.setViewportSize({width:1200,height:800});
     assert.equal(await page.locator("#inventory-browser").evaluate(node=>getComputedStyle(node).display),"grid");
     assert.equal(await page.locator(".admin-navigation").evaluate(node=>getComputedStyle(node).position),"sticky");
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
     await page.getByRole("button",{name:"Chiudi dettaglio"}).click();
+    assert.equal(await page.evaluate(()=>document.activeElement.getAttribute("aria-label")),"Avocado in vaso");
     assert.equal(await page.locator("#inventory-browser").evaluate(node=>getComputedStyle(node).display),"block");
     await page.getByRole("button",{name:"Panoramica",exact:true}).click();
     await page.waitForFunction(()=>document.querySelector("#metric-plants").textContent==="2");
