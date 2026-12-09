@@ -352,3 +352,44 @@ test("Kinde: il timeout del provider non viene ritentato e non crea una sessione
   abortAt = -1;
   assert.equal((await f.finish(await f.start())).status, 303);
 });
+
+
+test("Kinde: cookie firmati scaduti, origin alternativi e D1 assente restano chiusi", async t => {
+  const f = await fixture(t);
+  const now = Math.floor(Date.now() / 1000);
+  const key = await crypto.subtle.importKey("raw", Buffer.alloc(32, 21),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const makeCookie = async payload => {
+    const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
+    const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(encoded));
+    return "__Host-piantee_session=" + encoded + "." + Buffer.from(mac).toString("base64url");
+  };
+  const good = { purpose: "session", sub: OWNER, iat: now - 2, exp: now + 600 };
+  const valid = await makeCookie(good);
+  const request = (cookie, site = SITE) => new Request(site + "/api/v1/admin/session",
+    { headers: { Cookie: cookie } });
+  assert.equal(await verifyKindeOwner(request(valid), f.env, now), true);
+  assert.equal((await f.dispatch("/api/v1/admin/session", { headers: { Cookie: valid } })).status, 200);
+  for (const payload of [
+    { ...good, purpose: "flow" },
+    { ...good, sub: "kp_another_owner_1234" },
+    { ...good, exp: now },
+    { ...good, iat: now + 1 },
+    { ...good, iat: now - 3601, exp: now + 1 },
+    { ...good, iat: "not-an-integer" },
+    { ...good, exp: now + 3601 }
+  ]) {
+    const cookie = await makeCookie(payload);
+    assert.equal(await verifyKindeOwner(request(cookie), f.env, now), false);
+    assert.equal((await f.dispatch("/api/v1/admin/session", { headers: { Cookie: cookie } })).status, 403);
+  }
+  assert.equal(await verifyKindeOwner(request(valid + "; " + valid), f.env, now), false,
+    "Duplicate session cookies must fail closed");
+  assert.equal(await verifyKindeOwner(request(valid, "https://preview.example.test"), f.env, now), false);
+  assert.equal(await verifyKindeOwner(request(valid), { ...f.env,
+    KINDE_SESSION_KEY: Buffer.alloc(32, 22).toString("base64url") }, now), false);
+  assert.equal((await f.dispatch("/api/v1/admin/specimens", { headers: { Cookie: valid } })).status, 503,
+    "A valid owner without a D1 binding must receive a failure, never an empty inventory");
+  assert.equal((await f.dispatch("/api/v1/admin/specimens")).status, 403,
+    "An unauthenticated caller must not reach D1");
+});
