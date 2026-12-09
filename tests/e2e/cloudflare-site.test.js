@@ -1005,3 +1005,101 @@ test("filtro freddo su mobile: URL, bozza non applicata, Indietro e azzeramento"
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   } finally { await page.close(); }
 });
+
+test("admin: risposta persa e reload riusano lo stesso UUID senza conservare bozze", async () => {
+  const page = await browser.newPage();
+  let firstId = null, posts = 0, rows = [];
+  try {
+    await page.route("**/api/v1/admin/session", route =>
+      route.fulfill(json({ authenticated: true })));
+    await page.route("**/api/v1/admin/specimens?*", route =>
+      route.fulfill(json({ items: [], nextCursor: null })));
+    await page.route("**/api/v1/admin/taxa?*", route =>
+      route.fulfill(json({ items: rows, nextCursor: null })));
+    await page.route("**/api/v1/admin/taxa", route => {
+      const body = route.request().postDataJSON();
+      posts++;
+      if (firstId === null) {
+        firstId = body.id;
+        rows = [{ id: firstId, name: body.name, kind: body.kind, version: 1 }];
+        return route.fulfill(json({ error: { code: "service_unavailable" } }, 503));
+      }
+      assert.equal(body.id, firstId, "La ricarica deve riusare l'UUID del commit non confermato");
+      assert.equal(rows.length, 1, "Nessun secondo inserimento");
+      assert.equal(body.name, "Avocado");
+      return route.fulfill(json({ id: firstId, version: 1 }, 201));
+    });
+    await page.goto(url + "/admin.html");
+    await page.getByRole("button", { name: "Aggiungi", exact: true }).click();
+    await page.locator('[data-create="taxon-create"]').click();
+    await page.getByLabel("Nome comune").fill("Avocado");
+    await page.getByRole("button", { name: "Salva specie" }).click();
+    await page.getByText(/Esito del salvataggio non confermato/).waitFor();
+    assert.equal(await page.evaluate(() =>
+      Object.keys(sessionStorage).filter(k => k.startsWith("piantee:pending-create:v1:")).length), 1);
+    assert.ok(await page.evaluate(() => !JSON.stringify(sessionStorage).includes("Avocado")),
+      "Non si persistono nomi botanici o note private");
+    await page.reload();
+    await page.getByRole("button", { name: "Aggiungi", exact: true }).click();
+    await page.locator('[data-create="taxon-create"]').click();
+    await page.getByLabel("Nome comune").fill("Avocado");
+    await page.getByRole("button", { name: "Salva specie" }).click();
+    await page.getByText("Salvato correttamente.").waitFor();
+    assert.equal(posts, 2);
+    assert.equal(rows.length, 1);
+    assert.equal(await page.evaluate(() =>
+      Object.keys(sessionStorage).filter(k => k.startsWith("piantee:pending-create:v1:")).length), 0);
+  } finally { await page.close(); }
+});
+
+test("admin: il conflitto dopo reload richiede verifica esplicita per un nuovo UUID", async () => {
+  const page = await browser.newPage();
+  let firstId, secondId, attempts = 0;
+  try {
+    await page.route("**/api/v1/admin/session", route =>
+      route.fulfill(json({ authenticated: true })));
+    await page.route("**/api/v1/admin/specimens?*", route =>
+      route.fulfill(json({ items: [], nextCursor: null })));
+    await page.route("**/api/v1/admin/taxa?*", route =>
+      route.fulfill(json({ items: [], nextCursor: null })));
+    await page.route("**/api/v1/admin/taxa", route => {
+      const body = route.request().postDataJSON();
+      attempts++;
+      if (attempts === 1) {
+        firstId = body.id;
+        return route.fulfill(json({ error: { code: "service_unavailable" } }, 503));
+      }
+      if (attempts === 2) {
+        assert.equal(body.id, firstId, "Una nuova bozza non può cambiare implicitamente l'UUID");
+        return route.fulfill(json({ error: { code: "conflict" } }, 409));
+      }
+      secondId = body.id;
+      assert.notEqual(secondId, firstId, "Solo una conferma manuale deve generare un nuovo UUID");
+      return route.fulfill(json({ id: secondId, version: 1 }, 201));
+    });
+    await page.goto(url + "/admin.html");
+    await page.getByRole("button", { name: "Aggiungi", exact: true }).click();
+    await page.locator('[data-create="taxon-create"]').click();
+    await page.getByLabel("Nome comune").fill("Avocado");
+    await page.getByRole("button", { name: "Salva specie" }).click();
+    await page.getByText(/Esito del salvataggio non confermato/).waitFor();
+    await page.reload();
+    await page.getByRole("button", { name: "Aggiungi", exact: true }).click();
+    await page.locator('[data-create="taxon-create"]').click();
+    await page.getByLabel("Nome comune").fill("Mango");
+    await page.getByRole("button", { name: "Salva specie" }).click();
+    await page.getByText(/Conflitto/).waitFor();
+    assert.equal(attempts, 2);
+    const reset = page.getByRole("button", { name: "Nuova creazione dopo verifica" });
+    assert.equal(await reset.isVisible(), true);
+    page.once("dialog", dialog => dialog.dismiss());
+    await reset.click();
+    assert.equal(await reset.isVisible(), true, "Un annullamento conserva il vecchio UUID");
+    page.once("dialog", dialog => dialog.accept());
+    await reset.click();
+    assert.equal(await reset.isVisible(), false);
+    await page.getByRole("button", { name: "Salva specie" }).click();
+    await page.getByText("Salvato correttamente.").waitFor();
+    assert.equal(attempts, 3);
+  } finally { await page.close(); }
+});
