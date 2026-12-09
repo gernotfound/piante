@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
+import { awaitPublishedVersion } from "./live-release-identity.mjs";
 
 const origin = "https://piantee.califano-ger.workers.dev";
 const database = "f85671bc-a83c-4319-aa0f-503d0a81f042";
@@ -83,11 +84,10 @@ async function smoke() {
   assert.equal((await privateSession.json()).error?.code, "forbidden");
 }
 try {
-  const version = await liveVersion();
+  const version = mode === "postdeploy"
+    ? await awaitPublishedVersion(liveVersion, sha)
+    : await liveVersion();
   if (mode === "postdeploy") {
-    const annotations = version.annotations || {};
-    assert.ok(annotations["workers/commit_sha"] === sha || annotations["workers/message"] === "Piantee main " + sha,
-      "Versione live non riconducibile allo SHA verificato");
     // Cloudflare can briefly serve the previous asset version after a deployment.
     for (let attempt = 0; ; attempt++) {
       try { await smoke(); break; }
