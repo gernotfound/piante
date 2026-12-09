@@ -198,3 +198,9 @@
   .inventory-browser.has-detail .admin-row { padding: 13px 14px; }
 }
 @media (prefers-reduced-motion: reduce) { .admin-row { transition: none; } }
+
+.measurement-charts figure { margin: 12px 0; padding: 12px; border: 1px solid var(--sage); border-radius: 12px; color: var(--forest); min-width: 0; }
+.measurement-charts figcaption { font-weight: 700; }
+.measurement-charts svg { display: block; width: 100%; max-height: 180px; }
+.measurement-charts p { font-size: .85rem; margin: 4px 0; }
+.admin-measurements li .button { margin-top: 8px; min-height: 44px; }

@@ -14,7 +14,7 @@
 | `specimens` | Esemplari, legami botanici, immagine, ubicazione privata, versione, informazioni gestionali |
 | `specimen_code_reservations` | Registro permanente dei codici esemplare; nessun riutilizzo involontario |
 | `journal_entries` | Osservazioni/eventi append-only riservati al proprietario |
-| `specimen_measurements` | Misurazioni private datate per esemplare: altezza cm, diametro fusto mm, larghezza chioma cm; almeno una misura, NULL ignoto, zero valido |
+| `specimen_measurements` | Misurazioni private datate per esemplare: altezza cm, diametro fusto mm, larghezza chioma cm; almeno una misura, NULL ignoto, zero valido; correzioni CAS senza cambiare ID/esemplare |
 | `public_listings` | Atto esplicito di pubblicazione e relativo riepilogo/foto |
 | `public_catalog` | **Vista SQL pubblica** limitata ai campi consentiti; esclude lotto, provenienza, posizione, note interne e diario |
 

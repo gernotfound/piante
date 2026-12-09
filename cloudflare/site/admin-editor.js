@@ -197,7 +197,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     if (method === "POST") {
       if (saved.id !== body.id) return false;
       if (table === "specimens" && operation === "measurements") {
-        return saved.specimen_id === id && saved.measured_on === body.measured_on &&
+        return saved.version === 1 && saved.specimen_id === id && saved.measured_on === body.measured_on &&
           ["height_cm","stem_diameter_mm","crown_width_cm"].every(key=>Object.hasOwn(saved,key)&&saved[key]===body[key]);
       }
       if (table === "specimens" && operation === "journal") {
@@ -207,6 +207,12 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
       return !id && ["taxa","cultivars","seed-lots","specimens"].includes(table) &&
         saved.version === 1 && (table !== "specimens" ||
           (typeof saved.code === "string" && /^[A-HJ-NP-Z2-9]{6}$/.test(saved.code)));
+    }
+    if (method === "PATCH" && table === "specimens" && operation === "measurements") {
+      const measurementId=path.split("/").at(-1);
+      return saved.id===measurementId && saved.specimen_id===id && saved.version===body.version+1 &&
+        saved.measured_on===body.measured_on &&
+        ["height_cm","stem_diameter_mm","crown_width_cm"].every(key=>Object.hasOwn(saved,key)&&saved[key]===body[key]);
     }
     if (saved.id !== id || !Number.isSafeInteger(saved.version) || saved.version !== body.version + 1) return false;
     if (method === "PATCH") return !operation;

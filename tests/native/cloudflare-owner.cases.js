@@ -166,7 +166,7 @@ test("workerd + D1: misurazioni datate, retry identico e privacy",async t=>{
   assert.equal((await write(path,{...body,id:undefined})).status,400);
   const saved=await write(path,body);
   assert.equal(saved.status,201);
-  assert.deepEqual(saved.body,{...body,specimen_id:plant.body.id});
+  assert.deepEqual(saved.body,{...body,specimen_id:plant.body.id,version:1});
   assert.deepEqual((await write(path,body)).body,saved.body);
   assert.equal((await write(path,{...body,height_cm:1})).status,409);
   const newer={...body,id:crypto.randomUUID(),measured_on:"2026-12-01",height_cm:40};
@@ -178,6 +178,19 @@ test("workerd + D1: misurazioni datate, retry identico e privacy",async t=>{
   assert.equal(next.body.items[0].id,body.id);assert.equal(next.body.nextCursor,null);
   assert.equal((await read(base+"specimens/missing/measurements")).status,404);
   assert.equal((await db.prepare("SELECT count(*) AS n FROM specimen_measurements").first()).n,2);
+  const correction={version:1,measured_on:"2026-01-16",height_cm:12.5,stem_diameter_mm:null,crown_width_cm:null};
+  const patch=(url,data)=>get(worker,url,{method:"PATCH",headers:{Cookie:cookie,Origin:"https://piantee.example.test","Content-Type":"application/json"},body:JSON.stringify(data)});
+  assert.equal((await patch(base+"specimens/missing/measurements/"+body.id,correction)).status,404);
+  assert.equal((await patch(path+"/"+body.id,{...correction,height_cm:-2})).status,400);
+  const attempts=await Promise.all([patch(path+"/"+body.id,correction),patch(path+"/"+body.id,{...correction,height_cm:15})]);
+  assert.deepEqual(attempts.map(x=>x.status).sort(),[200,409]);
+  const corrected=attempts.find(x=>x.status===200).body;
+  assert.equal(corrected.version,2);
+  assert.equal(corrected.id,body.id);
+  assert.equal((await patch(path+"/"+body.id,correction)).status,409);
+  assert.equal((await write(path,body)).status,409);
+  const current=await read(path);
+  assert.equal(current.body.items.find(x=>x.id===body.id).height_cm,corrected.height_cm);
   const published=await get(worker,base+"specimens/"+plant.body.id+"/publication",{method:"PUT",headers:{
     Cookie:cookie,Origin:"https://piantee.example.test","Content-Type":"application/json"
   },body:JSON.stringify({version:1,summary:"Pubblica",photo_url:null})});

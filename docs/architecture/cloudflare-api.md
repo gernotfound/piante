@@ -42,7 +42,7 @@ Il Worker seleziona solo colonne pubbliche della vista e ricostruisce ogni JSON 
 | Esemplari | Elenco/dettaglio privati, creazione e modifica, prenotazione atomica del codice, pubblicazione e ritiro dalla vista pubblica |
 | Lotti di semina | Elenco/dettaglio, creazione e modifica con controllo versione/CAS, collegamento a taxon coerente |
 | Diario | Elenco paginato e aggiunta eventi manuali append-only per esemplare; nessuna cancellazione del diario tramite API |
-| Misurazioni | GET/POST `/api/v1/admin/specimens/:id/measurements` con sessione owner; storico paginato per data e ID, UUID v4 obbligatorio per creazione idempotente. Data valida e almeno una misura numerica tra altezza cm, diametro fusto mm e larghezza chioma cm; valori assenti NULL, zero valido. Risposta 201 con ID, esemplare, data e misure confermate; nessuna esposizione pubblica. |
+| Misurazioni | GET/POST `/api/v1/admin/specimens/:id/measurements` con sessione owner; storico paginato per data e ID, UUID v4 obbligatorio per creazione idempotente. Data valida e almeno una misura numerica tra altezza cm, diametro fusto mm e larghezza chioma cm; valori assenti NULL, zero valido. Risposta 201 con ID, esemplare, data, misure confermate e versione 1; PATCH `/api/v1/admin/specimens/:id/measurements/:measurementId` corregge una registrazione con CAS, richiede tutti i campi e restituisce la versione incrementata. Nessuna esposizione pubblica. |
 
 ### Scritture, concorrenza e ricevute
 
