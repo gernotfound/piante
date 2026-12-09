@@ -12,6 +12,7 @@ const details = $("admin-detail"), detailFields = $("admin-detail-fields");
 const more = $("load-more");
 let selected = "specimens", cursor = null, busy = false, generation = 0;
 let detailRevision = 0, loggingOut = false;
+let selectedDetailId = null, selectedDetailType = null;
 const detailBaselines = new WeakMap();
 const seenIds = new Set(), seenCursors = new Set();
 let panel = "inventory", inventoryRows = [];
@@ -63,6 +64,15 @@ $("show-inventory").addEventListener("click", () => showPanel("inventory"));
 $("show-create").addEventListener("click", () => showPanel("create"));
 for (const button of owner.querySelectorAll("[data-create]")) button.addEventListener("click", () => chooseCreate(button.dataset.create));
 $("dashboard-retry").addEventListener("click", loadDashboard);
+$("dashboard-open-inventory").addEventListener("click", () => showPanel("inventory"));
+$("dashboard-add-specimen").addEventListener("click", () => {
+  showPanel("create");
+  if (panel === "create") chooseCreate("specimen-create");
+});
+$("inventory-new").addEventListener("click", () => {
+  showPanel("create");
+  if (panel === "create") chooseCreate("specimen-create");
+});
 
 async function loadDashboard() {
   const stamp = ++dashboardRevision;
@@ -125,13 +135,22 @@ function renderInventory() {
   const type=selected;
   const nodes=rows.map(item=>{
     const li=document.createElement("li"), button=document.createElement("button");
-    button.type="button";button.className="admin-row";
-    const title=document.createElement("strong");
+    button.type="button";button.className="admin-row";button.dataset.recordId=item.id;
+    button.setAttribute("aria-current",String(item.id===selectedDetailId && type===selectedDetailType));
+    const head=document.createElement("span");head.className="admin-row-main";
+    const title=document.createElement("strong");title.className="admin-row-title";
     title.textContent=label(item,type);
-    button.append(title);
+    head.append(title);
+    if(type==="specimens" && Object.hasOwn(item,"published_at")){
+      const badge=document.createElement("span");badge.className="admin-row-status";
+      badge.textContent=item.published_at?"Pubblicata":"Privata";
+      if(item.published_at)badge.classList.add("is-public");
+      badge.setAttribute("aria-hidden","true");
+      head.append(badge);
+    }
+    button.append(head);
     button.setAttribute("aria-label",label(item,type));
-    const meta=[item.code?"#"+item.code:"",item.taxon_name!==title.textContent?item.taxon_name:"",item.cultivar_name,item.scientific_name,item.category,
-      type==="specimens" && Object.hasOwn(item,"published_at")?(item.published_at?"Pubblicata":"Privata"):""].filter(Boolean);
+    const meta=[item.code?"#"+item.code:"",item.taxon_name!==title.textContent?item.taxon_name:"",item.cultivar_name,item.scientific_name,item.category].filter(Boolean);
     if(meta.length){const sub=document.createElement("span");sub.className="admin-row-meta";sub.textContent=meta.join(" · ");button.append(sub);}
     button.addEventListener("click",()=>showDetail(item.id,type));
     li.append(button);return li;
@@ -167,6 +186,10 @@ function fieldDisplay(key,value){
 function message(text) { listStatus.textContent = text; }
 function clearDetails() {
   detailRevision++;
+  selectedDetailId = null;
+  selectedDetailType = null;
+  $("inventory-browser").classList.remove("has-detail");
+  for (const row of list.querySelectorAll(".admin-row[aria-current='true']")) row.setAttribute("aria-current","false");
   details.hidden = true;
   detailFields.replaceChildren();
   for (const element of details.querySelectorAll(".admin-edit-form, .admin-journal")) element.remove();
@@ -264,6 +287,12 @@ async function showDetail(id, type) {
     if (type === "specimens") renderJournal(data);
     if (type === "taxa") renderTaxonCultivars(data);
     trackDetailForms();
+    selectedDetailId = id;
+    selectedDetailType = type;
+    for (const row of list.querySelectorAll(".admin-row")) {
+      row.setAttribute("aria-current",String(row.dataset.recordId === id));
+    }
+    $("inventory-browser").classList.add("has-detail");
     details.hidden = false;
     details.scrollIntoView({ block: "nearest", behavior: "auto" });
   } catch {
