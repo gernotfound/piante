@@ -6,7 +6,7 @@ import { createAdminEditor } from "./admin-editor.js";
 const $ = id => document.getElementById(id);
 const status = $("auth-status"), guest = $("admin-guest"), owner = $("admin-owner");
 const recovery = $("admin-reauth"), reauthStatus = $("reauth-status");
-let authenticated = false;
+let authenticated = false, sessionRevision = 0;
 const list = $("admin-list"), listStatus = $("admin-list-status");
 const details = $("admin-detail"), detailFields = $("admin-detail-fields");
 const more = $("load-more");
@@ -23,7 +23,7 @@ const editor = createAdminEditor({
   $, owner, details, api,
   isLoggingOut: () => loggingOut,
   getSelected: () => selected,
-  showPanel, selectType
+  showPanel, selectType, onWriteStateChange: syncInventoryInteraction
 });
 const { sendWrite, refreshTaxa, syncAssociationControls, writeMessage } = editor;
 
@@ -124,7 +124,13 @@ function syncInventoryFilters() {
   $("inventory-publication").value=f.publication;
   $("inventory-publication-field").hidden=selected!=="specimens";
 }
+function syncInventoryInteraction() {
+  const locked = editor.writing || loggingOut;
+  for (const row of list.querySelectorAll(".admin-row")) row.disabled = locked;
+  more.disabled = busy || locked;
+}
 function renderInventory() {
+  const focusedId = list.contains(document.activeElement) ? document.activeElement.dataset.recordId : null;
   const f=filterValues();
   const q=f.query.trim().toLocaleLowerCase("it");
   let rows=inventoryRows.filter(row=>{
@@ -153,11 +159,22 @@ function renderInventory() {
     button.append(head);
     button.setAttribute("aria-label",label(item,type));
     const meta=[item.code?"#"+item.code:"",item.taxon_name!==title.textContent?item.taxon_name:"",item.cultivar_name,item.scientific_name,item.category].filter(Boolean);
-    if(meta.length){const sub=document.createElement("span");sub.className="admin-row-meta";sub.textContent=meta.join(" · ");button.append(sub);}
+    if(meta.length){
+      const sub=document.createElement("span");
+      sub.className="admin-row-meta";sub.id="admin-row-meta-"+item.id;sub.textContent=meta.join(" · ");
+      const descriptions=[button.getAttribute("aria-describedby"),sub.id].filter(Boolean);
+      button.setAttribute("aria-describedby",descriptions.join(" "));
+      button.append(sub);
+    }
     button.addEventListener("click",()=>showDetail(item.id,type));
     li.append(button);return li;
   });
   list.replaceChildren(...nodes);
+  syncInventoryInteraction();
+  if (focusedId && !editor.writing && !loggingOut) {
+    const row = [...list.querySelectorAll(".admin-row")].find(node => node.dataset.recordId === focusedId);
+    (row || $("inventory-query")).focus({preventScroll:true});
+  }
   $("inventory-filter-status").textContent=rows.length+" di "+inventoryRows.length+" risultati caricati"+(cursor?" · altre pagine disponibili":"")+".";
 }
 for(const id of ["inventory-query","inventory-sort","inventory-publication"]){
@@ -193,6 +210,7 @@ function clearDetails() {
   $("inventory-browser").classList.remove("has-detail");
   for (const row of list.querySelectorAll(".admin-row[aria-current='true']")) row.setAttribute("aria-current","false");
   details.hidden = true;
+  $("inventory-detail-status").textContent = "";
   detailFields.replaceChildren();
   for (const element of details.querySelectorAll(".admin-edit-form, .admin-journal")) element.remove();
 }
@@ -208,6 +226,7 @@ function mayReplaceDetail(except = null) {
 }
 
 function sessionExpired() {
+  sessionRevision++;
   authenticated = false;
   owner.hidden = true;
   guest.hidden = true;
@@ -217,11 +236,13 @@ function sessionExpired() {
 }
 
 async function api(path, options) {
+  const sessionAtRequest = sessionRevision;
   const response = await fetch(path, { ...options, credentials: "same-origin",
     cache: "no-store", headers: { Accept: "application/json", ...(options?.headers || {}) } });
   if (!response.ok) {
     if (response.status === 403) {
-      if (authenticated && path.startsWith("/api/v1/admin/")) {
+      if (authenticated && !loggingOut && sessionAtRequest === sessionRevision &&
+          path.startsWith("/api/v1/admin/") && path !== "/api/v1/admin/session") {
         // A CSRF or route rejection can also be 403: only a failed session
         // read-back justifies hiding an otherwise valid owner's draft.
         let stillValid = false;
@@ -232,10 +253,14 @@ async function api(path, options) {
           });
           stillValid = check.ok && (await check.json())?.authenticated === true;
         } catch { /* An uncertain session must not unlock admin controls. */ }
+        // A delayed check from before recovery or logout cannot suspend the newer session.
+        if (sessionAtRequest !== sessionRevision || loggingOut || !authenticated) {
+          throw new Error(authenticated ? "request_forbidden" : "access_denied");
+        }
         if (stillValid) throw new Error("request_forbidden");
         sessionExpired();
       }
-      throw new Error("access_denied");
+      throw new Error(authenticated && sessionAtRequest !== sessionRevision ? "request_forbidden" : "access_denied");
     }
     if (response.status === 409) throw new Error("conflict");
     if (response.status === 400) throw new Error("invalid_request");
@@ -251,6 +276,7 @@ $("reauth-check").addEventListener("click", async () => {
   try {
     const session = await api("/api/v1/admin/session");
     if (session?.authenticated !== true) throw new Error("invalid_session");
+    sessionRevision++;
     authenticated = true;
     recovery.hidden = true;
     owner.hidden = false;
@@ -274,9 +300,12 @@ async function showDetail(id, type) {
   if (!mayReplaceDetail()) return;
   clearDetails();
   const stamp = detailRevision;
+  const detailStatus = $("inventory-detail-status");
+  detailStatus.textContent = "Caricamento scheda…";
   try {
     const data = await api("/api/v1/admin/" + type + "/" + encodeURIComponent(id));
     if (stamp !== detailRevision) return;
+    if (!data || data.id !== id) throw new Error("invalid_response");
     $("admin-detail-title").textContent = label(data, type);
     for (const [key, value] of Object.entries(data)) {
       if (value === null || value === "" || !Object.hasOwn(fieldNames,key)) continue;
@@ -296,17 +325,22 @@ async function showDetail(id, type) {
     }
     $("inventory-browser").classList.add("has-detail");
     details.hidden = false;
-    details.scrollIntoView({ block: "nearest", behavior: "auto" });
-    $("admin-detail-title").focus({preventScroll:true});
+    detailStatus.textContent = "";
+    const active = document.activeElement;
+    if (authenticated && !loggingOut &&
+        (active === document.body || (list.contains(active) && active.dataset.recordId === id))) {
+      details.scrollIntoView({ block: "nearest", behavior: "auto" });
+      $("admin-detail-title").focus({preventScroll:true});
+    }
   } catch {
-    if (stamp === detailRevision) message("Impossibile caricare il dettaglio. Riprova.");
+    if (stamp === detailRevision) detailStatus.textContent = "Impossibile caricare il dettaglio. Riprova selezionando la pianta o la scheda.";
   }
 }
 
 async function loadPage() {
-  if (busy) return;
+  if (busy || editor.writing || loggingOut) return;
   busy = true;
-  more.disabled = true;
+  syncInventoryInteraction();
   const stamp = generation;
   const type = selected;
   message("Caricamento…");
@@ -343,7 +377,7 @@ async function loadPage() {
   } finally {
     if (stamp === generation) {
       busy = false;
-      more.disabled = false;
+      syncInventoryInteraction();
     }
   }
 }
@@ -381,16 +415,17 @@ $("close-detail").addEventListener("click", () => {
   if (!mayReplaceDetail()) return;
   const previous = selectedDetailId;
   clearDetails();
-  for (const row of list.querySelectorAll(".admin-row")) {
-    if (row.dataset.recordId === previous) { row.focus(); break; }
-  }
+  const row = [...list.querySelectorAll(".admin-row")].find(node => node.dataset.recordId === previous);
+  (row || $("admin-list-title")).focus();
 });
 more.addEventListener("click", loadPage);
 $("logout").addEventListener("click", async () => {
   if (editor.writing || loggingOut) return;
   if (!window.confirm("Vuoi uscire dal gestionale? Le modifiche non salvate andranno perse.")) return;
   loggingOut = true;
+  sessionRevision++;
   $("logout").disabled = true;
+  syncInventoryInteraction();
   try {
     const data = await api("/api/auth/logout", { method: "POST" });
     // The local cookie has already been cleared by the Worker at this point.
@@ -417,6 +452,7 @@ $("logout").addEventListener("click", async () => {
       if (current?.authenticated !== true) throw new Error("invalid_session");
       loggingOut = false;
       $("logout").disabled = false;
+      syncInventoryInteraction();
       syncAssociationControls();
       status.textContent = "Non è stato possibile disconnettersi. Riprova.";
     } catch (error) {

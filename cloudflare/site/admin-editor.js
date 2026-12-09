@@ -1,6 +1,6 @@
 // Creation workflows keep the tab-scoped retry ID and input-locking state together.
 export function createAdminEditor({ $, owner, details, api, isLoggingOut,
-  getSelected, showPanel, selectType }) {
+  getSelected, showPanel, selectType, onWriteStateChange }) {
   let writing = false;
   const pendingCreateIds = new WeakMap();
   const CREATE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -47,14 +47,16 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     const selectors = details.contains(form) ? "form input, form select, form textarea, form button" : "input, select, textarea, button";
     const controls = new Set([
       ...(details.contains(form) ? details : form).querySelectorAll(selectors),
-      ...owner.querySelectorAll('button[type="submit"], .admin-navigation button, #logout, #inventory-new, .admin-tabs button, #close-detail, .admin-row, #load-more')
+      ...owner.querySelectorAll('button[type="submit"], .admin-navigation button, #logout, #inventory-new, .admin-tabs button, #close-detail, .admin-row, #load-more, .inventory-tools input, .inventory-tools select')
     ]);
     const enabled = [...controls].filter(control => !control.disabled);
     for (const control of enabled) control.disabled = true;
+    onWriteStateChange();
     return () => {
       writing = false;
       for (const control of enabled) control.disabled = false;
       syncAssociationControls();
+      onWriteStateChange();
     };
   }
   let cultivarPending = false, lotPending = false;

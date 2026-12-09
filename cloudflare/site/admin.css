@@ -39,7 +39,7 @@
   margin: 0 0 15px; color: #587362; font-size: .8rem;
 }
 .admin-utility-context { line-height: 1.4; font-weight: 650; }
-#logout { min-height: 40px; padding: 8px 14px; font-size: .86rem; flex-shrink: 0; }
+#logout { min-height: 44px; padding: 8px 14px; font-size: .86rem; flex-shrink: 0; }
 #admin-write-status { padding: 10px 0; }
 .admin-navigation {
   position: fixed; bottom: 0; left: 0; right: 0; z-index: 5;
@@ -110,12 +110,7 @@
 }
 .inventory-filter-status { margin: 8px 2px 15px; font-size: .82rem; color: #55705c; }
 .inventory-browser { min-width: 0; }
-/* On phones, the opened detail comes before the long inventory list. */
-@media (max-width: 999px) {
-  .inventory-browser { display: flex; flex-direction: column; }
-  .inventory-results { order: 2; }
-  .admin-detail { order: 1; margin-top: 0; margin-bottom: 18px; width: 100%; }
-}
+/* Mobile detail precedes the list in both visual and DOM reading order. */
 .inventory-results { min-width: 0; }
 #admin-list-status { margin: 0 0 12px; color: #466350; }
 #admin-list-status:empty { display: none; }
@@ -140,13 +135,13 @@
 .admin-row-status.is-public { background: #dcebdc; color: #235d38; }
 #load-more { min-width: 140px; }
 .admin-detail {
-  min-width: 0; margin-top: 22px; background: white; border: 1px solid #cad9c7;
+  min-width: 0; margin: 0 0 18px; background: white; border: 1px solid #cad9c7;
   border-radius: 18px; padding: clamp(16px, 2.3vw, 26px); overflow-wrap: anywhere;
   box-shadow: 0 10px 30px rgba(23,59,45,.035);
 }
 .admin-detail-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .admin-detail-heading .eyebrow { margin: 0; }
-.admin-detail-heading .button { min-height: 40px; font-size: .83rem; padding: 7px 10px; }
+.admin-detail-heading .button { min-height: 44px; font-size: .83rem; padding: 7px 10px; }
 .admin-detail h2 { font-size: clamp(1.3rem, 2.4vw, 1.75rem); margin: 0 0 10px; }
 .admin-detail dl { display: grid; grid-template-columns: minmax(0,1fr); gap: 5px; margin: 0; }
 .admin-detail dt { font-weight: 750; color: #4b6b52; margin-top: 13px; font-size: .82rem; }
@@ -166,7 +161,7 @@
 }
 .admin-form textarea { resize: vertical; }
 .admin-form button { margin-top: 10px; min-height: 46px; align-self: flex-start; }
-.admin-form button[type="submit"] { min-width: 160px; }
+.admin-form button[type="submit"] { min-width: min(160px, 100%); max-width: 100%; overflow-wrap: anywhere; }
 .admin-edit-form { margin-top: 18px; border-color: #cbdac5; }
 .admin-journal { margin-top: 24px; border-top: 1px solid var(--sage); padding-top: 20px; }
 .admin-journal-list { list-style: none; margin: 10px 0 20px; padding: 0; display: grid; gap: 9px; }
@@ -195,8 +190,10 @@
   .admin-navigation .button[aria-pressed="true"] { background: var(--forest); }
   .admin-utility-bar { border-bottom: 1px solid #d7e1d3; padding-bottom: 12px; margin-bottom: 22px; }
   .inventory-browser.has-detail { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0,1.1fr); gap: 17px; align-items: start; }
+  .inventory-browser.has-detail .inventory-results { grid-column: 1; grid-row: 1; }
   .inventory-browser.has-detail .admin-detail {
-    position: sticky; top: 16px; margin-top: 0; max-height: calc(100dvh - 32px); overflow-y: auto;
+    grid-column: 2; grid-row: 1;
+    position: sticky; top: 16px; margin-top: 0; max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto;
   }
   .inventory-browser.has-detail .admin-row { padding: 13px 14px; }
 }
