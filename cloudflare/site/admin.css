@@ -109,6 +109,12 @@
 }
 .inventory-filter-status { margin: 8px 2px 15px; font-size: .82rem; color: #55705c; }
 .inventory-browser { min-width: 0; }
+/* On phones, the opened detail comes before the long inventory list. */
+@media (max-width: 999px) {
+  .inventory-browser { display: flex; flex-direction: column; }
+  .inventory-results { order: 2; }
+  .admin-detail { order: 1; margin-top: 0; margin-bottom: 18px; width: 100%; }
+}
 .inventory-results { min-width: 0; }
 #admin-list-status { margin: 0 0 12px; color: #466350; }
 #admin-list-status:empty { display: none; }
