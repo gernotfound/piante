@@ -975,3 +975,33 @@ test("admin: quota 429 e risposta HTML Cloudflare 5xx preservano UUID e bozza", 
     assert.equal(await page.getByLabel("Nome comune").inputValue(), "");
   } finally { await page.close(); }
 });
+
+test("filtro freddo su mobile: URL, bozza non applicata, Indietro e azzeramento", async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 740 } });
+  const requests = [];
+  try {
+    await page.route("**/api/v1/catalog?*", route => {
+      const cold = new URL(route.request().url()).searchParams.get("cold_at_c");
+      requests.push(cold);
+      return route.fulfill(json({ items: [specimen(cold === "-10" ? 1 : 0)], nextCursor: null }));
+    });
+    await page.route("**/api/v1/catalog/categories", route =>
+      route.fulfill(json({ categories: [] })));
+    await page.goto(url + "/?cold_at_c=-5");
+    await page.locator(".plant-card .plant-code").getByText("#A00000").waitFor();
+    assert.equal(await page.locator("#cold-filter").inputValue(), "-5");
+    assert.deepEqual(requests, ["-5"]);
+    await page.locator("#cold-filter").fill("-10");
+    assert.equal(requests.length, 1, "Il filtro in bozza non avvia ricerche");
+    await page.getByRole("button", { name: "Applica filtri" }).click();
+    await page.locator(".plant-card .plant-code").getByText("#A00001").waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("cold_at_c"), "-10");
+    await page.goBack();
+    await page.locator(".plant-card .plant-code").getByText("#A00000").waitFor();
+    assert.equal(await page.locator("#cold-filter").inputValue(), "-5");
+    await page.getByRole("button", { name: "Azzera" }).click();
+    await page.waitForURL(href => !new URL(href).searchParams.has("cold_at_c"));
+    assert.equal(await page.locator("#cold-filter").inputValue(), "");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  } finally { await page.close(); }
+});

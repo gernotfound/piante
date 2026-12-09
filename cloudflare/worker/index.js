@@ -16,6 +16,7 @@ const MAX_SEARCH_LENGTH = 80;
 const MAX_CATEGORY_LENGTH = 120;
 const MAX_CATEGORY_OPTIONS = 200;
 const POLLINATION_VALUES = Object.freeze({ autofertile: "Autofertile", incrociata: "Impollinazione incrociata" });
+const COLD_FILTER_PATTERN = /^-?\d{1,2}(?:\.\d{1,2})?$/;
 
 // An explicit public allowlist provides a second defense if the SQL view evolves.
 // Anonymous queries must never read private specimen, lot or journal tables.
@@ -49,6 +50,8 @@ const AFTER_SQL = "(published_at < ? OR (published_at = ? AND id < ?))";
 // Match only explicitly entered canonical text. A linked cultivar never inherits the
 // taxon's pollination claim when its own value is missing.
 const POLLINATION_SQL = "trim(CASE WHEN cultivar_name IS NOT NULL THEN cultivar_pollination ELSE taxon_pollination END) = ? COLLATE NOCASE";
+// A linked cultivar with unknown resistance cannot inherit an unverified claim from its taxon.
+const COLD_SQL = "(CASE WHEN cultivar_name IS NOT NULL THEN cultivar_cold_min_c ELSE taxon_cold_min_c END) <= ?";
 const CATEGORIES_SQL = `SELECT MIN(category) AS category FROM public_catalog
   WHERE category IS NOT NULL AND trim(category) != ''
   GROUP BY category COLLATE NOCASE
@@ -115,7 +118,7 @@ function optionalFilter(params, key, maxLength) {
 
 function parseListParams(params) {
   for (const key of params.keys()) {
-    if (!["limit", "cursor", "q", "category", "pollination"].includes(key) || params.getAll(key).length !== 1) {
+    if (!["limit", "cursor", "q", "category", "pollination", "cold_at_c"].includes(key) || params.getAll(key).length !== 1) {
       throw new InvalidInput("Unknown or duplicated parameter");
     }
   }
@@ -124,13 +127,21 @@ function parseListParams(params) {
     cursor: parseCursor(params.get("cursor")),
     q: optionalFilter(params, "q", MAX_SEARCH_LENGTH),
     category: optionalFilter(params, "category", MAX_CATEGORY_LENGTH),
-    pollination: params.has("pollination") ? optionalPollination(params.get("pollination")) : null
+    pollination: params.has("pollination") ? optionalPollination(params.get("pollination")) : null,
+    coldAtC: params.has("cold_at_c") ? optionalCold(params.get("cold_at_c")) : null
   };
 }
 
 function optionalPollination(value) {
   if (!Object.hasOwn(POLLINATION_VALUES, value)) throw new InvalidInput("Invalid pollination filter");
   return POLLINATION_VALUES[value];
+}
+
+function optionalCold(raw) {
+  if (!COLD_FILTER_PATTERN.test(raw)) throw new InvalidInput("Invalid cold filter");
+  const value = Number(raw);
+  if (value < -90 || value > 70) throw new InvalidInput("Invalid cold range");
+  return value;
 }
 
 // LIKE metacharacters are literal user text, not a user-controlled wildcard.
@@ -143,7 +154,7 @@ function dbFromEnv(env) {
   return env.DB;
 }
 
-async function listCatalog(db, { limit, cursor, q, category, pollination }) {
+async function listCatalog(db, { limit, cursor, q, category, pollination, coldAtC }) {
   const clauses = [];
   const binds = [];
   if (q) {
@@ -162,6 +173,10 @@ async function listCatalog(db, { limit, cursor, q, category, pollination }) {
   if (pollination) {
     clauses.push(POLLINATION_SQL);
     binds.push(pollination);
+  }
+  if (coldAtC !== null) {
+    clauses.push(COLD_SQL);
+    binds.push(coldAtC);
   }
   if (cursor) {
     clauses.push(AFTER_SQL);
