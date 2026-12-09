@@ -120,8 +120,7 @@ function syncInventoryFilters() {
   $("inventory-query").value=f.query;
   $("inventory-sort").value=f.sort;
   $("inventory-publication").value=f.publication;
-  $("inventory-publication").hidden=selected!=="specimens";
-  $("inventory-publication-label").hidden=selected!=="specimens";
+  $("inventory-publication-field").hidden=selected!=="specimens";
 }
 function renderInventory() {
   const f=filterValues();
