@@ -1,6 +1,6 @@
 # Ricerca botanica e filtri climatici — Piantee
 
-**Stato del prodotto (09/12/2026):** ricerca per testo/codice e categoria, più filtro per impollinazione **esplicitamente dichiarata**, implementato e pubblicato con [PR #103](https://github.com/gernotfound/piante/pull/103). Mesi di raccolta e idoneità al vaso sono requisiti approvati ma **non implementati**. La priorità commerciale alle fruttifere e la classificazione più articolata sono proposte UX, non funzioni dichiarate come presenti. [CF-04 #37](https://github.com/gernotfound/piante/issues/37) contiene i residui. Nessun dato Firebase importato.
+**Stato del prodotto (09/12/2026):** ricerca per testo/codice e categoria, più filtro per impollinazione **esplicitamente dichiarata**, implementato e pubblicato con [PR #103](https://github.com/gernotfound/piante/pull/103). Mesi di raccolta e idoneità al vaso sono requisiti approvati ma **non implementati**. La priorità commerciale alle fruttifere e la classificazione più articolata sono proposte UX, non funzioni dichiarate come presenti. [CF-04 #37](https://github.com/gernotfound/piante/issues/37) contiene i residui.
 
 ## Fonti botaniche (consultate il 06/11/2026)
 

@@ -1,6 +1,6 @@
 # Piantee — contratto API Cloudflare Workers
 
-**Contratto implementato:** un Worker `piantee`, Static Assets, D1 `piantee-db`, unico proprietario autenticato con Kinde. Nessun Firebase Auth, Cloudflare Access o Vercel nel runtime. Questo documento è una mappa dei contratti: la fonte determinante rimane `cloudflare/worker/` con i test, mentre il [registro provider](../operations/external-services-register.md) distingue il codice dal deployment effettivo.
+**Contratto implementato:** un Worker `piantee`, Static Assets, D1 `piantee-db`, unico proprietario autenticato con Kinde. Questo documento è una mappa dei contratti: la fonte determinante rimane `cloudflare/worker/` con i test, mentre il [registro provider](../operations/external-services-register.md) distingue il codice dal deployment effettivo.
 
 ## Letture pubbliche
 
@@ -19,7 +19,7 @@ Il Worker seleziona solo colonne pubbliche della vista e ricostruisce ogni JSON 
 - `GET /api/auth/login`: avvio del login Kinde per l'owner, Authorization Code + PKCE, cookie di flow host-only e verifica di `state`.
 - `GET /api/auth/callback`: scambio del codice, verifica ID token RS256, issuer, audience, `azp`, nonce, tempi e `sub` dell'unico proprietario; crea sessione firmata HTTP-only solo dopo tutte le verifiche. Le richieste token e JWKS usano `redirect: "manual"` con rifiuto esplicito dei 3xx e timeout di 10 s per richiesta (anche durante la lettura del body). Il Worker limita in streaming le risposte decodificate a 32.000 byte per token e 64.000 per JWKS, annulla la lettura eccedente e fallisce chiuso senza retry del codice OAuth. Non registrare dati OAuth né dettagli personali.
 - `POST /api/auth/logout`: controllo di origine/same-origin, scadenza dei cookie Piantee e ritorno al logout Kinde; una copia preesistente di una sessione firmata non è per questo revocata server-side.
-- `GET /api/v1/admin/session`: `{authenticated:true}` solo con sessione owner valida. Le altre API private applicano la stessa verifica **prima** di accedere al D1; 403 se anonimo o non owner. Nessuna policy Cloudflare Access né UID Firebase sblocca l'amministrazione.
+- `GET /api/v1/admin/session`: `{authenticated:true}` solo con sessione owner valida. Le altre API private applicano la stessa verifica **prima** di accedere al D1; 403 se anonimo o non owner. Solo la sessione Kinde valida per il subject owner sblocca l'amministrazione.
 
 ## Gestione privata
 

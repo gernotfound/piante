@@ -18,8 +18,8 @@ Repository pubblico `gernotfound/piante`; catalogo pubblico e gestionale privato
 - Lo schema D1 contiene taxa, cultivar, lotti, esemplari, diario, pubblicazioni e prenotazioni permanenti dei codici. Preservare FK, `UNIQUE`/`CHECK`, trigger di pubblicazione, CAS/versioni, diario append-only e riservatezza dei dati privati. Il pubblico legge soltanto `public_catalog`. Le migration SQL versionano lo **schema** e non importano dati legacy; prima di una modifica dello schema confrontare il D1 reale con le migration e chiedere mandato distinto.
 - Catalogo commerciale, non e-commerce: nessun checkout, carrello, prezzi, disponibilità o contatti inventati. UX Mobile First 320 CSS px; palette Forest 173B2D, Leaf 4D7951, Paper F7F8F3, Sage E3EADC, Gold C99C52. Foto autentiche.
 - Non aggiungere servizi a pagamento, upgrade di piano, R2, Storage, Functions o nuove API senza autorizzazione specifica.
-- **Fresh Start:** nessun import/compatibilità Firebase né runtime Firebase, Vercel o Cloudflare Access. La rimozione del codice non dimostra la cancellazione definitiva delle risorse legacy: verificarne lo stato datato nel [registro servizi](docs/operations/external-services-register.md). Non ripristinare né modificare servizi legacy senza mandato specifico.
-- **Primo utilizzo:** nessuna migrazione di record dal legacy. La fotografia D1 vuoto è datata, non uno stato permanente; rileggerla dal provider prima dei collaudi. Non rendere backup/restore di dati inesistenti o dismissione Firebase prerequisiti per esplorare il gestionale. Prima di affidargli dati importanti non ricreabili, valutare il recupero dei **dati futuri** con CF-08 (#41). Ogni scrittura di collaudo sul D1 reale richiede un mandato specifico.
+- **Fresh Start:** nessuna importazione o compatibilità con utenti, record o codici precedenti. Non riattivare stack o workflow dismessi né creare servizi alternativi senza mandato.
+- **Primo utilizzo:** lo stato D1 vuoto è una fotografia datata: ricontrollarlo dal provider prima dei collaudi. Un backup di dati inesistenti non è un gate per esplorare il gestionale; prima di affidargli dati non ricreabili valutare la protezione dei dati futuri in [#41](https://github.com/gernotfound/piante/issues/41). Ogni scrittura sul D1 reale richiede mandato specifico.
 
 ## Sicurezza, dati reali e verifiche
 - Niente credenziali reali, Kinde secret, token, cookie, password, JSON di service account o dati personali in Git, issue, PR e log. Cloudflare secrets e password si impostano nel provider.
@@ -31,7 +31,6 @@ Repository pubblico `gernotfound/piante`; catalogo pubblico e gestionale privato
 
 ## Documenti di riferimento
 - [Indice e responsabilità delle fonti](docs/README.md)
-- [Decisioni e cause tecniche da preservare](docs/operations/cloudflare-migration-context.md)
 - [Stato provider datato](docs/operations/external-services-register.md)
 - [Regole dei servizi esterni](.agents/rules/external-services.md)
 - [Runbook CI e sicurezza GitHub](docs/operations/github-security-runbook.md)

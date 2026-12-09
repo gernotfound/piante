@@ -12,7 +12,7 @@ La configurazione del token dedicato e dell'environment è già stata verificata
 
 Il rilascio usa `cf deploy --prebuilt --no-provision`, con ID D1 esistente e senza migrazioni o creazione di servizi. Non usa `--force`: un conflitto fra versioni ferma la pubblicazione. Il codice non conserva più un bypass per ripetere l'adozione iniziale della vecchia release API. Prima e dopo il deploy verifica i binding e il routing; dopo il deploy confronta i byte degli asset live e controlla catalogo pubblico e sessione anonima negata. Non legge i secret, non inserisce dati reali, non prova una sessione owner.
 
-Il divieto di `--force` resta operativo; la causa della sua eccezione iniziale ormai conclusa è conservata nelle [decisioni di migrazione](cloudflare-migration-context.md). La versione effettivamente attiva, con SHA e prove, appartiene al [registro provider](external-services-register.md).
+Il divieto di `--force` resta operativo: in caso di conflitto fra versioni occorre verificare la causa senza bypassare il controllo. La versione attiva, con SHA e prove, appartiene al [registro provider](external-services-register.md).
 
 Il guard di rilascio blocca le modifiche a `cloudflare/migrations` rispetto alla baseline `1713e028576b7ae9c08dfebb12ccc4659f16a6dc` (schema v1/v2 letto dal provider il 30/11/2026). Aggiornare tale baseline solo dopo aver verificato lo schema effettivo e le migration autorizzate; non applicarle automaticamente. La CI post-merge e un deploy riuscito sono evidenze distinte. Se il rilascio fallisce, conservare l'esito e verificare la versione attiva prima di un nuovo tentativo; nessun rollback automatico dei dati. Non creare un secondo ambiente pubblico.
 
