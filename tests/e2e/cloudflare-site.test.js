@@ -893,3 +893,49 @@ test("admin: pubblicazione e ritiro richiedono ricevute coerenti con ID, stato e
     assert.equal(requests,4);
   }finally{await page.close();}
 });
+
+
+test("admin: quota 429 e risposta HTML Cloudflare 5xx preservano UUID e bozza", async () => {
+  const page = await browser.newPage();
+  let firstId = null, attempts = 0;
+  try {
+    await page.route("**/api/v1/admin/session", route =>
+      route.fulfill(json({ authenticated: true })));
+    await page.route("**/api/v1/admin/specimens?*", route =>
+      route.fulfill(json({ items: [], nextCursor: null })));
+    await page.route("**/api/v1/admin/taxa?*", route =>
+      route.fulfill(json({ items: [], nextCursor: null })));
+    await page.route("**/api/v1/admin/taxa", route => {
+      const body = route.request().postDataJSON();
+      attempts++;
+      if (firstId === null) firstId = body.id;
+      assert.equal(body.id, firstId, "retry dopo quota/errori non crea un nuovo UUID");
+      assert.equal(body.name, "Pianta in bozza");
+      if (attempts === 1) return route.fulfill(json({ error: { code: "rate_limited" } }, 429));
+      if (attempts === 2) {
+        return route.fulfill({
+          status: 503,
+          contentType: "text/html; charset=utf-8",
+          body: "<html><body>Cloudflare quota/error 1027</body></html>"
+        });
+      }
+      return route.fulfill(json({ id: firstId, version: 1 }, 201));
+    });
+
+    await page.goto(url + "/admin.html");
+    await page.getByRole("button", { name: "Aggiungi", exact: true }).click();
+    await page.locator('[data-create="taxon-create"]').click();
+    await page.getByLabel("Nome comune").fill("Pianta in bozza");
+    const save = page.getByRole("button", { name: "Salva specie" });
+    for (const failedAttempt of [1, 2]) {
+      await save.click();
+      await page.getByText(/Esito del salvataggio non confermato/).waitFor();
+      assert.equal(await page.getByLabel("Nome comune").inputValue(), "Pianta in bozza");
+      assert.equal(attempts, failedAttempt, "nessun retry automatico dopo esito ambiguo");
+    }
+    await save.click();
+    await page.getByText("Salvato correttamente.").waitFor();
+    assert.equal(attempts, 3);
+    assert.equal(await page.getByLabel("Nome comune").inputValue(), "");
+  } finally { await page.close(); }
+});

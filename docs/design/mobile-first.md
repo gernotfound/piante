@@ -26,6 +26,6 @@ Usare immagini autentiche del singolo esemplare, soltanto da URL HTTPS confermat
 
 ## Verifiche
 
-I test browser isolati in CI verificano viewport da 320 a 1440 CSS px e alcune regressioni del catalogo e dell'area privata; i gate obbligatori sono definiti dal [workflow](../../.github/workflows/ci.yml). I test non provano schermi fisici, login Kinde reale o scritture D1 live.
+I test browser isolati in CI verificano viewport da 320 a 1440 CSS px e alcune regressioni del catalogo e dell'area privata; la [PR #100](https://github.com/gernotfound/piante/pull/100) ha corretto un overflow della testata pubblica su Chrome emulato a 320 CSS px con testo 200%, anche in rotazione simulata. I gate obbligatori sono nel [workflow](../../.github/workflows/ci.yml). Queste prove non equivalgono a Safari/iOS fisico, screen reader, login Kinde reale o scritture D1 live.
 
 Prima di dichiarare conclusa una release UX: controllare visivamente almeno 320/360/390/430/768/1024/1440 px, zoom e tastiera, menu, moduli con dati non salvati, pagina vuota/errore, filtro URL, login/logout e interazioni touch. Dichiarare esplicitamente qualsiasi controllo non svolto.

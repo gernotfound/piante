@@ -405,4 +405,25 @@ test("workerd: login Kinde mockato con verifica firma e limite risposta token re
   assert.equal(logout.status, 200);
   assert.ok(logout.headers.getSetCookie().some(c => c.startsWith("__Host-piantee_session=;")));
   assert.equal((await get(worker, "/api/v1/admin/session")).status, 403);
+
+  // A fresh OAuth flow must work after clearing the browser cookie.
+  const secondFlow = await start();
+  const renewedPayload = b64({ alg: "RS256", kid: "native:key" }) + "." + b64({
+    iss: issuer, aud: [issuer], azp: "piantee-native", sub: "kp_native_owner12345",
+    nonce: secondFlow.url.searchParams.get("nonce"), iat: now - 2, exp: now + 600
+  });
+  const renewedSig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key.privateKey,
+    new TextEncoder().encode(renewedPayload));
+  origin.intercept({ method: "POST", path: "/oauth2/token" }).reply(200,
+    JSON.stringify({ id_token: renewedPayload + "." + Buffer.from(renewedSig).toString("base64url") }));
+  origin.intercept({ method: "GET", path: "/.well-known/jwks" }).reply(200,
+    JSON.stringify({ keys: [{ ...jwk, kid: "native:key", alg: "RS256", use: "sig" }] }));
+  const renewed = await callback(secondFlow);
+  assert.equal(renewed.status, 303);
+  const renewedCookie = renewed.headers.getSetCookie()
+    .find(c => c.startsWith("__Host-piantee_session="))?.split(";")[0];
+  assert.ok(renewedCookie);
+  assert.notEqual(renewedCookie, cookie);
+  assert.equal((await get(worker, "/api/v1/admin/session",
+    { headers: { Cookie: renewedCookie } })).status, 200);
 });
