@@ -297,6 +297,7 @@ async function showDetail(id, type) {
     $("inventory-browser").classList.add("has-detail");
     details.hidden = false;
     details.scrollIntoView({ block: "nearest", behavior: "auto" });
+    $("admin-detail-title").focus({preventScroll:true});
   } catch {
     if (stamp === detailRevision) message("Impossibile caricare il dettaglio. Riprova.");
   }
@@ -376,7 +377,14 @@ function selectType(type, preserveDetail = false) {
 $("show-specimens").addEventListener("click", () => selectType("specimens"));
 $("show-taxa").addEventListener("click", () => selectType("taxa"));
 $("show-lots").addEventListener("click", () => selectType("seed-lots"));
-$("close-detail").addEventListener("click", () => { if (mayReplaceDetail()) clearDetails(); });
+$("close-detail").addEventListener("click", () => {
+  if (!mayReplaceDetail()) return;
+  const previous = selectedDetailId;
+  clearDetails();
+  for (const row of list.querySelectorAll(".admin-row")) {
+    if (row.dataset.recordId === previous) { row.focus(); break; }
+  }
+});
 more.addEventListener("click", loadPage);
 $("logout").addEventListener("click", async () => {
   if (editor.writing || loggingOut) return;
