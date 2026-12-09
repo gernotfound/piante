@@ -78,7 +78,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
   function writeError(error) {
     if (error.message === "conflict") return "Conflitto: il record è stato modificato o è già presente. Ricarica e verifica prima di riprovare.";
     if (error.message === "invalid_request") return "Controlla i campi e le associazioni inserite.";
-    if (error.message === "access_denied") return "Sessione scaduta. Ricarica e accedi nuovamente.";
+    if (error.message === "access_denied") return "Sessione scaduta. Accedi nell'altra scheda, poi verifica qui prima di riprovare. La bozza resta in questa pagina.";
     // A lost response or a D1 failure after commit is not evidence that no write occurred.
     return "Esito del salvataggio non confermato. I campi compilati sono stati conservati. Controlla l’inventario o il diario prima di riprovare.";
   }
