@@ -117,6 +117,8 @@ test("limiti, parametri doppi/sconosciuti e cursori malevoli respinti", async ()
       "category=", "category=%20", "category=" + "x".repeat(121),
       "category=Fruttifere&category=Ornamentali", "q=x&q=y",
       "pollination=", "pollination=unknown", "pollination=Autofertile", "pollination=autofertile&pollination=incrociata",
+      "cold_at_c=", "cold_at_c=NaN", "cold_at_c=Infinity", "cold_at_c=1e2", "cold_at_c=--5",
+      "cold_at_c=-91", "cold_at_c=71", "cold_at_c=1.234", "cold_at_c=0&cold_at_c=-5",
       "limit=4&foo=bar", "cursor=" + "x".repeat(513)]) {
       const out = await request(`/api/v1/catalog?${query}`, { DB: db });
       assert.equal(out.status, 400, query);
@@ -281,6 +283,37 @@ test("filtro impollinazione: solo dichiarazioni esatte, cultivar prevale e ignot
   } finally { close(); }
 });
 
+test("filtro freddo: confronto inclusivo, zero e dichiarazioni cultivar non ereditate", async () => {
+  const { db, sql, close } = syntheticDatabase();
+  try {
+    seed(sql, 5);
+    sql.prepare("UPDATE taxa SET cold_min_c=-5 WHERE id='taxon-1'").run();
+    sql.prepare("INSERT INTO taxa (id,kind,name,name_key,cold_min_c,created_at,updated_at) VALUES ('cold-unknown','unverified','Ignota','ignota',NULL,?,?)").run(NOW,NOW);
+    sql.prepare("UPDATE specimens SET taxon_id='cold-unknown' WHERE id='plant-004'").run();
+    sql.prepare("INSERT INTO cultivars (id,taxon_id,name,name_key,cold_min_c,created_at,updated_at) VALUES ('cold-known','taxon-1','Resistente','resistente',-10,?,?)").run(NOW,NOW);
+    sql.prepare("INSERT INTO cultivars (id,taxon_id,name,name_key,cold_min_c,created_at,updated_at) VALUES ('cold-missing','taxon-1','Da verificare','da verificare',NULL,?,?)").run(NOW,NOW);
+    sql.prepare("UPDATE specimens SET cultivar_id='cold-known' WHERE id='plant-001'").run();
+    sql.prepare("UPDATE specimens SET cultivar_id='cold-missing' WHERE id='plant-002'").run();
+    const ids = async query => {
+      const out = await request("/api/v1/catalog?" + query, { DB: db });
+      assert.equal(out.status, 200);
+      return out.body.items.map(item => item.id);
+    };
+    assert.deepEqual(await ids("cold_at_c=-10"), ["plant-001"]);
+    assert.deepEqual(await ids("cold_at_c=-5"), ["plant-001", "plant-000", "plant-003"]);
+    assert.deepEqual(await ids("cold_at_c=0"), ["plant-001", "plant-000", "plant-003"]);
+    assert.deepEqual(await ids("cold_at_c=-5.00"), ["plant-001", "plant-000", "plant-003"]);
+    assert.deepEqual(await ids("cold_at_c=-6"), ["plant-001"]);
+    assert.deepEqual(await ids("cold_at_c=-5&q=Pianta"), ["plant-001", "plant-000", "plant-003"]);
+    sql.prepare("UPDATE taxa SET cold_min_c=0 WHERE id='taxon-1'").run();
+    assert.deepEqual(await ids("cold_at_c=-5"), ["plant-001"],
+      "Lo zero è un valore dichiarato, non un campo assente");
+    assert.deepEqual(await ids("cold_at_c=0"), ["plant-001", "plant-000", "plant-003"]);
+    sql.prepare("DELETE FROM public_listings WHERE specimen_id='plant-001'").run();
+    assert.deepEqual(await ids("cold_at_c=-10"), [], "La ricerca non include i record ritirati");
+  } finally { close(); }
+});
+
 test("categorie suggerite: solo catalogo pubblico, senza categorie private", async () => {
   const { db, sql, close } = syntheticDatabase();
   try {
@@ -310,11 +343,11 @@ test("cursor con filtri combinati non miscela pagine né duplica esemplari", asy
   const { db, sql, close } = syntheticDatabase();
   try {
     seed(sql, 9);
-    sql.prepare("UPDATE taxa SET category = 'Fruttifere', pollination='Autofertile' WHERE id = 'taxon-1'").run();
+    sql.prepare("UPDATE taxa SET category = 'Fruttifere', pollination='Autofertile', cold_min_c=-5 WHERE id = 'taxon-1'").run();
     const seen = new Set();
     let cursor;
     do {
-      const params = new URLSearchParams({ limit: "3", q: "Pianta", category: "Fruttifere", pollination: "autofertile" });
+      const params = new URLSearchParams({ limit: "3", q: "Pianta", category: "Fruttifere", pollination: "autofertile", cold_at_c: "-5" });
       if (cursor) params.set("cursor", cursor);
       const response = await request("/api/v1/catalog?" + params, { DB: db });
       assert.equal(response.status, 200);

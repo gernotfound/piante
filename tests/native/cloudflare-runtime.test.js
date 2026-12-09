@@ -97,6 +97,22 @@ async function seed(db) {
   assert.ok(result.every(item => item.success === true));
 }
 
+test("workerd + D1: filtro freddo usa solo record pubblici e soglie esplicite", async t => {
+  const { worker, db } = await setup(t);
+  await seed(db);
+  await db.prepare("UPDATE taxa SET cold_min_c=-5 WHERE id='taxon-1'").run();
+  await db.prepare("UPDATE taxa SET cold_min_c=0 WHERE id='taxon-3'").run();
+  const ids = async value => {
+    const out = await get(worker, "/api/v1/catalog?cold_at_c=" + value);
+    assert.equal(out.status, 200);
+    return out.body.items.map(item => item.id);
+  };
+  assert.deepEqual(await ids("-10"), []);
+  assert.deepEqual(await ids("-5"), ["plant-1"]);
+  assert.deepEqual(await ids("0"), ["plant-3", "plant-1"]);
+  assert.equal((await get(worker, "/api/v1/catalog?cold_at_c=-91")).status, 400);
+});
+
 test("workerd + D1: migration effettiva, catalogo realmente vuoto, policy privata chiusa", async t => {
   const { worker, db } = await setup(t);
   const tables = await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'public_listings'").all();
