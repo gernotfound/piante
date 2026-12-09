@@ -307,3 +307,55 @@ test("workspace: un read-back 403 obsoleto non sospende la sessione ripristinata
     assert.equal(sessionCalls,4);
   } finally {if(releaseOld)releaseOld();await page.close();}
 });
+
+
+test("workspace: i link al catalogo proteggono bozze nascoste e salvataggi in corso",async()=>{
+  const page=await browser.newPage({viewport:{width:390,height:740}});
+  let releaseWrite,startWrite;
+  const writing=new Promise(resolve=>{startWrite=resolve;});
+  try {
+    await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
+    await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:[
+      {id:"p1",display_label:"Avocado",code:"ABC234",published_at:null,version:1}
+    ],nextCursor:null})));
+    await page.route("**/api/v1/admin/specimens/p1",route=>route.fulfill(json({
+      id:"p1",display_label:"Avocado",code:"ABC234",published_at:null,version:1
+    })));
+    await page.route("**/api/v1/admin/specimens/p1/journal?*",route=>route.fulfill(json({items:[],nextCursor:null})));
+    await page.route("**/api/v1/admin/taxa?*",route=>route.fulfill(json({items:[],nextCursor:null})));
+    await page.route("**/api/v1/admin/taxa",async route=>{
+      const body=route.request().postDataJSON();
+      startWrite();
+      await new Promise(resolve=>{releaseWrite=resolve;});
+      return route.fulfill(json({id:body.id,version:1},201));
+    });
+    await page.goto(url+"/admin.html");
+    await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
+    await page.locator('[data-create="taxon-create"]').click();
+    await page.getByLabel("Nome comune").fill("Bozza specie");
+    await page.getByRole("button",{name:"Inventario",exact:true}).click();
+    const catalog=page.getByRole("link",{name:"Catalogo",exact:true});
+    const logo=page.getByRole("link",{name:"Piantee, catalogo pubblico"});
+    page.once("dialog",dialog=>{assert.match(dialog.message(),/modifiche non salvate/);return dialog.dismiss();});
+    await catalog.click();
+    assert.equal(new URL(page.url()).pathname,"/admin.html");
+    await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
+    assert.equal(await page.getByLabel("Nome comune").inputValue(),"Bozza specie");
+    await page.getByRole("button",{name:"Salva specie"}).click();
+    await writing;
+    await logo.click();
+    assert.equal(new URL(page.url()).pathname,"/admin.html");
+    releaseWrite();
+    await page.getByText("Salvato correttamente.").waitFor();
+    await page.waitForFunction(()=>document.querySelector("#new-taxon-name").value==="");
+    await page.getByRole("button",{name:"Inventario",exact:true}).click();
+    await page.getByRole("button",{name:"Avocado",exact:true}).click();
+    await page.locator("#edit-display_label").fill("Bozza pianta");
+    page.once("dialog",dialog=>{assert.match(dialog.message(),/modifiche non salvate/);return dialog.dismiss();});
+    await logo.click();
+    assert.equal(await page.locator("#edit-display_label").inputValue(),"Bozza pianta");
+    await page.locator("#edit-display_label").fill("Avocado");
+    await catalog.click();
+    await page.waitForURL(url+"/");
+  } finally {if(releaseWrite)releaseWrite();await page.close();}
+});

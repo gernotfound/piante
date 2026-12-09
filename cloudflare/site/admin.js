@@ -218,11 +218,27 @@ function formSnapshot(form) { return JSON.stringify([...new FormData(form)]); }
 function trackDetailForms() {
   for (const form of details.querySelectorAll("form")) detailBaselines.set(form, formSnapshot(form));
 }
+function hasDetailDrafts(except = null) {
+  return [...details.querySelectorAll("form")].some(form =>
+    form !== except && detailBaselines.has(form) && detailBaselines.get(form) !== formSnapshot(form));
+}
 function mayReplaceDetail(except = null) {
   if (editor.writing || loggingOut) return false;
-  const dirty = [...details.querySelectorAll("form")].some(form =>
-    form !== except && detailBaselines.has(form) && detailBaselines.get(form) !== formSnapshot(form));
-  return !dirty || window.confirm("Scartare le modifiche non salvate nella scheda?");
+  return !hasDetailDrafts(except) || window.confirm("Scartare le modifiche non salvate nella scheda?");
+}
+for (const link of document.querySelectorAll('.admin-site-header a[href="/"]')) {
+  link.addEventListener("click", event => {
+    // Opening the catalog in another tab does not discard the current workspace.
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (editor.writing || loggingOut) {
+      event.preventDefault();
+      return;
+    }
+    if ((editor.hasCreationDrafts() || hasDetailDrafts()) &&
+        !window.confirm("Aprire il catalogo? Le modifiche non salvate in questa scheda andranno perse.")) {
+      event.preventDefault();
+    }
+  });
 }
 
 function sessionExpired() {

@@ -21,6 +21,18 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
 
   const formTaxon = $("taxon-create"), formCultivar = $("cultivar-create");
   const formSpecimen = $("specimen-create"), writeStatus = $("admin-write-status");
+  const creationForms = [formTaxon, formCultivar, formSpecimen, $("lot-create")];
+  const creationBaselines = new WeakMap();
+  function creationSnapshot(form) {
+    // Disabled associations still belong to the in-memory draft during a refresh.
+    return JSON.stringify([...form.elements].filter(control => control.name)
+      .map(control => [control.name, control.value]));
+  }
+  function markCreationSaved(form) { creationBaselines.set(form, creationSnapshot(form)); }
+  for (const form of creationForms) markCreationSaved(form);
+  function hasCreationDrafts() {
+    return creationForms.some(form => creationBaselines.get(form) !== creationSnapshot(form));
+  }
   const resetPendingCreate = document.createElement("button");
   resetPendingCreate.type = "button";
   resetPendingCreate.className = "button button-secondary";
@@ -255,6 +267,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     });
     if (!saved) return;
     formTaxon.reset();
+    markCreationSaved(formTaxon);
     await refreshTaxa();
     if (getSelected() === "taxa") selectType("taxa", true);
   });
@@ -266,6 +279,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     });
     if (!saved) return;
     formCultivar.elements.namedItem("name").value = "";
+    markCreationSaved(formCultivar);
     await refreshCultivars();
   });
   formSpecimen.addEventListener("submit", async event => {
@@ -287,6 +301,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     formSpecimen.elements.namedItem("display_label").value = "";
     formSpecimen.elements.namedItem("private_location").value = "";
     formSpecimen.elements.namedItem("internal_notes").value = "";
+    markCreationSaved(formSpecimen);
     selectType("specimens", true);
     showPanel("inventory");
   });
@@ -345,8 +360,9 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     if (!saved) return;
     for(const key of ["label","sown_on","source_details","source_cultivar_label","private_notes"])
       form.elements.namedItem(key).value="";
+    markCreationSaved(form);
     await refreshLots();
     if(getSelected()==="seed-lots")selectType("seed-lots", true);
   });
-  return { get writing() { return writing; }, sendWrite, refreshTaxa, syncAssociationControls, writeMessage };
+  return { get writing() { return writing; }, sendWrite, refreshTaxa, syncAssociationControls, writeMessage, hasCreationDrafts };
 }
