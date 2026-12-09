@@ -572,7 +572,14 @@ function field(form, key, value, labelText, multiline = false) {
   if (key === "cold_min_c") { control.type = "number"; control.step = "any"; control.min = "-90"; control.max = "70"; }
   if (key.endsWith("_url") || key === "image_url" || key === "photo_url") control.type = "url";
   control.value = value === null || value === undefined ? (key === "kind" && form.dataset.editType === "taxa" ? "unverified" : "") : String(value);
-  form.append(lbl, control);
+  if (key === "pollination") {
+    const hint = document.createElement("small");
+    hint.id = control.id + "-filter-hint";
+    hint.className = "filter-hint";
+    hint.textContent = "Solo 'Autofertile' o 'Impollinazione incrociata' sono filtrabili nel catalogo quando dichiarati esattamente; inseriscili soltanto se verificati. Altri testi rimangono descrittivi.";
+    control.setAttribute("aria-describedby", hint.id);
+    form.append(lbl, control, hint);
+  } else form.append(lbl, control);
 }
 function formAction(form, text) {
   const btn = document.createElement("button");

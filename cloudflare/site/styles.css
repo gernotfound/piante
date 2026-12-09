@@ -70,7 +70,8 @@ h3 { font-size: 1.38rem; line-height: 1.22; margin: 0; }
 .filter-actions .button { flex: 1 1 130px; }
 .filter-hint { min-height: 1px; margin: 8px 0; font-size: .86rem; color: #52705a; line-height: 1.5; }
 @media (min-width: 760px) {
-  .filter-form { grid-template-columns: minmax(0, 1fr) minmax(180px, .7fr) auto; align-items: end; }
+  .filter-form { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; }
+  .filter-actions { grid-column: 1 / -1; }
   .filter-actions .button { flex: 0 0 auto; }
 }
 .feedback { color: #3e5b4b; line-height: 1.65; padding: 12px 0 20px; }

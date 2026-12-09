@@ -1,6 +1,6 @@
 # Ricerca botanica e filtri climatici — Piantee
 
-**Proposte UX nate il 06/11/2026, non implementazione confermata.** La priorità alle fruttifere e le categorie più ricche sono proposte da distinguere dallo stato attuale del Worker/D1. I filtri per **impollinazione, mesi di raccolta e coltivazione in vaso** sono requisiti di prodotto approvati ma **non sono implementati** come filtri pubblici nel Fresh Start Cloudflare; la definizione concreta di campi, comportamento, priorità e verifiche rimane in [CF-04 #37](https://github.com/gernotfound/piante/issues/37). Nessun dato Firebase viene importato.
+**Proposte UX nate il 06/11/2026, non implementazione confermata.** La priorità alle fruttifere e le categorie più ricche sono proposte da distinguere dallo stato attuale del Worker/D1. I filtri per **impollinazione, mesi di raccolta e coltivazione in vaso** sono requisiti di prodotto approvati; la presente iterazione introduce soltanto un filtro limitato ai **valori canonici espliciti** di impollinazione, mentre mesi di raccolta e vaso non sono ancora implementati come filtri pubblici; la definizione concreta di campi, comportamento, priorità e verifiche rimane in [CF-04 #37](https://github.com/gernotfound/piante/issues/37). Nessun dato Firebase viene importato.
 
 ## Fonti botaniche (consultate il 06/11/2026)
 
@@ -25,13 +25,13 @@ La **forma di crescita** è un asse indipendente (albero, arbusto, rampicante, e
 
 **Stato implementato:** il catalogo pubblico interroga la vista D1 `public_catalog` via Worker con ricerca `q` nei nomi e nel codice; la categoria è un filtro esatto e il prefisso `#` restringe ai codici. Le stringhe di ricerca sono parametrizzate con wildcard letterali. Non sono implementati come contratto pubblico corrente sinonimi automatici, tolleranza ai refusi o la ricerca sui record privati.
 
-**Filtri futuri, non disponibili ora:** impollinazione, mesi di raccolta e vaso sono **già approvati come requisiti**, ma richiedono ancora definizione dei dati pubblicabili D1, API, UI e test. Gli altri filtri proposti (gruppo botanico, clima e ulteriori classificazioni) richiedono anche un'eventuale decisione di prodotto prima di essere realizzati. I filtri attuali del catalogo (`q` e `category`) sono preservati nell'URL dopo l'applicazione.
+**Filtri approvati:** il filtro di impollinazione `pollination` usa esclusivamente le dichiarazioni esatte `Autofertile` e `Impollinazione incrociata` già presenti nei campi pubblici del taxon o della cultivar effettivamente associata (senza ereditarietà automatica per cultivar). Un testo diverso o mancante resta non classificato. Il gestionale mostra una nota accanto al campo di impollinazione: non sostituire descrizioni botaniche documentate con una classificazione arbitraria solo per ottenere corrispondenze. Mesi di raccolta e vaso sono **già approvati**, ma richiedono ancora definizione dei dati pubblicabili D1, API, UI e test. Gli altri filtri proposti (gruppo botanico, clima e ulteriori classificazioni) richiedono anche un'eventuale decisione di prodotto prima di essere realizzati. I filtri attuali del catalogo (`q` e `category`) sono preservati nell'URL dopo l'applicazione.
 
 Nessuna chiamata a modelli AI, nessuna indicizzazione privata esterna, nessun nuovo servizio a pagamento.
 
 ## Impollinazione, raccolta e vaso
 
-Questi tre filtri sono requisiti approvati **per una realizzazione futura**, non disponibili oggi nella UI pubblica. **Non** compilare i relativi valori automaticamente in base al solo nome botanico.
+Questi tre filtri sono requisiti approvati. **Solo l'impollinazione esplicitamente dichiarata con valore canonico** è inclusa nella UI/API candidata; mesi di raccolta e vaso restano futuri. **Non** compilare i relativi valori automaticamente in base al solo nome botanico.
 
 - Impollinazione: distinguere autofertilità, tipo sessuale, impollinazione incrociata e allegagione; per i semenzali non assumere le proprietà della cultivar madre. Lo schema D1 ha un campo testuale `pollination`, ma non impone gli enum legacy.
 - Raccolta: le tabelle D1 `taxon_harvest_months` e `cultivar_harvest_months` possono registrare mesi espliciti (1–12), senza garantire l'esistenza di un filtro pubblico.
@@ -49,7 +49,7 @@ Nel modello corrente la fonte è `cold_source_url` (HTTPS) e l'annotazione `cold
 
 ## Confine fra proposta e implementazione
 
-Lo schema conserva alias e mesi di raccolta, ma la vista `public_catalog` e la ricerca pubblica non li usano come filtri. L'API attuale supporta solo testo/codice e categoria; vedi [contratto API](../architecture/cloudflare-api.md) e [schema D1](../architecture/cloudflare-data-model.md). Ogni filtro aggiuntivo richiede di definire semantica, dati pubblicabili e verifiche di privacy/accessibilità; non aggiungere campi o servizi a pagamento senza effettiva necessità e autorizzazione. L'approvazione dei tre filtri già elencati non va richiesta nuovamente.
+Lo schema conserva alias e mesi di raccolta, ma la vista `public_catalog` e la ricerca pubblica non li usano come filtri. L'API candidata supporta testo/codice, categoria e dichiarazioni esplicite di impollinazione; vedi [contratto API](../architecture/cloudflare-api.md) e [schema D1](../architecture/cloudflare-data-model.md). Ogni filtro aggiuntivo richiede di definire semantica, dati pubblicabili e verifiche di privacy/accessibilità; non aggiungere campi o servizi a pagamento senza effettiva necessità e autorizzazione. L'approvazione dei tre filtri già elencati non va richiesta nuovamente.
 
 ## Verifica manuale necessaria
 

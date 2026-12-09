@@ -229,6 +229,39 @@ test("ricerca e categoria da URL, applicazione esplicita, navigazione Indietro",
   } finally { await page.close(); }
 });
 
+
+test("impollinazione dichiarata: URL, bozza filtri, indietro e reset mobile", async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 740 } });
+  const requests = [];
+  try {
+    await page.route("**/api/v1/catalog?*", route => {
+      const pollination = new URL(route.request().url()).searchParams.get("pollination");
+      requests.push(pollination);
+      return route.fulfill(json({ items: [specimen(pollination === "incrociata" ? 1 : 0)], nextCursor: null }));
+    });
+    await page.route("**/api/v1/catalog/categories", route =>
+      route.fulfill(json({ categories: [] })));
+    await page.goto(url + "/?pollination=autofertile");
+    await page.locator(".plant-card .plant-code").getByText("#A00000").waitFor();
+    assert.equal(await page.locator("#pollination-filter").inputValue(), "autofertile");
+    assert.equal(requests[0], "autofertile");
+    await page.locator("#pollination-filter").selectOption("incrociata");
+    assert.equal(requests.length, 1, "La scelta non applicata non deve avviare richieste");
+    await page.getByRole("button", { name: "Applica filtri" }).click();
+    await page.locator(".plant-card .plant-code").getByText("#A00001").waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("pollination"), "incrociata");
+    assert.equal(requests.at(-1), "incrociata");
+    await page.goBack();
+    await page.locator(".plant-card .plant-code").getByText("#A00000").waitFor();
+    assert.equal(await page.locator("#pollination-filter").inputValue(), "autofertile");
+    await page.getByRole("button", { name: "Azzera" }).click();
+    await page.waitForURL(href => !new URL(href).searchParams.has("pollination"));
+    assert.equal(await page.locator("#pollination-filter").inputValue(), "");
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.ok(overflow <= 1, "Nessun overflow con il terzo filtro a 320 CSS px");
+  } finally { await page.close(); }
+});
+
 test("risposta lenta di un vecchio filtro non sovrascrive il filtro successivo", async () => {
   const page = await browser.newPage();
   let releaseSlow;
@@ -641,7 +674,10 @@ test("gestionale responsive: pannelli, bozze, filtri locali, dashboard e modific
     await page.getByRole("button",{name:"Avocado",exact:true}).click();
     assert.equal(await page.locator('#admin-detail select[name="kind"]').inputValue(),"species");
     assert.equal(await page.locator('#admin-detail input[name="growth_habit"]').inputValue(),"Arboreo");
+    assert.match(await page.locator("#edit-pollination-filter-hint").innerText(),/Autofertile/);
     await page.getByRole("button",{name:"Carica cultivar"}).click();
+    assert.equal(await page.locator("#cultivar-c1-pollination").getAttribute("aria-describedby"),
+      "cultivar-c1-pollination-filter-hint");
     assert.equal(await page.locator("#cultivar-c1-cold_min_c").inputValue(),"0");
     await page.locator("#cultivar-c1-fruit_notes").fill("Frutto di prova");
     await page.locator("#cultivar-c1-pollination").fill("Impollinazione test");
