@@ -14,7 +14,7 @@
 </head>
 <body>
   <a class="skip-link" href="#admin-content">Vai ai contenuti</a>
-  <header class="site-header">
+  <header class="site-header admin-site-header">
     <div class="container brand-row">
       <a class="brand" href="/" aria-label="Piantee, catalogo pubblico">
         <img src="/favicon.svg" width="44" height="44" alt="">
@@ -26,8 +26,14 @@
     </div>
   </header>
   <main id="admin-content" class="container admin-shell">
-    <p class="eyebrow">Area privata</p>
-    <h1>Gestionale Piantee</h1>
+    <div class="admin-heading">
+      <div>
+        <p class="eyebrow">Piantee / Spazio di lavoro</p>
+        <h1>Il tuo vivaio</h1>
+        <p class="admin-heading-subtitle">Un unico spazio per seguire le piante, organizzare le specie e registrare le semine.</p>
+      </div>
+      <span class="admin-heading-mark" aria-hidden="true">GESTIONALE</span>
+    </div>
     <p id="auth-status" class="admin-status" role="status" aria-live="polite">Verifica accesso…</p>
     <section id="admin-guest" hidden aria-label="Accedi">
       <p>Questa area è riservata all'unico amministratore.</p>
@@ -42,18 +48,27 @@
       </div>
       <p id="reauth-status" role="status" aria-live="polite"></p>
     </section>
-    <section id="admin-owner" hidden aria-label="Inventario privato">
-      <nav class="admin-navigation" aria-label="Gestionale">
+    <section id="admin-owner" hidden aria-label="Gestionale privato">
+      <nav class="admin-navigation" aria-label="Navigazione del gestionale">
+        <p class="admin-navigation-label" aria-hidden="true">SPAZIO DI LAVORO</p>
         <button type="button" id="show-dashboard" aria-pressed="false" class="button button-secondary"><span>Panoramica</span></button>
         <button type="button" id="show-inventory" aria-pressed="true" class="button button-primary"><span>Inventario</span></button>
         <button type="button" id="show-create" aria-pressed="false" class="button button-secondary"><span>Aggiungi</span></button>
-        <button type="button" id="logout" class="button button-secondary"><span>Esci</span></button>
       </nav>
       <div class="admin-workspace">
+      <div class="admin-utility-bar">
+        <span class="admin-utility-context">Area riservata · Gestione collezione</span>
+        <button type="button" id="logout" class="button button-secondary">Esci</button>
+      </div>
       <p id="admin-write-status" role="status" aria-live="polite" class="admin-status"></p>
       <section id="dashboard-panel" hidden aria-labelledby="dashboard-title">
-        <p class="eyebrow">Il tuo vivaio</p>
-        <h2 id="dashboard-title" tabindex="-1">Panoramica</h2>
+        <div class="admin-panel-heading">
+          <div>
+            <p class="eyebrow">In sintesi</p>
+            <h2 id="dashboard-title" tabindex="-1">Panoramica</h2>
+            <p class="admin-panel-description">Lo stato della collezione in un colpo d’occhio.</p>
+          </div>
+        </div>
         <p id="dashboard-status" role="status"></p>
         <div class="dashboard-metrics">
           <div class="dashboard-metric"><span>Piante</span><strong id="metric-plants">—</strong></div>
@@ -61,10 +76,26 @@
           <div class="dashboard-metric"><span>Private</span><strong id="metric-private">—</strong></div>
         </div>
         <button id="dashboard-retry" type="button" class="button button-secondary" hidden>Riprova riepilogo</button>
+        <section class="admin-quick-actions" aria-label="Azioni rapide">
+          <h3>Da dove vuoi iniziare?</h3>
+          <div class="admin-quick-actions-list">
+            <button type="button" id="dashboard-open-inventory" class="admin-quick-action">
+              <strong>Esplora l’inventario</strong><span>Consulta esemplari, specie e lotti</span>
+            </button>
+            <button type="button" id="dashboard-add-specimen" class="admin-quick-action">
+              <strong>Registra una pianta</strong><span>Aggiungi un nuovo esemplare</span>
+            </button>
+          </div>
+        </section>
       </section>
       <section id="create-panel" aria-labelledby="admin-create-title" hidden>
-        <h2 id="admin-create-title" tabindex="-1">Aggiungi</h2>
-        <p>Scegli cosa registrare. Le informazioni inserite nelle altre schede rimangono nel modulo.</p>
+        <div class="admin-panel-heading">
+          <div>
+            <p class="eyebrow">Nuova registrazione</p>
+            <h2 id="admin-create-title" tabindex="-1">Aggiungi</h2>
+            <p class="admin-panel-description">Registra una pianta, una specie, una cultivar o un lotto. Le bozze degli altri moduli rimangono in questa scheda.</p>
+          </div>
+        </div>
         <div class="admin-tabs" role="group" aria-label="Tipo di registrazione">
           <button type="button" data-create="specimen-create" aria-pressed="true" class="button button-primary">Pianta</button>
           <button type="button" data-create="taxon-create" aria-pressed="false" class="button button-secondary">Specie</button>
@@ -143,29 +174,50 @@
         </div>
       </section>
       <section id="inventory-panel" aria-labelledby="admin-list-title">
+      <div class="admin-panel-heading admin-inventory-heading">
+        <div>
+          <p class="eyebrow">Archivio botanico</p>
+          <h2 id="admin-list-title" tabindex="-1">Le mie piante</h2>
+          <p class="admin-panel-description">Consulta e aggiorna le schede del tuo vivaio.</p>
+        </div>
+        <button type="button" id="inventory-new" class="button button-primary">Nuova pianta</button>
+      </div>
       <div class="admin-tabs" role="group" aria-label="Archivio del vivaio">
         <button type="button" id="show-specimens" aria-pressed="true" class="button button-primary">Le mie piante</button>
         <button type="button" id="show-taxa" aria-pressed="false" class="button button-secondary">Specie e cultivar</button>
         <button type="button" id="show-lots" aria-pressed="false" class="button button-secondary">Lotti di semina</button>
       </div>
-      <h2 id="admin-list-title" tabindex="-1">Le mie piante</h2>
       <div class="inventory-tools">
-        <label for="inventory-query">Cerca nei risultati caricati</label>
-        <input id="inventory-query" type="search" placeholder="Nome, codice o cultivar">
-        <label for="inventory-sort">Ordina risultati caricati</label>
-        <select id="inventory-sort"><option value="recent">Ultimi aggiornati</option><option value="name">Nome A–Z</option></select>
-        <label id="inventory-publication-label" for="inventory-publication">Visibilità</label>
-        <select id="inventory-publication"><option value="">Tutte</option><option value="public">Pubblicate</option><option value="private">Private</option></select>
+        <div class="inventory-field">
+          <label for="inventory-query">Cerca nei risultati caricati</label>
+          <input id="inventory-query" type="search" placeholder="Nome, codice o cultivar">
+        </div>
+        <div class="inventory-field">
+          <label for="inventory-sort">Ordina risultati caricati</label>
+          <select id="inventory-sort"><option value="recent">Ultimi aggiornati</option><option value="name">Nome A–Z</option></select>
+        </div>
+        <div class="inventory-field" id="inventory-publication-field">
+          <label id="inventory-publication-label" for="inventory-publication">Visibilità</label>
+          <select id="inventory-publication"><option value="">Tutte</option><option value="public">Pubblicate</option><option value="private">Private</option></select>
+        </div>
       </div>
-      <p id="inventory-filter-status" role="status"></p>
-      <p id="admin-list-status" role="status" aria-live="polite"></p>
-      <ul id="admin-list" class="admin-list"></ul>
-      <button type="button" id="load-more" class="button button-secondary" hidden>Carica altre</button>
-      <section id="admin-detail" class="admin-detail" hidden aria-labelledby="admin-detail-title">
-        <h2 id="admin-detail-title">Dettaglio</h2>
-        <dl id="admin-detail-fields"></dl>
-        <button type="button" id="close-detail" class="button button-secondary">Chiudi dettaglio</button>
-      </section>
+      <p id="inventory-filter-status" role="status" class="inventory-filter-status"></p>
+      <p id="inventory-detail-status" role="status" class="admin-status"></p>
+      <div class="inventory-browser" id="inventory-browser">
+        <section id="admin-detail" class="admin-detail" hidden aria-labelledby="admin-detail-title">
+          <div class="admin-detail-heading">
+            <p class="eyebrow">Scheda selezionata</p>
+            <button type="button" id="close-detail" class="button button-secondary">Chiudi dettaglio</button>
+          </div>
+          <h2 id="admin-detail-title" tabindex="-1">Dettaglio</h2>
+          <dl id="admin-detail-fields"></dl>
+        </section>
+        <div class="inventory-results">
+          <p id="admin-list-status" role="status" aria-live="polite"></p>
+          <ul id="admin-list" class="admin-list"></ul>
+          <button type="button" id="load-more" class="button button-secondary" hidden>Carica altre</button>
+        </div>
+      </div>
       </section>
       </div>
     </section>

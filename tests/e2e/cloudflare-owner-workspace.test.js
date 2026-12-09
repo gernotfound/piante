@@ -141,3 +141,221 @@ test("admin: associazioni indisponibili o incoerenti impediscono di salvare e il
   }finally{await page.close();}
 });
 
+
+
+test("workspace: navigazione mobile essenziale, scheda affiancata su desktop e azioni rapide",async()=>{
+  const page=await browser.newPage({viewport:{width:320,height:740}});
+  const failures=[];
+  page.on("pageerror",error=>failures.push(error.message));
+  try{
+    await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
+    await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:[
+      {id:"plant-1",display_label:"Avocado in vaso",taxon_name:"Avocado",code:"ABC234",published_at:null,version:1},
+      {id:"plant-2",display_label:"Mango",taxon_name:"Mango",code:"DEF234",published_at:"2026-12-01T10:00:00Z",version:1}
+    ],nextCursor:null})));
+    await page.route("**/api/v1/admin/specimens/plant-1",route=>route.fulfill(json({
+      id:"plant-1",display_label:"Avocado in vaso",taxon_name:"Avocado",code:"ABC234",
+      private_location:"Serra",internal_notes:"Nota interna"
+    })));
+    await page.route("**/api/v1/admin/taxa?*",route=>route.fulfill(json({items:[],nextCursor:null})));
+    await page.goto(url+"/admin.html");
+    await page.getByRole("button",{name:"Avocado in vaso"}).waitFor();
+    assert.equal(await page.locator(".admin-navigation button").count(),3);
+    assert.equal(await page.locator(".admin-navigation #logout").count(),0);
+    assert.equal(await page.locator(".admin-row-status").count(),2);
+    assert.deepEqual(await page.locator(".admin-row-status").allTextContents(),["Privata","Pubblicata"]);
+    const description=await page.getByRole("button",{name:"Avocado in vaso"}).getAttribute("aria-describedby");
+    const descriptionParts=description.split(" ");
+    assert.equal(await page.locator("#"+descriptionParts[0]).innerText(),"Privata");
+    assert.match(await page.locator("#"+descriptionParts[1]).innerText(),/#ABC234/);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+    await page.getByRole("button",{name:"Avocado in vaso"}).click();
+    await page.locator("#admin-detail").waitFor({state:"visible"});
+    assert.equal(await page.locator("#admin-detail").evaluate(node=>node.nextElementSibling.classList.contains("inventory-results")),true);
+    assert.equal(await page.evaluate(()=>document.activeElement.id),"admin-detail-title");
+    assert.equal(await page.locator("#admin-detail-fields").getByText("Nota interna").count(),1);
+    await page.setViewportSize({width:1200,height:800});
+    assert.equal(await page.locator("#inventory-browser").evaluate(node=>getComputedStyle(node).display),"grid");
+    assert.equal(await page.locator(".admin-navigation").evaluate(node=>getComputedStyle(node).position),"sticky");
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+    await page.getByRole("button",{name:"Chiudi dettaglio"}).click();
+    assert.equal(await page.evaluate(()=>document.activeElement.getAttribute("aria-label")),"Avocado in vaso");
+    assert.equal(await page.locator("#inventory-browser").evaluate(node=>getComputedStyle(node).display),"block");
+    await page.getByRole("button",{name:"Panoramica",exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector("#metric-plants").textContent==="2");
+    await page.getByRole("button",{name:"Registra una pianta"}).click();
+    assert.equal(await page.locator("#create-panel").isVisible(),true);
+    assert.equal(await page.locator("#specimen-create").isVisible(),true);
+    await page.getByRole("button",{name:"Inventario",exact:true}).click();
+    await page.getByRole("button",{name:"Nuova pianta"}).click();
+    assert.equal(await page.locator("#specimen-create").isVisible(),true);
+    await page.getByRole("button",{name:"Inventario",exact:true}).click();
+    await page.getByRole("button",{name:"Specie e cultivar",exact:true}).click();
+    await page.getByRole("button",{name:"Nuova specie"}).click();
+    assert.equal(await page.locator("#taxon-create").isVisible(),true);
+    assert.deepEqual(failures,[]);
+  } finally {await page.close();}
+});
+
+
+test("workspace: paginazione durante un salvataggio non riattiva righe o filtri",async()=>{
+  const page=await browser.newPage({viewport:{width:1024,height:740}});
+  let releasePage,releaseWrite,startPage,startWrite;
+  const pageStarted=new Promise(resolve=>{startPage=resolve;});
+  const writeStarted=new Promise(resolve=>{startWrite=resolve;});
+  try {
+    await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
+    await page.route("**/api/v1/admin/specimens?*",async route=>{
+      const cursor=new URL(route.request().url()).searchParams.get("cursor");
+      if(!cursor)return route.fulfill(json({items:[{id:"p1",display_label:"Avocado",code:"ABC234",published_at:null,version:1}],nextCursor:"page2"}));
+      startPage();
+      await new Promise(resolve=>{releasePage=resolve;});
+      return route.fulfill(json({items:[{id:"p2",display_label:"Mango",code:"DEF234",published_at:null,version:1}],nextCursor:null}));
+    });
+    await page.route("**/api/v1/admin/specimens/p1/journal?*",route=>route.fulfill(json({items:[],nextCursor:null})));
+    await page.route("**/api/v1/admin/specimens/p1",async route=>{
+      if(route.request().method()==="GET")return route.fulfill(json({id:"p1",display_label:"Avocado",code:"ABC234",published_at:null,version:1}));
+      assert.equal(route.request().method(),"PATCH");
+      startWrite();
+      await new Promise(resolve=>{releaseWrite=resolve;});
+      return route.fulfill(json({error:{code:"service_unavailable"}},503));
+    });
+    await page.goto(url+"/admin.html");
+    await page.getByRole("button",{name:"Avocado",exact:true}).click();
+    await page.locator("#edit-display_label").fill("Bozza");
+    await page.locator("#load-more").click();
+    await pageStarted;
+    await page.getByRole("button",{name:"Salva modifiche"}).click();
+    await writeStarted;
+    releasePage();
+    await page.getByRole("button",{name:"Mango",exact:true}).waitFor();
+    assert.equal(await page.getByRole("button",{name:"Mango",exact:true}).isDisabled(),true);
+    assert.equal(await page.locator("#inventory-query").isDisabled(),true);
+    releaseWrite();
+    await page.getByText(/Esito del salvataggio non confermato/).waitFor();
+    assert.equal(await page.locator("#edit-display_label").inputValue(),"Bozza");
+    assert.equal(await page.getByRole("button",{name:"Mango",exact:true}).isEnabled(),true);
+    assert.equal(await page.locator("#inventory-query").isEnabled(),true);
+  } finally {if(releasePage)releasePage();if(releaseWrite)releaseWrite();await page.close();}
+});
+
+test("workspace: una scheda lenta non sottrae il focus al filtro e la chiusura ha un fallback",async()=>{
+  const page=await browser.newPage({viewport:{width:320,height:740}});
+  let start,release;
+  const started=new Promise(resolve=>{start=resolve;});
+  try {
+    await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
+    await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:[
+      {id:"p1",display_label:"Avocado",code:"ABC234",published_at:null},
+      {id:"p2",display_label:"Avocado",code:"DEF234",published_at:null}
+    ],nextCursor:null})));
+    await page.route("**/api/v1/admin/specimens/p1/journal?*",route=>route.fulfill(json({items:[],nextCursor:null})));
+    await page.route("**/api/v1/admin/specimens/p1",async route=>{
+      start();
+      await new Promise(resolve=>{release=resolve;});
+      return route.fulfill(json({id:"p1",display_label:"Avocado",code:"ABC234"}));
+    });
+    await page.goto(url+"/admin.html");
+    const rows=page.getByRole("button",{name:"Avocado",exact:true});
+    await rows.first().waitFor();
+    assert.match(await rows.first().getAttribute("aria-describedby"),/admin-row-meta-p1/);
+    assert.match(await rows.nth(1).getAttribute("aria-describedby"),/admin-row-meta-p2/);
+    await rows.first().click();
+    await started;
+    await page.locator("#inventory-query").fill("DEF234");
+    release();
+    await page.locator("#admin-detail").waitFor({state:"visible"});
+    assert.equal(await page.evaluate(()=>document.activeElement.id),"inventory-query");
+    await page.getByRole("button",{name:"Chiudi dettaglio"}).click();
+    assert.equal(await page.evaluate(()=>document.activeElement.id),"admin-list-title");
+  } finally {if(release)release();await page.close();}
+});
+
+test("workspace: un read-back 403 obsoleto non sospende la sessione ripristinata",async()=>{
+  const page=await browser.newPage({viewport:{width:390,height:740}});
+  let sessionCalls=0, releaseOld, oldStarted;
+  const oldCheck=new Promise(resolve=>{oldStarted=resolve;});
+  try {
+    await page.route("**/api/v1/admin/session",async route=>{
+      sessionCalls++;
+      if(sessionCalls===2){
+        oldStarted();
+        await new Promise(resolve=>{releaseOld=resolve;});
+        return route.fulfill(json({error:{code:"forbidden"}},403));
+      }
+      if(sessionCalls===3)return route.fulfill(json({error:{code:"forbidden"}},403));
+      return route.fulfill(json({authenticated:true}));
+    });
+    await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:[
+      {id:"p1",display_label:"Prima pianta"},{id:"p2",display_label:"Seconda pianta"}
+    ],nextCursor:null})));
+    await page.route("**/api/v1/admin/specimens/p1",route=>route.fulfill(json({error:{code:"forbidden"}},403)));
+    await page.route("**/api/v1/admin/specimens/p2",route=>route.fulfill(json({error:{code:"forbidden"}},403)));
+    await page.goto(url+"/admin.html");
+    await page.getByRole("button",{name:"Prima pianta"}).click();
+    await oldCheck;
+    await page.getByRole("button",{name:"Seconda pianta"}).click();
+    await page.getByRole("heading",{name:"Sessione scaduta"}).waitFor();
+    await page.getByRole("button",{name:"Verifica nuovo accesso"}).click();
+    await page.getByText(/Accesso ripristinato/).waitFor();
+    const response=page.waitForResponse("**/api/v1/admin/session");
+    releaseOld();
+    await response;
+    await page.waitForLoadState("networkidle");
+    assert.equal(await page.locator("#admin-owner").isVisible(),true);
+    assert.equal(await page.locator("#admin-reauth").isVisible(),false);
+    assert.equal(sessionCalls,4);
+  } finally {if(releaseOld)releaseOld();await page.close();}
+});
+
+
+test("workspace: i link al catalogo proteggono bozze nascoste e salvataggi in corso",async()=>{
+  const page=await browser.newPage({viewport:{width:390,height:740}});
+  let releaseWrite,startWrite;
+  const writing=new Promise(resolve=>{startWrite=resolve;});
+  try {
+    await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
+    await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:[
+      {id:"p1",display_label:"Avocado",code:"ABC234",published_at:null,version:1}
+    ],nextCursor:null})));
+    await page.route("**/api/v1/admin/specimens/p1",route=>route.fulfill(json({
+      id:"p1",display_label:"Avocado",code:"ABC234",published_at:null,version:1
+    })));
+    await page.route("**/api/v1/admin/specimens/p1/journal?*",route=>route.fulfill(json({items:[],nextCursor:null})));
+    await page.route("**/api/v1/admin/taxa?*",route=>route.fulfill(json({items:[],nextCursor:null})));
+    await page.route("**/api/v1/admin/taxa",async route=>{
+      const body=route.request().postDataJSON();
+      startWrite();
+      await new Promise(resolve=>{releaseWrite=resolve;});
+      return route.fulfill(json({id:body.id,version:1},201));
+    });
+    await page.goto(url+"/admin.html");
+    await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
+    await page.locator('[data-create="taxon-create"]').click();
+    await page.getByLabel("Nome comune").fill("Bozza specie");
+    await page.getByRole("button",{name:"Inventario",exact:true}).click();
+    const catalog=page.getByRole("link",{name:"Catalogo",exact:true});
+    const logo=page.getByRole("link",{name:"Piantee, catalogo pubblico"});
+    page.once("dialog",dialog=>{assert.match(dialog.message(),/modifiche non salvate/);return dialog.dismiss();});
+    await catalog.click();
+    assert.equal(new URL(page.url()).pathname,"/admin.html");
+    await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
+    assert.equal(await page.getByLabel("Nome comune").inputValue(),"Bozza specie");
+    await page.getByRole("button",{name:"Salva specie"}).click();
+    await writing;
+    await logo.click();
+    assert.equal(new URL(page.url()).pathname,"/admin.html");
+    releaseWrite();
+    await page.getByText("Salvato correttamente.").waitFor();
+    await page.waitForFunction(()=>document.querySelector("#new-taxon-name").value==="");
+    await page.getByRole("button",{name:"Inventario",exact:true}).click();
+    await page.getByRole("button",{name:"Avocado",exact:true}).click();
+    await page.locator("#edit-display_label").fill("Bozza pianta");
+    page.once("dialog",dialog=>{assert.match(dialog.message(),/modifiche non salvate/);return dialog.dismiss();});
+    await logo.click();
+    assert.equal(await page.locator("#edit-display_label").inputValue(),"Bozza pianta");
+    await page.locator("#edit-display_label").fill("Avocado");
+    await catalog.click();
+    await page.waitForURL(url+"/");
+  } finally {if(releaseWrite)releaseWrite();await page.close();}
+});
