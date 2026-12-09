@@ -3,6 +3,7 @@ import { verifyKindeOwner, handleKindeAuth } from "./kinde-auth.js";
 import { InvalidAdminQuery, isAdminInventoryPath, readAdminInventory } from "./admin-inventory.js";
 import { adminMutation } from "./admin-writes.js";
 import { adminCultivation } from "./admin-cultivation.js";
+import { adminPlaces } from "./admin-places.js";
 import { InvalidInput, parseListParams, listCatalog, listCategories, getCatalogItem } from "./public-catalog.js";
 
 const OWNER_SESSION_PATH = "/api/v1/admin/session";
@@ -59,6 +60,8 @@ export default {
         if(mutation) return mutation;
         const cultivation=await adminCultivation(request,db,url);
         if(cultivation) return cultivation;
+        const places=await adminPlaces(request,db,url);
+        if(places)return places;
         const inventory=isAdminInventoryPath(path);
         if(!inventory) return failure(403,"admin_unavailable");
         if(request.method!=="GET") return failure(405,"method_not_allowed",{Allow:"GET"});

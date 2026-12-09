@@ -1,6 +1,6 @@
 # Piantee — modello dati D1
 
-**Modello implementato:** SQL Cloudflare D1 `piantee-db` in giurisdizione UE. Il contratto dello schema è in `cloudflare/migrations/0001_initial.sql`, `0002_publication_version.sql` e `0003_specimen_measurements.sql`, verificato da `tests/contracts/cloudflare-schema.test.js` e `tests/native/cloudflare-runtime.test.js`. Lo schema v2 definisce tre trigger di pubblicazione; la loro applicazione effettiva al D1 reale, con data e prove provider, appartiene al [registro servizi](../operations/external-services-register.md), non si deduce dal solo codice.
+**Modello implementato:** SQL Cloudflare D1 `piantee-db` in giurisdizione UE. Il contratto dello schema è in `cloudflare/migrations/0001_initial.sql`, `0002_publication_version.sql`, `0003_specimen_measurements.sql` e `0004_cultivation_places.sql`, verificato da `tests/contracts/cloudflare-schema.test.js` e `tests/native/cloudflare-runtime.test.js`. Lo schema v2 definisce tre trigger di pubblicazione; la loro applicazione effettiva al D1 reale, con data e prove provider, appartiene al [registro servizi](../operations/external-services-register.md), non si deduce dal solo codice.
 
 ## Tabelle e visibilità
 
@@ -15,6 +15,9 @@
 | `specimen_code_reservations` | Registro permanente dei codici esemplare; nessun riutilizzo involontario |
 | `journal_entries` | Osservazioni/eventi append-only riservati al proprietario |
 | `specimen_measurements` | Misurazioni private datate per esemplare: altezza cm, diametro fusto mm, larghezza chioma cm; almeno una misura, NULL ignoto, zero valido; correzioni CAS senza cambiare ID/esemplare |
+| `cultivation_locations` | Ubicazioni private gerarchiche con genitore scelto alla creazione, nome univoco fra fratelli e modifiche CAS. |
+| `cultivation_containers` | Contenitori riutilizzabili, nome univoco, capacità L, diametro e altezza cm, materiale e substrato. |
+| `container_placements`, `specimen_placements` | Spostamenti datati; un contenitore può ospitare più esemplari. Per una pianta in vaso il riferimento è al contenitore, non una seconda ubicazione duplicata. Ordine per data, istante di inserimento e ID. |
 | `public_listings` | Atto esplicito di pubblicazione e relativo riepilogo/foto |
 | `public_catalog` | **Vista SQL pubblica** limitata ai campi consentiti; esclude lotto, provenienza, posizione, note interne e diario |
 

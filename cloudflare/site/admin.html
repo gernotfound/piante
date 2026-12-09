@@ -93,7 +93,7 @@
           <div>
             <p class="eyebrow">Nuova registrazione</p>
             <h2 id="admin-create-title" tabindex="-1">Aggiungi</h2>
-            <p class="admin-panel-description">Registra una pianta, una specie, una cultivar o un lotto. Le bozze degli altri moduli rimangono in questa scheda.</p>
+            <p class="admin-panel-description">Registra piante, profili botanici, lotti, ubicazioni e contenitori. Le bozze degli altri moduli rimangono in questa scheda.</p>
           </div>
         </div>
         <div class="admin-tabs" role="group" aria-label="Tipo di registrazione">
@@ -101,6 +101,8 @@
           <button type="button" data-create="taxon-create" aria-pressed="false" class="button button-secondary">Specie</button>
           <button type="button" data-create="cultivar-create" aria-pressed="false" class="button button-secondary">Cultivar</button>
           <button type="button" data-create="lot-create" aria-pressed="false" class="button button-secondary">Lotto</button>
+          <button type="button" data-create="location-create" aria-pressed="false" class="button button-secondary">Ubicazione</button>
+          <button type="button" data-create="container-create" aria-pressed="false" class="button button-secondary">Vaso</button>
         </div>
         <div class="admin-forms">
           <form id="taxon-create" hidden class="admin-form" autocomplete="off">
@@ -147,6 +149,32 @@
             <textarea id="new-lot-notes" name="private_notes" rows="2" maxlength="10000"></textarea>
             <button class="button button-primary" type="submit">Salva lotto</button>
           </form>
+          <form id="location-create" hidden class="admin-form" autocomplete="off">
+            <h3>Nuova ubicazione</h3>
+            <label for="new-location-name">Nome ubicazione</label>
+            <input id="new-location-name" name="name" maxlength="120" required>
+            <label for="new-location-parent">Ubicazione superiore (facoltativa)</label>
+            <select id="new-location-parent" name="parent_id"><option value="">Nessuna (principale)</option></select>
+            <p id="location-choices-status" role="status"></p>
+            <button type="button" id="location-choices-retry" class="button button-secondary" hidden>Riprova ubicazioni</button>
+            <button class="button button-primary" type="submit">Salva ubicazione</button>
+          </form>
+          <form id="container-create" hidden class="admin-form" autocomplete="off">
+            <h3>Nuovo vaso o contenitore</h3>
+            <label for="new-container-name">Nome contenitore</label>
+            <input id="new-container-name" name="name" maxlength="120" required placeholder="Es. Vaso 001">
+            <label for="new-container-capacity">Capacità (L)</label>
+            <input id="new-container-capacity" name="capacity_l" type="number" min="0.001" max="100000" step="any">
+            <label for="new-container-diameter">Diametro (cm)</label>
+            <input id="new-container-diameter" name="diameter_cm" type="number" min="0.001" max="100000" step="any">
+            <label for="new-container-height">Altezza contenitore (cm)</label>
+            <input id="new-container-height" name="height_cm" type="number" min="0.001" max="100000" step="any">
+            <label for="new-container-material">Materiale</label>
+            <input id="new-container-material" name="material" maxlength="120">
+            <label for="new-container-substrate">Substrato</label>
+            <textarea id="new-container-substrate" name="substrate" maxlength="2000" rows="2"></textarea>
+            <button class="button button-primary" type="submit">Salva contenitore</button>
+          </form>
           <form id="specimen-create" class="admin-form" autocomplete="off">
             <h3>Pianta</h3>
             <label for="new-specimen-taxon">Specie</label>
@@ -186,6 +214,8 @@
         <button type="button" id="show-specimens" aria-pressed="true" class="button button-primary">Le mie piante</button>
         <button type="button" id="show-taxa" aria-pressed="false" class="button button-secondary">Specie e cultivar</button>
         <button type="button" id="show-lots" aria-pressed="false" class="button button-secondary">Lotti di semina</button>
+        <button type="button" id="show-locations" aria-pressed="false" class="button button-secondary">Ubicazioni</button>
+        <button type="button" id="show-containers" aria-pressed="false" class="button button-secondary">Vasi</button>
       </div>
       <div class="inventory-tools">
         <div class="inventory-field">

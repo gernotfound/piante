@@ -1,6 +1,7 @@
 import { createAdminDetails } from "./admin-details.js";
 import { createAdminEditor } from "./admin-editor.js";
 import { renderMeasurements } from "./admin-measurements.js";
+import { renderPlaceDetail, renderPlacementHistory } from "./admin-places.js";
 
 "use strict";
 
@@ -49,7 +50,10 @@ function showPanel(next, focus = true) {
     activate($("show-"+name), name === next);
   }
   if (next === "dashboard") loadDashboard();
-  if (next === "create") refreshTaxa();
+  if (next === "create") {
+    refreshTaxa();
+    if(!$("location-create").hidden)editor.refreshPlaces();
+  }
   if (focus) $(next === "inventory" ? "admin-list-title" : next === "create" ? "admin-create-title" : "dashboard-title").focus();
 }
 function chooseCreate(id) {
@@ -59,6 +63,7 @@ function chooseCreate(id) {
     activate(button, active);
     $(button.dataset.create).hidden = !active;
   }
+  if(id==="location-create")editor.refreshPlaces();
 }
 $("show-dashboard").addEventListener("click", () => showPanel("dashboard"));
 $("show-inventory").addEventListener("click", () => showPanel("inventory"));
@@ -72,7 +77,8 @@ $("dashboard-add-specimen").addEventListener("click", () => {
 });
 $("inventory-new").addEventListener("click", () => {
   const createId = selected === "taxa" ? "taxon-create" :
-    selected === "seed-lots" ? "lot-create" : "specimen-create";
+    selected === "seed-lots" ? "lot-create" :
+    selected === "locations" ? "location-create" : selected === "containers" ? "container-create" : "specimen-create";
   showPanel("create");
   if (panel === "create") chooseCreate(createId);
 });
@@ -135,7 +141,7 @@ function renderInventory() {
   const f=filterValues();
   const q=f.query.trim().toLocaleLowerCase("it");
   let rows=inventoryRows.filter(row=>{
-    const searchable=[label(row,selected),row.code,row.code?"#"+row.code:"",row.taxon_name,row.cultivar_name,row.scientific_name,row.category].filter(Boolean).join(" ").toLocaleLowerCase("it");
+    const searchable=[label(row,selected),row.code,row.code?"#"+row.code:"",row.taxon_name,row.cultivar_name,row.scientific_name,row.category,row.parent_name,row.material,row.substrate].filter(Boolean).join(" ").toLocaleLowerCase("it");
     return searchable.includes(q) && (!f.publication || selected!=="specimens" ||
       (Object.hasOwn(row,"published_at") && (f.publication==="public" ? Boolean(row.published_at) : row.published_at===null)));
   });
@@ -159,7 +165,7 @@ function renderInventory() {
     }
     button.append(head);
     button.setAttribute("aria-label",label(item,type));
-    const meta=[item.code?"#"+item.code:"",item.taxon_name!==title.textContent?item.taxon_name:"",item.cultivar_name,item.scientific_name,item.category].filter(Boolean);
+    const meta=[item.code?"#"+item.code:"",item.taxon_name!==title.textContent?item.taxon_name:"",item.cultivar_name,item.scientific_name,item.category,item.parent_name,item.capacity_l==null?"":item.capacity_l+" L"].filter(Boolean);
     if(meta.length){
       const sub=document.createElement("span");
       sub.className="admin-row-meta";sub.id="admin-row-meta-"+item.id;sub.textContent=meta.join(" · ");
@@ -308,7 +314,7 @@ $("reauth-check").addEventListener("click", async () => {
 });
 
 function label(record, type) {
-  if (type === "taxa") return record.name || record.scientific_name || record.id;
+  if (["taxa","locations","containers"].includes(type)) return record.name || record.scientific_name || record.id;
   if (type === "seed-lots") return record.label || record.id;
   return record.display_label || record.taxon_name || record.code || record.id;
 }
@@ -331,7 +337,11 @@ async function showDetail(id, type) {
       dd.textContent = fieldDisplay(key,value);
       detailFields.append(dt, dd);
     }
-    renderEditForms(data, type);
+    const placeOptions={details,data,type,api,sendWrite,formSnapshot,detailBaselines,
+      isBusy:()=>editor.writing||loggingOut,mayReplaceDetail,clearDetails,selectType};
+    if(["locations","containers"].includes(type))renderPlaceDetail(placeOptions);
+    else renderEditForms(data, type);
+    if(["specimens","containers"].includes(type))renderPlacementHistory(placeOptions);
     if (type === "specimens") {
       renderMeasurements({details, specimen:data, api, sendWrite, formSnapshot, detailBaselines,
         isBusy:()=>editor.writing||loggingOut});
@@ -416,15 +426,15 @@ function selectType(type, preserveDetail = false) {
   seenCursors.clear();
   list.replaceChildren();
   if (!preserveDetail) clearDetails();
-  for (const [id, value] of [["show-specimens","specimens"], ["show-taxa","taxa"], ["show-lots","seed-lots"]]) {
+  for (const [id, value] of [["show-specimens","specimens"], ["show-taxa","taxa"], ["show-lots","seed-lots"],["show-locations","locations"],["show-containers","containers"]]) {
     const active = value === type;
     const button = $(id);
     activate(button, active);
   }
   $("admin-list-title").textContent = type === "taxa" ? "Specie e cultivar" :
-    type === "seed-lots" ? "Lotti di semina" : "Le mie piante";
+    type === "seed-lots" ? "Lotti di semina" : type==="locations"?"Ubicazioni":type==="containers"?"Vasi e contenitori":"Le mie piante";
   $("inventory-new").textContent = type === "taxa" ? "Nuova specie" :
-    type === "seed-lots" ? "Nuovo lotto" : "Nuova pianta";
+    type === "seed-lots" ? "Nuovo lotto" : type==="locations"?"Nuova ubicazione":type==="containers"?"Nuovo vaso":"Nuova pianta";
   more.hidden = true;
   loadPage();
 }
@@ -432,6 +442,8 @@ function selectType(type, preserveDetail = false) {
 $("show-specimens").addEventListener("click", () => selectType("specimens"));
 $("show-taxa").addEventListener("click", () => selectType("taxa"));
 $("show-lots").addEventListener("click", () => selectType("seed-lots"));
+$("show-locations").addEventListener("click", () => selectType("locations"));
+$("show-containers").addEventListener("click", () => selectType("containers"));
 $("close-detail").addEventListener("click", () => {
   if (!mayReplaceDetail()) return;
   const previous = selectedDetailId;

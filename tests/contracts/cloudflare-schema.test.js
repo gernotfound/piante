@@ -5,7 +5,8 @@ import { DatabaseSync } from "node:sqlite";
 
 const sql = readFileSync(new URL("../../cloudflare/migrations/0001_initial.sql", import.meta.url), "utf8") + "\n" +
   readFileSync(new URL("../../cloudflare/migrations/0002_publication_version.sql", import.meta.url), "utf8") + "\n" +
-  readFileSync(new URL("../../cloudflare/migrations/0003_specimen_measurements.sql", import.meta.url), "utf8");
+  readFileSync(new URL("../../cloudflare/migrations/0003_specimen_measurements.sql", import.meta.url), "utf8") + "\n" +
+  readFileSync(new URL("../../cloudflare/migrations/0004_cultivation_places.sql", import.meta.url), "utf8");
 const NOW = "2026-01-01T00:00:00Z";
 
 function newDatabase() {
@@ -48,7 +49,7 @@ test("schema Fresh Start vuoto, FK valide e nessuna dipendenza/seed preesistente
   try {
     const names = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`).all().map(x => x.name);
     assert.deepEqual(names.sort(), ["cultivar_harvest_months", "cultivars", "journal_entries", "public_listings",
-      "seed_lots", "specimen_code_reservations", "specimens", "specimen_measurements", "taxa", "taxon_aliases", "taxon_harvest_months"].sort());
+      "seed_lots", "specimen_code_reservations", "specimens", "specimen_measurements", "cultivation_locations", "cultivation_containers", "container_placements", "specimen_placements", "taxa", "taxon_aliases", "taxon_harvest_months"].sort());
     assert.equal(db.prepare("SELECT count(*) AS n FROM taxa").get().n, 0);
     assert.equal(db.prepare("SELECT count(*) AS n FROM specimens").get().n, 0);
     assert.equal(db.prepare("SELECT count(*) AS n FROM public_catalog").get().n, 0);
@@ -231,5 +232,27 @@ test("misurazioni private: FK, date, valori numerici e zero esplicito", () => {
     assert.equal(db.prepare("SELECT count(*) AS n FROM specimen_measurements").get().n,2);
     assert.equal(db.prepare("SELECT height_cm FROM specimen_measurements WHERE id='m1'").get().height_cm,0);
     assert.ok(!Object.hasOwn(db.prepare("SELECT * FROM public_catalog").get(),"height_cm"));
+  }finally{db.close();}
+});
+
+test("ubicazioni gerarchiche, contenitori condivisi e vincoli sulle collocazioni",()=>{
+  const db=newDatabase();
+  try {
+    taxon(db);reserve(db);specimen(db);
+    reserve(db,"DEF234","p2");specimen(db,{id:"p2",code:"DEF234"});
+    db.prepare("INSERT INTO cultivation_locations(id,name,created_at,updated_at) VALUES('l1','Casa',?,?)").run(NOW,NOW);
+    db.prepare("INSERT INTO cultivation_locations(id,parent_id,name,created_at,updated_at) VALUES('l2','l1','Balcone',?,?)").run(NOW,NOW);
+    assert.throws(()=>db.prepare("UPDATE cultivation_locations SET parent_id='l2' WHERE id='l1'").run());
+    assert.throws(()=>db.prepare("INSERT INTO cultivation_containers(id,name,capacity_l,created_at,updated_at) VALUES('bad','Vaso',-2,?,?)").run(NOW,NOW));
+    db.prepare("INSERT INTO cultivation_containers(id,name,capacity_l,created_at,updated_at) VALUES('v1','Vaso 001',60,?,?)").run(NOW,NOW);
+    const place=db.prepare("INSERT INTO specimen_placements(id,specimen_id,mode,container_id,location_id,placed_on,created_at) VALUES(?,?,?,?,?,?,?)");
+    place.run("a1","p1","container","v1",null,"2026-01-01",NOW);
+    place.run("a2","p2","container","v1",null,"2026-01-01",NOW);
+    assert.throws(()=>place.run("bad","p1","container","v1","l2","2026-01-01",NOW));
+    assert.throws(()=>place.run("bad","p1","container",null,null,"2026-01-01",NOW));
+    assert.throws(()=>place.run("bad","p1","ground","v1","l2","2026-01-01",NOW));
+    place.run("a3","p1","ground",null,"l2","2026-02-01",NOW);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM specimen_placements").get().n,3);
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
   }finally{db.close();}
 });

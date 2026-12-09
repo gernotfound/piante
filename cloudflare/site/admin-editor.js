@@ -1,4 +1,5 @@
 // Creation workflows keep the tab-scoped retry ID and input-locking state together.
+import { createPlaceEditor } from "./admin-places.js";
 export function createAdminEditor({ $, owner, details, api, isLoggingOut,
   getSelected, showPanel, selectType, onWriteStateChange }) {
   let writing = false;
@@ -21,7 +22,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
 
   const formTaxon = $("taxon-create"), formCultivar = $("cultivar-create");
   const formSpecimen = $("specimen-create"), writeStatus = $("admin-write-status");
-  const creationForms = [formTaxon, formCultivar, formSpecimen, $("lot-create")];
+  const creationForms = [formTaxon, formCultivar, formSpecimen, $("lot-create"),$("location-create"),$("container-create")];
   const creationBaselines = new WeakMap();
   function creationSnapshot(form) {
     // Disabled associations still belong to the in-memory draft during a refresh.
@@ -200,11 +201,15 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
         return saved.version === 1 && saved.specimen_id === id && saved.measured_on === body.measured_on &&
           ["height_cm","stem_diameter_mm","crown_width_cm"].every(key=>Object.hasOwn(saved,key)&&saved[key]===body[key]);
       }
+      if (["specimens","containers"].includes(table) && operation === "placements") {
+        const target=table==="specimens"?"specimen_id":"container_id";
+        return saved[target]===id && Object.entries(body).every(([key,value])=>Object.hasOwn(saved,key)&&saved[key]===value);
+      }
       if (table === "specimens" && operation === "journal") {
         return saved.specimen_id === id && saved.origin === "manual" &&
           saved.kind === body.kind && saved.event_on === body.event_on;
       }
-      return !id && ["taxa","cultivars","seed-lots","specimens"].includes(table) &&
+      return !id && ["taxa","cultivars","seed-lots","specimens","locations","containers"].includes(table) &&
         saved.version === 1 && (table !== "specimens" ||
           (typeof saved.code === "string" && /^[A-HJ-NP-Z2-9]{6}$/.test(saved.code)));
     }
@@ -374,5 +379,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     await refreshLots();
     if(getSelected()==="seed-lots")selectType("seed-lots", true);
   });
-  return { get writing() { return writing; }, sendWrite, refreshTaxa, syncAssociationControls, writeMessage, hasCreationDrafts };
+  const {refreshPlaces}=createPlaceEditor({$,api,sendWrite,markCreationSaved,selectType,getSelected,
+    isBusy:()=>writing||isLoggingOut()});
+  return { get writing() { return writing; }, sendWrite, refreshTaxa, refreshPlaces, syncAssociationControls, writeMessage, hasCreationDrafts };
 }
