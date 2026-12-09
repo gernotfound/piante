@@ -674,7 +674,10 @@ test("gestionale responsive: pannelli, bozze, filtri locali, dashboard e modific
     await page.getByRole("button",{name:"Avocado",exact:true}).click();
     assert.equal(await page.locator('#admin-detail select[name="kind"]').inputValue(),"species");
     assert.equal(await page.locator('#admin-detail input[name="growth_habit"]').inputValue(),"Arboreo");
+    assert.match(await page.locator("#edit-pollination-filter-hint").innerText(),/Autofertile/);
     await page.getByRole("button",{name:"Carica cultivar"}).click();
+    assert.equal(await page.locator("#cultivar-c1-pollination").getAttribute("aria-describedby"),
+      "cultivar-c1-pollination-filter-hint");
     assert.equal(await page.locator("#cultivar-c1-cold_min_c").inputValue(),"0");
     await page.locator("#cultivar-c1-fruit_notes").fill("Frutto di prova");
     await page.locator("#cultivar-c1-pollination").fill("Impollinazione test");
