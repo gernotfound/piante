@@ -4,6 +4,7 @@ import { Invalid, Conflict, NotFound, respond, checkKeys, ident, version, text,
 
 const LOT_LIST="/api/v1/admin/seed-lots";
 const JOURNAL=/^\/api\/v1\/admin\/specimens\/([A-Za-z0-9_-]{1,96})\/journal$/;
+const MEASUREMENTS=/^\/api\/v1\/admin\/specimens\/([A-Za-z0-9_-]{1,96})\/measurements$/;
 const LOT_DETAIL=/^\/api\/v1\/admin\/seed-lots\/([A-Za-z0-9_-]{1,96})$/;
 const B64=/^[A-Za-z0-9_-]{1,512}$/;
 const MAX_PAGE=40;
@@ -111,14 +112,47 @@ async function addEntry(db,specimen,data,now) {
     if(res!==1)throw Error("D1 journal insert");
   });
 }
+const MEASUREMENT_FIELDS=["height_cm","stem_diameter_mm","crown_width_cm"];
+function measurementValue(value) {
+  if(value===null)return null;
+  if(typeof value!=="number"||!Number.isFinite(value)||value<0||value>100000)throw new Invalid();
+  return value;
+}
+async function listMeasurements(db,specimen,params) {
+  const {limit,cursor}=parsePage(params,[]);
+  if(cursor&&!parseDate(cursor[0]))throw new Invalid();
+  if(!await db.prepare("SELECT id FROM specimens WHERE id=? LIMIT 1").bind(specimen).first())throw new NotFound();
+  const bind=[specimen],where=["specimen_id=?"];
+  if(cursor){where.push("(measured_on<? OR (measured_on=? AND id<?))");bind.push(cursor[0],cursor[0],cursor[1]);}
+  const result=await db.prepare("SELECT id,specimen_id,measured_on,height_cm,stem_diameter_mm,crown_width_cm,created_at FROM specimen_measurements WHERE "+
+    where.join(" AND ")+" ORDER BY measured_on DESC,id DESC LIMIT ?").bind(...bind,limit+1).all();
+  if(result?.success!==true||!Array.isArray(result.results)||result.results.length>limit+1)throw Error("D1 measurements");
+  const items=result.results.slice(0,limit);
+  return respond({items,nextCursor:result.results.length>limit?encodeCursor(items[items.length-1],"measured_on"):null});
+}
+async function addMeasurement(db,specimen,data,now) {
+  const identity=createInput(data,["measured_on",...MEASUREMENT_FIELDS],["id","measured_on"]);
+  const {id,content}=identity;
+  const measuredOn=parseDate(content.measured_on);
+  if(!measuredOn)throw new Invalid();
+  const fields=Object.fromEntries(MEASUREMENT_FIELDS.map(key=>[key,measurementValue(Object.hasOwn(content,key)?content[key]:null)]));
+  if(Object.values(fields).every(value=>value===null))throw new Invalid();
+  const expected={specimen_id:specimen,measured_on:measuredOn,...fields};
+  return insertCreate(db,identity,"specimen_measurements",expected,{id,...expected},async()=>{
+    const res=await changed(db,"INSERT INTO specimen_measurements (id,specimen_id,measured_on,height_cm,stem_diameter_mm,crown_width_cm,created_at) VALUES (?,?,?,?,?,?,?)",
+      [id,specimen,measuredOn,...MEASUREMENT_FIELDS.map(key=>fields[key]),now]);
+    if(res!==1)throw Error("D1 measurement insert");
+  });
+}
 export async function adminCultivation(request,db,url,now=new Date().toISOString()) {
   const lot=url.pathname===LOT_LIST;
   const lotId=url.pathname.match(LOT_DETAIL)?.[1];
   const journalId=url.pathname.match(JOURNAL)?.[1];
-  if(!lot&&!lotId&&!journalId)return null;
+  const measurementId=url.pathname.match(MEASUREMENTS)?.[1];
+  if(!lot&&!lotId&&!journalId&&!measurementId)return null;
   const method=request.method;
   const isRead=method==="GET";
-  const isCreate=method==="POST"&&(lot||journalId);
+  const isCreate=method==="POST"&&(lot||journalId||measurementId);
   const isPatch=method==="PATCH"&&!!lotId;
   if(!isRead&&!isCreate&&!isPatch)return respond({error:{code:"method_not_allowed"}},405);
   if(!isRead&&(url.search||request.headers.get("Origin")!==url.origin||
@@ -131,11 +165,13 @@ export async function adminCultivation(request,db,url,now=new Date().toISOString
         if(url.search)return respond({error:{code:"invalid_request"}},400);
         return await detailLot(db,lotId);
       }
+      if(measurementId)return await listMeasurements(db,measurementId,url.searchParams);
       return await listJournal(db,journalId,url.searchParams);
     }
     const body=await parseBody(request);
     if(isCreate){
       if(lot)return await createLot(db,body,now);
+      if(measurementId)return await addMeasurement(db,measurementId,body,now);
       return await addEntry(db,journalId,body,now);
     }
     return await editLot(db,lotId,body,now);

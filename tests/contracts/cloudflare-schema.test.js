@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 const sql = readFileSync(new URL("../../cloudflare/migrations/0001_initial.sql", import.meta.url), "utf8") + "\n" +
-  readFileSync(new URL("../../cloudflare/migrations/0002_publication_version.sql", import.meta.url), "utf8");
+  readFileSync(new URL("../../cloudflare/migrations/0002_publication_version.sql", import.meta.url), "utf8") + "\n" +
+  readFileSync(new URL("../../cloudflare/migrations/0003_specimen_measurements.sql", import.meta.url), "utf8");
 const NOW = "2026-01-01T00:00:00Z";
 
 function newDatabase() {
@@ -47,7 +48,7 @@ test("schema Fresh Start vuoto, FK valide e nessuna dipendenza/seed preesistente
   try {
     const names = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`).all().map(x => x.name);
     assert.deepEqual(names.sort(), ["cultivar_harvest_months", "cultivars", "journal_entries", "public_listings",
-      "seed_lots", "specimen_code_reservations", "specimens", "taxa", "taxon_aliases", "taxon_harvest_months"].sort());
+      "seed_lots", "specimen_code_reservations", "specimens", "specimen_measurements", "taxa", "taxon_aliases", "taxon_harvest_months"].sort());
     assert.equal(db.prepare("SELECT count(*) AS n FROM taxa").get().n, 0);
     assert.equal(db.prepare("SELECT count(*) AS n FROM specimens").get().n, 0);
     assert.equal(db.prepare("SELECT count(*) AS n FROM public_catalog").get().n, 0);
@@ -214,4 +215,21 @@ test("versioni CAS e indici: i conflitti sono riconoscibili, non errori SQL auto
       ORDER BY published_at DESC, specimen_id DESC LIMIT 20`).all();
     assert.ok(plan.some(row => String(row.detail).includes("idx_public_listings_date")));
   } finally { db.close(); }
+});
+
+test("misurazioni private: FK, date, valori numerici e zero esplicito", () => {
+  const db=newDatabase();
+  try {
+    taxon(db);reserve(db);specimen(db);publish(db);
+    const insert=db.prepare("INSERT INTO specimen_measurements(id,specimen_id,measured_on,height_cm,stem_diameter_mm,crown_width_cm,created_at) VALUES(?,?,?,?,?,?,?)");
+    insert.run("m1","p1","2026-01-01",0,null,null,NOW);
+    insert.run("m2","p1","2026-02-01",35.5,4,null,NOW);
+    assert.throws(()=>insert.run("m3","p1","2026-02-30",12,null,null,NOW));
+    assert.throws(()=>insert.run("m3","p1","2026-02-01",null,null,null,NOW));
+    assert.throws(()=>insert.run("m3","p1","2026-02-01",-1,null,null,NOW));
+    assert.throws(()=>insert.run("m3","absent","2026-02-01",12,null,null,NOW));
+    assert.equal(db.prepare("SELECT count(*) AS n FROM specimen_measurements").get().n,2);
+    assert.equal(db.prepare("SELECT height_cm FROM specimen_measurements WHERE id='m1'").get().height_cm,0);
+    assert.ok(!Object.hasOwn(db.prepare("SELECT * FROM public_catalog").get(),"height_cm"));
+  }finally{db.close();}
 });

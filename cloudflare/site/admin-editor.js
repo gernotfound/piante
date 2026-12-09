@@ -196,6 +196,10 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     const [table,id,operation] = path.slice("/api/v1/admin/".length).split("/");
     if (method === "POST") {
       if (saved.id !== body.id) return false;
+      if (table === "specimens" && operation === "measurements") {
+        return saved.specimen_id === id && saved.measured_on === body.measured_on &&
+          ["height_cm","stem_diameter_mm","crown_width_cm"].every(key=>Object.hasOwn(saved,key)&&saved[key]===body[key]);
+      }
       if (table === "specimens" && operation === "journal") {
         return saved.specimen_id === id && saved.origin === "manual" &&
           saved.kind === body.kind && saved.event_on === body.event_on;

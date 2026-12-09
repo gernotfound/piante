@@ -96,13 +96,13 @@ async function insertCreate(db,identity,table,expected,receipt,write) {
   } catch(error) {
     if(!identity.clientId)throw error;
     const columns=[...Object.keys(expected),...(table==="specimens"?["code"]:[]),
-      ...(table==="journal_entries"?[]:["version"])];
+      ...(Object.hasOwn(receipt,"version")?["version"]:[])];
     const stored=await db.prepare("SELECT "+columns.join(",")+" FROM "+table+
       " WHERE id=? LIMIT 1").bind(identity.id).first();
     if(!stored)throw error;
     // A conflicting UUID or a later edit must not be acknowledged as this create.
     if(Object.entries(expected).some(([key,value])=>stored[key]!==value)||
-        (table!=="journal_entries"&&stored.version!==1))throw new Conflict();
+        (Object.hasOwn(receipt,"version")&&stored.version!==receipt.version))throw new Conflict();
     return respond(table==="specimens"?{...receipt,code:stored.code}:receipt,201);
   }
 }

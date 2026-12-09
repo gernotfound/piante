@@ -1,5 +1,6 @@
 import { createAdminDetails } from "./admin-details.js";
 import { createAdminEditor } from "./admin-editor.js";
+import { renderMeasurements } from "./admin-measurements.js";
 
 "use strict";
 
@@ -331,7 +332,11 @@ async function showDetail(id, type) {
       detailFields.append(dt, dd);
     }
     renderEditForms(data, type);
-    if (type === "specimens") renderJournal(data);
+    if (type === "specimens") {
+      renderMeasurements({details, specimen:data, api, sendWrite, formSnapshot, detailBaselines,
+        isBusy:()=>editor.writing||loggingOut});
+      renderJournal(data);
+    }
     if (type === "taxa") renderTaxonCultivars(data);
     trackDetailForms();
     selectedDetailId = id;
