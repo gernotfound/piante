@@ -1,0 +1,150 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { fixture, ORIGIN } from "./cloudflare-owner-support.js";
+
+test("retry POST con UUID dell'owner restituisce la stessa ricevuta senza duplicati",async t=>{
+  const f=await fixture(t),base="/api/v1/admin/";
+  const taxonId=crypto.randomUUID(),taxonBody={id:taxonId,name:"Passiflora",kind:"species"};
+  const first=await f.call("POST",base+"taxa",taxonBody);
+  assert.equal(first.status,201);
+  assert.deepEqual((await f.call("POST",base+"taxa",taxonBody)).body,first.body);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM taxa").get().n,1);
+  assert.equal((await f.call("POST",base+"taxa",{...taxonBody,name:"Mango"})).status,409);
+  assert.equal((await f.call("POST",base+"taxa",{...taxonBody,id:"not-a-uuid"})).status,400);
+  const cultivar={id:crypto.randomUUID(),taxon_id:taxonId,name:"Edulis"};
+  const createdCultivar=await f.call("POST",base+"cultivars",cultivar);
+  assert.equal(createdCultivar.status,201);
+  assert.deepEqual((await f.call("POST",base+"cultivars",cultivar)).body,createdCultivar.body);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM cultivars").get().n,1);
+  const lot={id:crypto.randomUUID(),taxon_id:taxonId,label:"Lotto seminato"};
+  const createdLot=await f.call("POST",base+"seed-lots",lot);
+  assert.equal(createdLot.status,201);
+  assert.deepEqual((await f.call("POST",base+"seed-lots",lot)).body,createdLot.body);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM seed_lots").get().n,1);
+  const plant={id:crypto.randomUUID(),taxon_id:taxonId,cultivar_id:cultivar.id,
+    seed_lot_id:lot.id,display_label:"Da seme"};
+  const firstPlant=await f.call("POST",base+"specimens",plant);
+  assert.equal(firstPlant.status,201);
+  assert.deepEqual((await f.call("POST",base+"specimens",plant)).body,firstPlant.body);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM specimens").get().n,1);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM specimen_code_reservations").get().n,1);
+  const journal={id:crypto.randomUUID(),kind:"Irrigazione",event_on:"2026-11-18",note:"Privata"};
+  const journalPath=base+"specimens/"+plant.id+"/journal";
+  const createdEntry=await f.call("POST",journalPath,journal);
+  assert.equal(createdEntry.status,201);
+  assert.deepEqual((await f.call("POST",journalPath,journal)).body,createdEntry.body);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM journal_entries").get().n,1);
+  assert.equal((await f.call("POST",journalPath,{...journal,note:"Diversa"})).status,409);
+  assert.equal((await f.call("POST",base+"specimens",{...plant,display_label:"Diversa"})).status,409);
+  assert.equal((await f.call("PATCH",base+"specimens/"+plant.id,
+    {version:1,display_label:"Aggiornata"})).status,200);
+  assert.equal((await f.call("POST",base+"specimens",plant)).status,409,
+    "Una creazione precedente poi modificata non deve apparire come nuova");
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM specimen_code_reservations").get().n,1);
+});
+
+test("owner Kinde crea specie ed esemplare, con codice immutabile e catalogo segregato",async t=>{
+  const f=await fixture(t);
+  const noSession=await f.call("POST","/api/v1/admin/taxa",{name:"Avocado"}, {}, false);
+  assert.equal(noSession.status,403);
+  const newTaxon=await f.call("POST","/api/v1/admin/taxa",{name:"Avocado",category:"Fruttifere"});
+  assert.equal(newTaxon.status,201);
+  const taxonId=newTaxon.body.id;
+  assert.equal(f.sql.prepare("SELECT kind FROM taxa WHERE id=?").get(taxonId).kind,"unverified");
+  const plant=await f.call("POST","/api/v1/admin/specimens",{
+    taxon_id:taxonId,display_label:"Avocado da seme",internal_notes:"RISERVATISSIMO"});
+  assert.equal(plant.status,201);
+  assert.match(plant.body.code,/^[A-Z0-9]{6}$/);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM specimen_code_reservations").get().n,1);
+  assert.equal((await f.call("GET","/api/v1/catalog")).body.items.length,0);
+  const published=await f.call("PUT","/api/v1/admin/specimens/"+plant.body.id+"/publication",
+    {version:1,summary:"Avocado coltivato",photo_url:null});
+  assert.equal(published.status,200);
+  assert.equal(published.body.version,2);
+  const listed=await f.call("GET","/api/v1/catalog");
+  assert.equal(listed.body.items.length,1);
+  assert.equal(JSON.stringify(listed.body).includes("RISERVATISSIMO"),false);
+  const edit=await f.call("PATCH","/api/v1/admin/taxa/"+taxonId,
+    {version:1,name:"Avocado aggiornata"});
+  assert.equal(edit.status,200);
+  assert.equal((await f.call("GET","/api/v1/catalog")).body.items[0].taxon_name,"Avocado aggiornata");
+  const stale=await f.call("PATCH","/api/v1/admin/specimens/"+plant.body.id,
+    {version:1,internal_notes:"non sovrascrivere"});
+  assert.equal(stale.status,409);
+  assert.equal(f.sql.prepare("SELECT internal_notes FROM specimens WHERE id=?").get(plant.body.id).internal_notes,
+    "RISERVATISSIMO");
+  const removed=await f.call("DELETE","/api/v1/admin/specimens/"+plant.body.id+"/publication",{version:2});
+  assert.equal(removed.status,200);
+  assert.equal((await f.call("GET","/api/v1/catalog")).body.items.length,0);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM specimen_code_reservations").get().n,1);
+});
+test("valida input, origini, conflitti, associazioni cultivar e atomicità della prenotazione",async t=>{
+  const f=await fixture(t);
+  const p="/api/v1/admin/";
+  const species=await f.call("POST",p+"taxa",{name:"Passiflora"});
+  const other=await f.call("POST",p+"taxa",{name:"Altra pianta"});
+  assert.equal(species.status,201);
+  assert.equal(other.status,201);
+  assert.equal((await f.call("POST",p+"taxa",{name:"Passiflora"})).status,409);
+  assert.equal((await f.call("POST",p+"taxa",{name:" ",kind:"species"})).status,400);
+  assert.equal((await f.call("POST",p+"taxa",{name:"Valid",unexpected:true})).status,400);
+  const variety=await f.call("POST",p+"cultivars",{taxon_id:species.body.id,name:"Edulis"});
+  assert.equal(variety.status,201);
+  const found=await f.call("GET",p+"cultivars?taxon_id="+species.body.id);
+  assert.equal(found.body.items.length,1);
+  assert.equal((await f.call("POST",p+"specimens",{taxon_id:other.body.id,
+    cultivar_id:variety.body.id})).status,409);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM specimen_code_reservations").get().n,0,
+    "Failed batch must roll back reservation");
+  assert.equal((await f.call("POST",p+"specimens",{taxon_id:species.body.id,
+    cultivar_id:variety.body.id,sown_on:"2026-02-31"})).status,400);
+  assert.equal((await f.call("POST",p+"specimens",{taxon_id:species.body.id},
+    {Origin:"https://malicious.invalid"})).status,403);
+  assert.equal((await f.call("POST",p+"specimens",{taxon_id:species.body.id},
+    {"Sec-Fetch-Site":"cross-site"})).status,403);
+  const plant=await f.call("POST",p+"specimens",{taxon_id:species.body.id,cultivar_id:variety.body.id});
+  assert.equal(plant.status,201);
+  assert.equal((await f.call("PATCH",p+"specimens/"+plant.body.id,
+    {version:1,private_location:"Balcone"})).status,200);
+  assert.equal((await f.call("PATCH",p+"specimens/"+plant.body.id,
+    {version:1,private_location:"Terreno"})).status,409);
+  assert.equal((await f.call("PUT",p+"specimens/"+plant.body.id+"/publication",
+    {version:1,summary:"vecchio"})).status,409);
+  assert.equal((await f.call("PUT",p+"specimens/"+plant.body.id+"/publication",
+    {version:2,photo_url:"http://unsafe.invalid"})).status,400);
+  assert.equal((await f.call("PATCH",p+"taxa/"+species.body.id,
+    {version:1,cold_min_c:-100})).status,400);
+  assert.equal((await f.call("POST",p+"taxa",{name:"CSRF"},
+    {Origin:ORIGIN,Cookie:"__Host-piantee_session=forged"})).status,403);
+});
+
+
+test("il gestionale rende leggibili e aggiornabili i dati botanici verificati",async t=>{
+  const f=await fixture(t);
+  const base="/api/v1/admin/";
+  const species=await f.call("POST",base+"taxa",{name:"Mango",kind:"species",cold_min_c:0});
+  assert.equal(species.status,201);
+  const taxonId=species.body.id;
+  assert.equal(f.sql.prepare("SELECT kind,cold_min_c FROM taxa WHERE id=?").get(taxonId).kind,"species");
+  const hybrid=await f.call("PATCH",base+"taxa/"+taxonId,{version:1,kind:"hybrid",growth_habit:"Arboreo"});
+  assert.equal(hybrid.status,200);
+  assert.equal((await f.call("GET",base+"taxa/"+taxonId)).body.kind,"hybrid");
+  const created=await f.call("POST",base+"cultivars",{taxon_id:taxonId,name:"Kent",
+    cold_min_c:0,cold_notes:"Documentata",cold_source_url:"https://example.test/ricerca",pollination:"Da verificare"});
+  assert.equal(created.status,201);
+  const id=created.body.id;
+  const listing=await f.call("GET",base+"cultivars?taxon_id="+taxonId);
+  assert.equal(listing.status,200);
+  assert.equal(listing.body.items.length,1);
+  const entry=listing.body.items[0];
+  assert.equal(entry.pollination,"Da verificare");
+  assert.equal(entry.cold_min_c,0);
+  assert.equal(entry.cold_notes,"Documentata");
+  assert.equal(entry.cold_source_url,"https://example.test/ricerca");
+  const saved=await f.call("PATCH",base+"cultivars/"+id,{version:1,
+    pollination:"Non nota",cold_min_c:-1,cold_notes:"Nuovo riferimento",cold_source_url:null});
+  assert.equal(saved.status,200);
+  assert.equal(saved.body.version,2);
+  assert.equal((await f.call("GET",base+"cultivars?taxon_id="+taxonId)).body.items[0].cold_min_c,-1);
+  assert.equal((await f.call("GET",base+"cultivars?taxon_id="+taxonId,undefined,{},false)).status,403);
+});
