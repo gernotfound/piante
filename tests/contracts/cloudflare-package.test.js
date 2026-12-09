@@ -28,7 +28,8 @@ test("Vite usa solo la build pubblica e l'icona originali", () => {
   assert.match(vite, /\.\/cloudflare\/dist\//);
   assert.match(vite, /\.\/cloudflare\/public\//);
   assert.match(prep, /buildCloudflareSite\(\)/);
-  assert.match(prep, /copyFileSync\(join\(generated, "favicon\.svg"\)/);
+  assert.match(prep, /for \(const filename of \["favicon\.svg", "robots\.txt", "sitemap\.xml"\]\)/);
+  assert.match(prep, /copyFileSync\(join\(generated, filename\), join\(publicDir, filename\)\)/);
   assert.match(html, /src="\/app\.js" type="module"/);
   assert.doesNotMatch(vite, /src\/|root:\s*process\.cwd\(\)/);
 });
