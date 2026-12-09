@@ -1,0 +1,141 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { fixture, SITE, ISSUER, OWNER } from "./cloudflare-kinde-support.js";
+import { handleKindeAuth, verifyKindeOwner } from "../../cloudflare/worker/kinde-auth.js";
+import worker from "../../cloudflare/worker/index.js";
+
+test("Kinde: ID token con kid che contiene due punti, PKCE, nonce e owner verificati", async t => {
+  const f = await fixture(t);
+  assert.equal((await f.dispatch("/api/v1/admin/session")).status, 403);
+  const pending = await f.start();
+  const callback = await f.finish(pending);
+  assert.equal(callback.status, 303);
+  assert.equal(callback.headers.get("Location"), SITE + "/admin.html");
+  const issued = callback.headers.getSetCookie();
+  const session = issued.find(value => value.startsWith("__Host-piantee_session=")).split(";")[0];
+  assert.ok(issued.some(value => value.startsWith("__Host-piantee_flow=;")));
+  assert.match(session, /__Host-piantee_session=/);
+  assert.equal((await f.dispatch("/api/v1/admin/session", { headers: { Cookie: session } })).status, 200);
+  assert.equal((await f.dispatch("/api/v1/admin/session", {
+    headers: { "Cf-Access-Jwt-Assertion": "forged", Authorization: "Bearer forged" }
+  })).status, 403);
+  assert.deepEqual(f.count(), { tokenRequests: 1, jwksRequests: 1 });
+  const offOrigin = await f.dispatch("/api/auth/logout", { method: "POST",
+    headers: { Origin: "https://other.example.test", Cookie: session } });
+  assert.equal(offOrigin.status, 403);
+  const logout = await f.dispatch("/api/auth/logout", { method: "POST",
+    headers: { Origin: SITE, "Sec-Fetch-Site": "same-origin", Cookie: session } });
+  assert.equal(logout.status, 200);
+  assert.equal((await logout.json()).logoutUrl, ISSUER + "/logout?redirect=" +
+    encodeURIComponent(SITE + "/"));
+  assert.ok(logout.headers.getSetCookie().some(v => v.startsWith("__Host-piantee_session=;")));
+});
+
+test("Kinde: sub diverso, email non verificata e nonce errato non creano sessioni", async t => {
+  const f = await fixture(t);
+  for (const wrong of [
+    { sub: "kp_different_owner_2" }, { email_verified: false },
+    { nonce: "forged-nonce" }, { aud: "another-application" },
+    { azp: "another_application" },
+    { iss: "https://another-tenant.kinde.com" }, { exp: 1 }
+  ]) {
+    const pending = await f.start();
+    f.setClaims(wrong);
+    const callback = await f.finish(pending);
+    assert.equal(callback.status, 403);
+    assert.equal(callback.headers.get("Set-Cookie")?.includes("__Host-piantee_session="), false);
+    assert.equal((await f.dispatch("/api/v1/admin/session")).status, 403);
+  }
+  f.setClaims({});
+  f.setBadJwks(true);
+  assert.equal((await f.finish(await f.start())).status, 403);
+  f.setBadJwks(false);
+  f.setBadToken(true);
+  assert.equal((await f.finish(await f.start())).status, 403);
+  f.setBadToken(false);
+  for (const id of ["", "unexpected", "x".repeat(129)]) {
+    f.setTokenKeyId(id);
+    assert.equal((await f.finish(await f.start())).status, 403);
+  }
+});
+
+test("Kinde: state mancante o manipolato, cookie falso, origine alternativa e config assente negati", async t => {
+  const f = await fixture(t);
+  const pending = await f.start();
+  assert.equal((await f.finish(pending, "wrong-state")).status, 403);
+  // The final base64url character has unused bits; change significant HMAC bits.
+  const forgedCookie = pending.replace(/\.([A-Za-z0-9_-])/, (_, first) =>
+    "." + (first === "A" ? "B" : "A"));
+  assert.notEqual(forgedCookie, pending);
+  assert.equal((await f.finish(forgedCookie)).status, 403);
+  assert.equal((await f.dispatch("/api/auth/callback?code=abc")).status, 403);
+  assert.equal((await f.dispatch("/api/auth/login", { method: "POST" })).status, 405);
+  assert.equal((await f.dispatch("/api/auth/logout", { method: "GET" })).status, 405);
+  assert.equal((await f.dispatch("/api/auth/login?q=other")).status, 400);
+  assert.equal((await f.dispatch("/api/auth/login", {}, {})).status, 503);
+  assert.equal((await f.dispatch("/api/auth/login", {}, { ...f.env,
+    KINDE_ISSUER: "https://other.kinde.com.evil.test" })).status, 503);
+  const foreign = new Request("https://preview.example.test/api/auth/login");
+  assert.equal((await worker.fetch(foreign, f.env)).status, 403);
+  const forged = new Request(SITE + "/api/v1/admin/session", {
+    headers: { Cookie: "__Host-piantee_session=forged" }
+  });
+  assert.equal(await verifyKindeOwner(forged, f.env), false);
+  assert.equal((await handleKindeAuth(f.req("/api/auth/callback?code=a&state=s"), f.env, {
+    now: Math.floor(Date.now() / 1000) + 301
+  })).status, 403);
+});
+
+test("Kinde: il callback di una scheda obsoleta non cancella il flow della scheda nuova", async t => {
+  const f = await fixture(t);
+  const firstCookie = await f.start();
+  const firstState = f.state();
+  const newestCookie = await f.start();
+  const staleCallback = await f.finish(newestCookie, firstState);
+  assert.equal(staleCallback.status, 403);
+  assert.equal(staleCallback.headers.has("Set-Cookie"), false);
+  assert.equal((await f.finish(newestCookie)).status, 303);
+  assert.notEqual(firstCookie, newestCookie);
+});
+
+
+test("Kinde: cookie firmati scaduti, origin alternativi e D1 assente restano chiusi", async t => {
+  const f = await fixture(t);
+  const now = Math.floor(Date.now() / 1000);
+  const key = await crypto.subtle.importKey("raw", Buffer.alloc(32, 21),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const makeCookie = async payload => {
+    const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
+    const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(encoded));
+    return "__Host-piantee_session=" + encoded + "." + Buffer.from(mac).toString("base64url");
+  };
+  const good = { purpose: "session", sub: OWNER, iat: now - 2, exp: now + 600 };
+  const valid = await makeCookie(good);
+  const request = (cookie, site = SITE) => new Request(site + "/api/v1/admin/session",
+    { headers: { Cookie: cookie } });
+  assert.equal(await verifyKindeOwner(request(valid), f.env, now), true);
+  assert.equal((await f.dispatch("/api/v1/admin/session", { headers: { Cookie: valid } })).status, 200);
+  for (const payload of [
+    { ...good, purpose: "flow" },
+    { ...good, sub: "kp_another_owner_1234" },
+    { ...good, exp: now },
+    // Dispatch uses the live clock, which can cross a one-second boundary after "now".
+    { ...good, iat: now + 120 },
+    { ...good, iat: now - 3601, exp: now + 1 },
+    { ...good, iat: "not-an-integer" },
+    { ...good, exp: now + 3601 }
+  ]) {
+    const cookie = await makeCookie(payload);
+    assert.equal(await verifyKindeOwner(request(cookie), f.env, now), false);
+    assert.equal((await f.dispatch("/api/v1/admin/session", { headers: { Cookie: cookie } })).status, 403);
+  }
+  assert.equal(await verifyKindeOwner(request(valid + "; " + valid), f.env, now), false,
+    "Duplicate session cookies must fail closed");
+  assert.equal(await verifyKindeOwner(request(valid, "https://preview.example.test"), f.env, now), false);
+  assert.equal(await verifyKindeOwner(request(valid), { ...f.env,
+    KINDE_SESSION_KEY: Buffer.alloc(32, 22).toString("base64url") }, now), false);
+  assert.equal((await f.dispatch("/api/v1/admin/specimens", { headers: { Cookie: valid } })).status, 503,
+    "A valid owner without a D1 binding must receive a failure, never an empty inventory");
+  assert.equal((await f.dispatch("/api/v1/admin/specimens")).status, 403,
+    "An unauthenticated caller must not reach D1");
+});
