@@ -145,7 +145,8 @@ function renderInventory() {
       const badge=document.createElement("span");badge.className="admin-row-status";
       badge.textContent=item.published_at?"Pubblicata":"Privata";
       if(item.published_at)badge.classList.add("is-public");
-      badge.setAttribute("aria-hidden","true");
+      badge.id="admin-row-status-"+item.id;
+      button.setAttribute("aria-describedby",badge.id);
       head.append(badge);
     }
     button.append(head);
