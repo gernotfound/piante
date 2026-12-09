@@ -374,7 +374,8 @@ test("Kinde: cookie firmati scaduti, origin alternativi e D1 assente restano chi
     { ...good, purpose: "flow" },
     { ...good, sub: "kp_another_owner_1234" },
     { ...good, exp: now },
-    { ...good, iat: now + 1 },
+    // Dispatch uses the live clock, which can cross a one-second boundary after "now".
+    { ...good, iat: now + 120 },
     { ...good, iat: now - 3601, exp: now + 1 },
     { ...good, iat: "not-an-integer" },
     { ...good, exp: now + 3601 }
