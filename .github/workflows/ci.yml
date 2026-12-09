@@ -206,15 +206,19 @@ jobs:
             echo "::notice::Main avanzato: questa versione non viene pubblicata."
             exit 0
           fi
-          if ! git diff --quiet 1713e028576b7ae9c08dfebb12ccc4659f16a6dc "$GITHUB_SHA" -- cloudflare/migrations; then
+          # Compare the exact verified migration tree, independently of squash-merge ancestry.
+          verified_migrations_tree="a292abc0312239b2af4138e27197eed9610a9a35"
+          if [[ "$(git rev-parse --verify "${GITHUB_SHA}:cloudflare/migrations")" != "$verified_migrations_tree" ]]; then
             echo "::error::Schema modificato rispetto al D1 verificato. Richiesta validazione esplicita delle migration prima del rilascio."
             exit 1
           fi
           previous="$(node scripts/verify-live-release.mjs preflight)"
           if [[ "$GITHUB_EVENT_NAME" != "workflow_dispatch" && "$previous" =~ ^[0-9a-f]{40}$ ]] &&
              git cat-file -e "$previous^{commit}" 2>/dev/null &&
-             git diff --quiet "$previous" "$GITHUB_SHA" -- cloudflare/site cloudflare/worker cloudflare/migrations cloudflare.config.ts vite.config.mjs scripts/build-cloudflare-site.mjs scripts/prepare-cloudflare-cf.mjs scripts/assemble-cloudflare-output.mjs package.json package-lock.json favicon.svg .github/workflows/ci.yml scripts/verify-live-release.mjs; then
-            echo "::notice::La versione applicativa live è invariata. Nessun nuovo deployment."
+             git diff --quiet "$previous" "$GITHUB_SHA" -- cloudflare/site cloudflare/worker cloudflare/migrations cloudflare.config.ts vite.config.mjs scripts/build-cloudflare-site.mjs scripts/prepare-cloudflare-cf.mjs scripts/assemble-cloudflare-output.mjs package.json package-lock.json favicon.svg .github/workflows/ci.yml scripts/verify-live-release.mjs scripts/live-release-identity.mjs; then
+            # A matching version annotation alone does not establish that the earlier smoke passed.
+            GITHUB_SHA="$previous" node scripts/verify-live-release.mjs postdeploy
+            echo "::notice::La versione applicativa live è invariata e gli asset sono verificati. Nessun nuovo deployment."
             exit 0
           fi
           mode="$(node -p "require('./.cloudflare/output/v1/config.json').buildContext?.mode ?? ''")"

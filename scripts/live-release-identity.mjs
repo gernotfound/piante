@@ -11,3 +11,25 @@ export async function awaitPublishedVersion(readVersion, sha, sleep = ms =>
   }
   throw new Error("Versione live non riconducibile allo SHA verificato");
 }
+
+// Provider deployment metadata and the asset edge can become consistent at different times.
+// Retry the public smoke for a bounded period, never accept a different active version or
+// weaken the digest check. Revalidate provider bindings and routing before/after the smoke.
+export async function verifyPublishedSmoke(readVersion,id,sha,smoke,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))){
+  const delays=[5000,10000,15000,30000];
+  async function check(){
+    const version=await readVersion(),annotations=version?.annotations||{};
+    if(version?.id!==id||!(annotations["workers/commit_sha"]===sha||
+      annotations["workers/message"]==="Piantee main "+sha))
+      throw Error("Versione live cambiata durante la verifica degli asset");
+  }
+  for(let attempt=0;;attempt++){
+    await check();
+    try{await smoke();}
+    catch(error){
+      if(attempt===delays.length)throw error;
+      await sleep(delays[attempt]);continue;
+    }
+    await check();return;
+  }
+}
