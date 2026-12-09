@@ -196,7 +196,20 @@ async function api(path, options) {
     cache: "no-store", headers: { Accept: "application/json", ...(options?.headers || {}) } });
   if (!response.ok) {
     if (response.status === 403) {
-      if (authenticated && path.startsWith("/api/v1/admin/")) sessionExpired();
+      if (authenticated && path.startsWith("/api/v1/admin/")) {
+        // A CSRF or route rejection can also be 403: only a failed session
+        // read-back justifies hiding an otherwise valid owner's draft.
+        let stillValid = false;
+        try {
+          const check = await fetch("/api/v1/admin/session", {
+            credentials: "same-origin", cache: "no-store",
+            headers: { Accept: "application/json" }
+          });
+          stillValid = check.ok && (await check.json())?.authenticated === true;
+        } catch { /* An uncertain session must not unlock admin controls. */ }
+        if (stillValid) throw new Error("request_forbidden");
+        sessionExpired();
+      }
       throw new Error("access_denied");
     }
     if (response.status === 409) throw new Error("conflict");
@@ -290,6 +303,7 @@ async function loadPage() {
   } catch (error) {
     if (stamp === generation) {
       message(error.message === "access_denied" ? "Sessione scaduta: recupera l'accesso senza ricaricare." :
+        error.message === "request_forbidden" ? "Richiesta non consentita; la sessione è ancora valida." :
         "Il database non è disponibile. Riprova.");
       more.textContent = "Riprova";
       more.hidden = false;
