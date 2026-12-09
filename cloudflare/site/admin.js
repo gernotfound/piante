@@ -70,8 +70,10 @@ $("dashboard-add-specimen").addEventListener("click", () => {
   if (panel === "create") chooseCreate("specimen-create");
 });
 $("inventory-new").addEventListener("click", () => {
+  const createId = selected === "taxa" ? "taxon-create" :
+    selected === "seed-lots" ? "lot-create" : "specimen-create";
   showPanel("create");
-  if (panel === "create") chooseCreate("specimen-create");
+  if (panel === "create") chooseCreate(createId);
 });
 
 async function loadDashboard() {
@@ -365,6 +367,8 @@ function selectType(type, preserveDetail = false) {
   }
   $("admin-list-title").textContent = type === "taxa" ? "Specie e cultivar" :
     type === "seed-lots" ? "Lotti di semina" : "Le mie piante";
+  $("inventory-new").textContent = type === "taxa" ? "Nuova specie" :
+    type === "seed-lots" ? "Nuovo lotto" : "Nuova pianta";
   more.hidden = true;
   loadPage();
 }
