@@ -33,6 +33,15 @@
       <p>Questa area è riservata all'unico amministratore.</p>
       <a class="button button-primary" href="/api/auth/login">Accedi con Kinde</a>
     </section>
+    <section id="admin-reauth" hidden aria-labelledby="reauth-title">
+      <h2 id="reauth-title">Sessione scaduta</h2>
+      <p>Le modifiche non salvate restano in questa scheda. Apri un nuovo accesso in un'altra scheda, poi torna qui per verificare la sessione. Non ricaricare la pagina.</p>
+      <div class="admin-reauth-actions">
+        <a class="button button-primary" href="/api/auth/login" target="_blank" rel="noopener noreferrer">Accedi in un'altra scheda</a>
+        <button type="button" class="button button-secondary" id="reauth-check">Verifica nuovo accesso</button>
+      </div>
+      <p id="reauth-status" role="status" aria-live="polite"></p>
+    </section>
     <section id="admin-owner" hidden aria-label="Inventario privato">
       <nav class="admin-navigation" aria-label="Gestionale">
         <button type="button" id="show-dashboard" aria-pressed="false" class="button button-secondary"><span>Panoramica</span></button>

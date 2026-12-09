@@ -139,3 +139,29 @@ test("Kinde: cookie firmati scaduti, origin alternativi e D1 assente restano chi
   assert.equal((await f.dispatch("/api/v1/admin/specimens")).status, 403,
     "An unauthenticated caller must not reach D1");
 });
+
+test("Kinde: callback browser fallito recupera senza URL OAuth e senza invalidare altri flow", async t => {
+  const f = await fixture(t);
+  const oldFlow = await f.start();
+  const firstState = f.state();
+  const newestFlow = await f.start();
+  const newestState = f.state();
+  const stale = await f.dispatch("/api/auth/callback?code=unused-code&state=" + firstState, {
+    headers: { Cookie: newestFlow, Accept: "text/html" }
+  });
+  assert.equal(stale.status, 303);
+  assert.equal(stale.headers.get("Location"), SITE + "/admin.html?auth=failed");
+  assert.equal(stale.headers.get("Set-Cookie"), null, "A stale tab must not erase the current login flow");
+  assert.equal(stale.headers.get("Location").includes("unused-code"), false);
+  assert.notEqual(oldFlow, newestFlow);
+
+  const refused = await f.dispatch("/api/auth/callback?error=access_denied&state=" + newestState, {
+    headers: { Cookie: newestFlow, Accept: "text/html" }
+  });
+  assert.equal(refused.status, 303);
+  assert.equal(refused.headers.get("Location"), SITE + "/admin.html?auth=failed");
+  assert.ok(refused.headers.getSetCookie().some(c => c.startsWith("__Host-piantee_flow=;")));
+  assert.ok(!refused.headers.getSetCookie().some(c => c.startsWith("__Host-piantee_session=")));
+
+  assert.equal((await f.finish(await f.start())).status, 303, "A fresh code and PKCE flow recovers");
+});

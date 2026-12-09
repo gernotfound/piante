@@ -216,7 +216,10 @@ export async function handleKindeAuth(request, env, {
   const invalid = (reason, clearFlow = true) => {
     // Fixed, non-identifying failure categories support live diagnosis without OAuth material.
     console.warn(JSON.stringify({ event: "piantee_kinde_callback_rejected", reason }));
-    const response = json("authentication_failed", 403);
+    // Browser callbacks must leave OAuth code/state behind without retrying a one-use code.
+    // API clients keep the existing 403 JSON contract for diagnostics and tests.
+    const response = request.headers.get("Accept")?.includes("text/html")
+      ? redirect(cfg.site + "/admin.html?auth=failed") : json("authentication_failed", 403);
     if (clearFlow) response.headers.append("Set-Cookie", cookie(FLOW, "", 0));
     return response;
   };

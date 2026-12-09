@@ -157,3 +157,144 @@ test("admin mobile: aggiunta specie e pianta, reazione a conflitto senza perdere
 });
 
 
+
+test("owner: sessione scaduta durante un POST mantiene la bozza e richiede recupero esplicito", async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 700 } });
+  let active = true, attempts = 0, firstId;
+  const failures = [];
+  page.on("pageerror", error => failures.push(error.message));
+  try {
+    await page.route("**/api/v1/admin/session", route =>
+      route.fulfill(active ? json({ authenticated: true }) : json({ error: { code: "forbidden" } }, 403)));
+    await page.route("**/api/v1/admin/specimens?*", route =>
+      route.fulfill(json({ items: [], nextCursor: null })));
+    await page.route("**/api/v1/admin/taxa?*", route =>
+      route.fulfill(json({ items: [], nextCursor: null })));
+    await page.route("**/api/v1/admin/taxa", route => {
+      attempts++;
+      const data = route.request().postDataJSON();
+      if (attempts === 1) {
+        firstId = data.id;
+        active = false;
+        return route.fulfill(json({ error: { code: "forbidden" } }, 403));
+      }
+      assert.equal(data.id, firstId, "A session refresh must not create another operation");
+      assert.equal(data.name, "Mango");
+      return route.fulfill(json({ id: data.id, version: 1 }, 201));
+    });
+
+    await page.goto(url + "/admin.html");
+    await page.getByText("Accesso verificato.").waitFor();
+    await page.getByRole("button", { name: "Aggiungi", exact: true }).click();
+    await page.locator('[data-create="taxon-create"]').click();
+    await page.getByLabel("Nome comune").fill("Mango");
+    await page.getByRole("button", { name: "Salva specie" }).click();
+    await page.getByRole("heading", { name: "Sessione scaduta" }).waitFor();
+    assert.equal(await page.locator("#admin-owner").isVisible(), false);
+    assert.equal(await page.getByLabel("Nome comune").inputValue(), "Mango");
+    assert.equal(attempts, 1);
+    const link = page.getByRole("link", { name: "Accedi in un'altra scheda" });
+    assert.equal(await link.getAttribute("target"), "_blank");
+    assert.equal(await link.getAttribute("href"), "/api/auth/login");
+    assert.match(await link.getAttribute("rel"), /noopener/);
+    await page.getByRole("button", { name: "Verifica nuovo accesso" }).click();
+    await page.getByText(/La nuova sessione non è ancora attiva/).waitFor();
+    assert.equal(attempts, 1, "Failed recheck must not repeat a POST");
+    active = true;
+    await page.getByRole("button", { name: "Verifica nuovo accesso" }).click();
+    await page.getByText(/Accesso ripristinato/).waitFor();
+    assert.equal(await page.getByLabel("Nome comune").inputValue(), "Mango");
+    assert.equal(attempts, 1, "Successful recheck must not submit a draft automatically");
+    await page.getByRole("button", { name: "Salva specie" }).click();
+    await page.getByText("Salvato correttamente.").waitFor();
+    assert.equal(attempts, 2);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    assert.deepEqual(failures, []);
+  } finally { await page.close(); }
+});
+
+test("logout: risposta persa dopo cancellazione cookie non lascia il gestionale aperto", async () => {
+  const page = await browser.newPage();
+  let active = true;
+  try {
+    await page.route("**/api/v1/admin/session", route =>
+      route.fulfill(active ? json({ authenticated: true }) : json({ error: { code: "forbidden" } }, 403)));
+    await page.route("**/api/v1/admin/specimens?*", route =>
+      route.fulfill(json({ items: [], nextCursor: null })));
+    await page.route("**/api/auth/logout", route => {
+      active = false;
+      return route.fulfill(json({ error: { code: "service_unavailable" } }, 503));
+    });
+    await page.goto(url + "/admin.html");
+    await page.getByText("Accesso verificato.").waitFor();
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: "Esci" }).click();
+    await page.getByText(/Sessione Piantee terminata; uscita da Kinde non confermata/).waitFor();
+    assert.equal(await page.locator("#admin-owner").isVisible(), false);
+    assert.equal(await page.locator("#admin-guest").isVisible(), true);
+  } finally { await page.close(); }
+});
+
+test("logout: destinazione Kinde inattesa non consente redirect esterno o riapertura owner", async () => {
+  const page = await browser.newPage();
+  try {
+    await page.route("**/api/v1/admin/session", route =>
+      route.fulfill(json({ authenticated: true })));
+    await page.route("**/api/v1/admin/specimens?*", route =>
+      route.fulfill(json({ items: [], nextCursor: null })));
+    await page.route("**/api/auth/logout", route =>
+      route.fulfill(json({ logoutUrl: "https://not-kinde.example/logout?redirect=https://evil.example" })));
+    await page.goto(url + "/admin.html");
+    await page.getByText("Accesso verificato.").waitFor();
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: "Esci" }).click();
+    await page.getByText(/Sessione Piantee terminata; uscita da Kinde non confermata/).waitFor();
+    assert.equal(new URL(page.url()).origin, url);
+    assert.equal(await page.locator("#admin-owner").isVisible(), false);
+  } finally { await page.close(); }
+});
+
+test("owner: errore OAuth nel browser mostra solo un nuovo login e rimuove il marker URL", async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 640 } });
+  try {
+    await page.route("**/api/v1/admin/session", route =>
+      route.fulfill(json({ error: { code: "forbidden" } }, 403)));
+    await page.goto(url + "/admin.html?auth=failed");
+    await page.getByText("Accesso non completato. Riprova con Kinde.").waitFor();
+    assert.equal(new URL(page.url()).search, "");
+    assert.equal(await page.locator("#admin-owner").isVisible(), false);
+    assert.equal(await page.locator("#admin-reauth").isVisible(), false);
+    assert.equal(await page.getByRole("link", { name: "Accedi con Kinde" }).getAttribute("href"),
+      "/api/auth/login");
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  } finally { await page.close(); }
+});
+
+test("owner: 403 della scrittura con sessione ancora valida non forza un nuovo login", async () => {
+  const page = await browser.newPage();
+  let checked = 0;
+  try {
+    await page.route("**/api/v1/admin/session", route => {
+      checked++;
+      return route.fulfill(json({ authenticated: true }));
+    });
+    await page.route("**/api/v1/admin/specimens?*", route =>
+      route.fulfill(json({ items: [], nextCursor: null })));
+    await page.route("**/api/v1/admin/taxa?*", route =>
+      route.fulfill(json({ items: [], nextCursor: null })));
+    await page.route("**/api/v1/admin/taxa", route =>
+      route.fulfill(json({ error: { code: "forbidden" } }, 403)));
+
+    await page.goto(url + "/admin.html");
+    await page.getByText("Accesso verificato.").waitFor();
+    await page.getByRole("button", { name: "Aggiungi", exact: true }).click();
+    await page.locator('[data-create="taxon-create"]').click();
+    await page.getByLabel("Nome comune").fill("Guava");
+    await page.getByRole("button", { name: "Salva specie" }).click();
+    await page.getByText(/Richiesta rifiutata con sessione ancora valida/).waitFor();
+    assert.equal(await page.locator("#admin-owner").isVisible(), true);
+    assert.equal(await page.locator("#admin-reauth").isVisible(), false);
+    assert.equal(await page.getByLabel("Nome comune").inputValue(), "Guava");
+    assert.ok(checked >= 2, "Read-back distinguishes authorization from expired authentication");
+  } finally { await page.close(); }
+});
