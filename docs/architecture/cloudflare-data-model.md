@@ -17,7 +17,7 @@
 | `public_listings` | Atto esplicito di pubblicazione e relativo riepilogo/foto |
 | `public_catalog` | **Vista SQL pubblica** limitata ai campi consentiti; esclude lotto, provenienza, posizione, note interne e diario |
 
-**Schema predisposto ≠ funzione disponibile:** `taxon_aliases` e le due tabelle dei mesi di raccolta non sono esposte attualmente da route di ricerca/filtri pubblici, né sono gestite dai percorsi di modifica CRUD attuali. L'API pubblica ricerca soltanto nome, nome scientifico, cultivar e codice, con filtro per categoria. Non promettere sinonimi, impollinazione, raccolta o idoneità al vaso come filtri già operativi.
+**Schema predisposto ≠ funzione disponibile:** `taxon_aliases` e le due tabelle dei mesi di raccolta non sono esposte attualmente da route di ricerca/filtri pubblici, né sono gestite dai percorsi di modifica CRUD attuali. La ricerca pubblica usa nome, nome scientifico, cultivar e codice, con filtri `category` e `pollination=autofertile|incrociata` (dichiarazione testuale esplicita, senza deduzione botanica). **Non** sono ancora disponibili filtri per sinonimi, mesi di raccolta o idoneità al vaso.
 
 Campi botanici o agronomici non verificati rimangono `NULL`; `taxa.kind='unverified'` permette di creare un profilo senza inventare la specie. La registrazione manuale di cultivar, temperatura minima o impollinazione richiede evidenza adeguata; una fonte per la rusticità non deve diventare automaticamente una promessa commerciale. Questo è un vincolo editoriale: il Worker valida tipo/intervallo di `cold_min_c` e formato HTTPS di `cold_source_url`, ma **non** impone che la fonte sia compilata insieme al valore.
 
@@ -28,7 +28,7 @@ Campi botanici o agronomici non verificati rimangono `NULL`; `taxa.kind='unverif
 - Il diario è immutabile: una pianta con eventi non può essere eliminata mediante i percorsi SQL previsti. La futura eliminazione richiede una decisione esplicita che eviti la perdita di osservazioni.
 - Aggiornamenti gestionali con `version`/CAS: se `UPDATE ... WHERE version=?` cambia zero righe, il Worker deve distinguere conflitto e record mancante. `0002_publication_version.sql` aggiorna anche la versione dell'esemplare alla pubblicazione/ritiro. Il trigger SQL del ritiro scrive `OLD.updated_at` e può retrodatare l'inventario: il Worker deve ripristinare il timestamp coerente **nello stesso batch D1**, solo dopo un DELETE riuscito ([PR #95](https://github.com/gernotfound/piante/pull/95)). Conservare tale invariante quando cambiano trigger, ordinamenti o cursori.
 - La vista `public_catalog` riflette i profili tramite join; il ritiro elimina la riga pubblica, e le risposte API sono `no-store`. L'API pubblica usa query parametrizzate e una seconda allowlist di serializzazione.
-- Filtri e ricerche correnti usano `LIKE` con wildcard escapate, filtro categoria `NOCASE` ASCII e paginazione keyset. Per dataset molto più grandi verificare il piano di query; FTS5 non è in uso.
+- Filtri e ricerche correnti usano `LIKE` con wildcard escapate, categoria `NOCASE` ASCII, dichiarazioni esatte di impollinazione (cultivar prevalente, senza ereditarietà se non dichiarata) e paginazione keyset. Per dataset molto più grandi verificare il piano di query; FTS5 non è in uso.
 
 ## Verifiche e operazioni remote
 
