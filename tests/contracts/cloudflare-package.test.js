@@ -47,6 +47,8 @@ function buildFixture() {
     ["workers/default/assets/admin.html", "<html>admin</html>"],
     ["workers/default/assets/assets/admin-123abc.js", "export {};"],
     ["workers/default/assets/favicon.svg", "<svg></svg>"],
+    ["workers/default/assets/robots.txt", "User-agent: *"],
+    ["workers/default/assets/sitemap.xml", "<urlset/>"],
     ["workers/default/assets/assets/index-123abc.js", "export {};"],
     ["workers/default/assets/assets/styles-123abc.css", "body {}"]
   ];

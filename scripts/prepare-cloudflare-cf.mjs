@@ -6,7 +6,7 @@ import { buildCloudflareSite } from "./build-cloudflare-site.mjs";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const generated = join(root, "cloudflare", "dist");
 const publicDir = join(root, "cloudflare", "public");
-const expected = ["admin.html", "admin.js", "app.js", "favicon.svg", "index.html", "styles.css"];
+const expected = ["admin.html", "admin.js", "app.js", "favicon.svg", "index.html", "robots.txt", "sitemap.xml", "styles.css"];
 
 const files = buildCloudflareSite();
 if (JSON.stringify(files) !== JSON.stringify(expected)) {
@@ -19,4 +19,6 @@ if (existsSync(publicDir)) {
   rmSync(publicDir, { recursive: true, force: true });
 }
 mkdirSync(publicDir);
-copyFileSync(join(generated, "favicon.svg"), join(publicDir, "favicon.svg"));
+for (const filename of ["favicon.svg", "robots.txt", "sitemap.xml"]) {
+  copyFileSync(join(generated, filename), join(publicDir, filename));
+}
