@@ -300,15 +300,15 @@ test("filtro freddo: confronto inclusivo, zero e dichiarazioni cultivar non ered
       return out.body.items.map(item => item.id);
     };
     assert.deepEqual(await ids("cold_at_c=-10"), ["plant-001"]);
-    assert.deepEqual(await ids("cold_at_c=-5"), ["plant-001", "plant-003", "plant-000"]);
-    assert.deepEqual(await ids("cold_at_c=0"), ["plant-001", "plant-003", "plant-000"]);
-    assert.deepEqual(await ids("cold_at_c=-5.00"), ["plant-001", "plant-003", "plant-000"]);
+    assert.deepEqual(await ids("cold_at_c=-5"), ["plant-001", "plant-000", "plant-003"]);
+    assert.deepEqual(await ids("cold_at_c=0"), ["plant-001", "plant-000", "plant-003"]);
+    assert.deepEqual(await ids("cold_at_c=-5.00"), ["plant-001", "plant-000", "plant-003"]);
     assert.deepEqual(await ids("cold_at_c=-6"), ["plant-001"]);
-    assert.deepEqual(await ids("cold_at_c=-5&q=Pianta"), ["plant-001", "plant-003", "plant-000"]);
+    assert.deepEqual(await ids("cold_at_c=-5&q=Pianta"), ["plant-001", "plant-000", "plant-003"]);
     sql.prepare("UPDATE taxa SET cold_min_c=0 WHERE id='taxon-1'").run();
     assert.deepEqual(await ids("cold_at_c=-5"), ["plant-001"],
       "Lo zero è un valore dichiarato, non un campo assente");
-    assert.deepEqual(await ids("cold_at_c=0"), ["plant-001", "plant-003", "plant-000"]);
+    assert.deepEqual(await ids("cold_at_c=0"), ["plant-001", "plant-000", "plant-003"]);
     sql.prepare("DELETE FROM public_listings WHERE specimen_id='plant-001'").run();
     assert.deepEqual(await ids("cold_at_c=-10"), [], "La ricerca non include i record ritirati");
   } finally { close(); }
