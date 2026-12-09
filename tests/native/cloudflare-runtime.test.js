@@ -29,8 +29,8 @@ function simulator({ withDb = true, owner = false, fetchMock } = {}) {
   });
 }
 
-async function setup(t, { withDb = true, owner = false } = {}) {
-  const worker = simulator({ withDb, owner });
+async function setup(t, { withDb = true, owner = false, fetchMock } = {}) {
+  const worker = simulator({ withDb, owner, fetchMock });
   t.after(() => worker.dispose());
   if (!withDb) return { worker };
   const db = await worker.getD1Database("DB");
@@ -344,8 +344,7 @@ test("workerd + D1: il ritiro aggiorna il timestamp senza rompere CAS o paginazi
 test("workerd: login Kinde mockato con verifica firma e limite risposta token reale", async t => {
   const fetchMock = createFetchMock();
   fetchMock.disableNetConnect();
-  const worker = simulator({ withDb: false, owner: true, fetchMock });
-  t.after(() => worker.dispose());
+  const { worker, db } = await setup(t, { owner: true, fetchMock });
   const issuer = "https://piantee-native.kinde.com", site = "https://piantee.example.test";
   const origin = fetchMock.get(issuer);
   const key = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048,
@@ -381,5 +380,29 @@ test("workerd: login Kinde mockato con verifica firma e limite risposta token re
   assert.equal(accepted.status, 303);
   const session = accepted.headers.getSetCookie().find(c => c.startsWith("__Host-piantee_session="));
   assert.ok(session);
-  assert.equal((await get(worker, "/api/v1/admin/session", { headers: { Cookie: session.split(";")[0] } })).status, 200);
+  const cookie = session.split(";")[0];
+  assert.equal((await get(worker, "/api/v1/admin/session", { headers: { Cookie: cookie } })).status, 200);
+  const post = (path, data, extra = {}) => get(worker, path, {
+    method: "POST",
+    headers: { Cookie: cookie, Origin: site, "Content-Type": "application/json", ...extra },
+    body: JSON.stringify(data)
+  });
+  const denied = await post("/api/v1/admin/taxa", { name: "Non deve essere creata" },
+    { Origin: "https://other.example.test" });
+  assert.equal(denied.status, 403);
+  const taxon = await post("/api/v1/admin/taxa", { name: "Specie di prova" });
+  assert.equal(taxon.status, 201);
+  const plant = await post("/api/v1/admin/specimens", { taxon_id: taxon.body.id,
+    internal_notes: "NOTA PRIVATA" });
+  assert.equal(plant.status, 201);
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM specimens").first()).n, 1);
+  assert.equal((await get(worker, "/api/v1/catalog")).body.items.length, 0,
+    "Il CRUD autenticato non rende pubbliche le note prima della pubblicazione");
+  assert.equal((await get(worker, "/api/v1/admin/specimens", { headers: { Cookie: cookie } })).body.items[0].id,
+    plant.body.id);
+  const logout = await get(worker, "/api/auth/logout", { method: "POST",
+    headers: { Cookie: cookie, Origin: site } });
+  assert.equal(logout.status, 200);
+  assert.ok(logout.headers.getSetCookie().some(c => c.startsWith("__Host-piantee_session=;")));
+  assert.equal((await get(worker, "/api/v1/admin/session")).status, 403);
 });
