@@ -10,8 +10,12 @@ const ROOT = new URL("../../", import.meta.url);
 const SOURCES = {
   "index.html": "cloudflare/site/index.html",
   "admin.html": "cloudflare/site/admin.html",
+  "admin.css": "cloudflare/site/admin.css",
   "admin.js": "cloudflare/site/admin.js",
+  "admin-details.js": "cloudflare/site/admin-details.js",
+  "admin-editor.js": "cloudflare/site/admin-editor.js",
   "app.js": "cloudflare/site/app.js",
+  "catalog-view.js": "cloudflare/site/catalog-view.js",
   "styles.css": "cloudflare/site/styles.css",
   "favicon.svg": "favicon.svg",
   "robots.txt": "cloudflare/site/robots.txt",
@@ -88,6 +92,41 @@ test("tutte le risorse statiche HTML hanno un asset pubblicato e non importano F
   assert.match(css, /prefers-reduced-motion/);
   assert.match(js, /\/api\/v1\/catalog/);
   assert.doesNotMatch(js, /innerHTML\s*=/);
+});
+
+test("i moduli dei dettagli e scritture amministrative sono importati solo dall’entrypoint owner", () => {
+  const entry = read("cloudflare/site/admin.js");
+  const details = read("cloudflare/site/admin-details.js");
+  const editor = read("cloudflare/site/admin-editor.js");
+  assert.match(entry, /import \{ createAdminDetails \} from "\.\/admin-details\.js"/);
+  assert.match(details, /export function createAdminDetails/);
+  assert.match(entry, /import \{ createAdminEditor \} from "\.\/admin-editor\.js"/);
+  assert.match(editor, /export function createAdminEditor/);
+  assert.doesNotMatch(read("cloudflare/site/app.js"), /admin-(?:editor|details)/);
+});
+
+test("gli stili del gestionale non vengono caricati nella vetrina e le regole pubbliche restano disponibili", () => {
+  const adminHtml = read("cloudflare/site/admin.html");
+  const publicHtml = read("cloudflare/site/index.html");
+  const publicCss = read("cloudflare/site/styles.css");
+  const adminCss = read("cloudflare/site/admin.css");
+  assert.match(adminHtml, /href="\/styles\.css">\s*<link rel="stylesheet" href="\/admin\.css"/);
+  assert.doesNotMatch(publicHtml, /admin\.css/);
+  for (const rule of [".intro", ".intro-link", ".plant-category", ".plant-content, .dialog-body"]) {
+    assert.ok(publicCss.includes(rule), "Regola pubblica mancante: " + rule);
+  }
+  assert.doesNotMatch(publicCss, /\.admin-(?:shell|navigation|workspace|form)/);
+  assert.match(adminCss, /\.admin-navigation/);
+  assert.doesNotMatch(adminCss, /^(?:\.intro|\.plant-category|\.plant-content)\b/m);
+});
+
+test("catalogo pubblico: markup generato in un modulo esplicito senza inserire HTML non fidato", () => {
+  const app = read("cloudflare/site/app.js");
+  const view = read("cloudflare/site/catalog-view.js");
+  assert.match(app, /import \{[^}]*plantCard[^}]*\} from "\.\/catalog-view\.js"/);
+  assert.match(view, /function plantCard\(record, onDetails\)/);
+  assert.doesNotMatch(view + app, /innerHTML\s*=|outerHTML\s*=|insertAdjacentHTML\s*\(/);
+  assert.match(view, /\.textContent\s*=/);
 });
 
 test("script e source map backend, segreti e DB sono esclusi dalla vetrina", () => {

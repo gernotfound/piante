@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { Miniflare } from "miniflare";
+
+const workerPath = fileURLToPath(new URL("../../cloudflare/worker/index.js", import.meta.url));
+const schema = readFileSync(new URL("../../cloudflare/migrations/0001_initial.sql", import.meta.url), "utf8") + "\n" +
+  readFileSync(new URL("../../cloudflare/migrations/0002_publication_version.sql", import.meta.url), "utf8");
+const NOW = "2026-11-13T10:00:00.000Z";
+
+function simulator({ withDb = true, owner = false, fetchMock } = {}) {
+  return new Miniflare({
+    scriptPath: workerPath,
+    modules: true,
+    modulesRules: [{ type: "ESModule", include: ["**/*.js"] }],
+    // The pinned stable workerd build supports dates up to 2026-08-06.
+    compatibilityDate: "2026-08-06",
+    ...(fetchMock ? { fetchMock } : {}),
+    ...(withDb ? { d1Databases: { DB: "00000000-0000-4000-8000-000000000047" } } : {}),
+    ...(owner ? { bindings: {
+      KINDE_ISSUER: "https://piantee-native.kinde.com",
+      KINDE_SITE_ORIGIN: "https://piantee.example.test",
+      KINDE_CLIENT_ID: "piantee-native",
+      KINDE_CLIENT_SECRET: "synthetic-client-secret",
+      KINDE_OWNER_SUB: "kp_native_owner12345",
+      KINDE_SESSION_KEY: Buffer.alloc(32, 13).toString("base64url")
+    } } : {})
+  });
+}
+
+export async function setup(t, { withDb = true, owner = false, fetchMock } = {}) {
+  const worker = simulator({ withDb, owner, fetchMock });
+  t.after(() => worker.dispose());
+  if (!withDb) return { worker };
+  const db = await worker.getD1Database("DB");
+  // D1.exec interprets multiline statements as separate queries. The v1
+  // migration contains only top-level CREATE TABLE/INDEX/TRIGGER/VIEW statements.
+  // Prepare each complete statement without modifying the source migration.
+  const executable = schema.split(/\r?\n/)
+    .filter(line => !line.trimStart().startsWith("--")).join("\n");
+  const statements = executable.split(/(?=^CREATE (?:TABLE|INDEX|TRIGGER|VIEW)\b)/gm)
+    .map(statement => statement.trim()).filter(Boolean);
+  assert.equal(statements.length, 27, "Review the loader when migration v1 changes");
+  assert.ok(statements.every(statement => /^CREATE (?:TABLE|INDEX|TRIGGER|VIEW)\b/.test(statement)
+    && statement.endsWith(";")), "Unexpected SQL in initial migration");
+  const applied = await db.batch(statements.map(statement =>
+    db.prepare(statement.replace(/\r?\n/g, " "))));
+  assert.equal(applied.length, statements.length);
+  assert.ok(applied.every(result => result.success === true));
+  return { worker, db };
+}
+
+export async function get(worker, path, init) {
+  const response = await worker.dispatchFetch("https://piantee.example.test" + path, init);
+  return { status: response.status, headers: response.headers, body: await response.json() };
+}
+
+export async function ownerSessionCookie() {
+  const now = Math.floor(Date.now() / 1000);
+  const payload = Buffer.from(JSON.stringify({ purpose: "session",
+    sub: "kp_native_owner12345", iat: now - 2, exp: now + 600 })).toString("base64url");
+  const key = await crypto.subtle.importKey("raw", Buffer.alloc(32, 13),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
+  return "__Host-piantee_session=" + payload + "." + Buffer.from(sig).toString("base64url");
+}
+
+export async function seed(db) {
+  const tables = [
+    ["taxon-1", "Pianta_%!", "pianta-1", "Fruttifere"],
+    ["taxon-2", "Pianta privata", "pianta-2", "SEGRETO"],
+    ["taxon-3", "Seconda pianta", "pianta-3", "fruttifere"]
+  ];
+  const statements = [];
+  for (let i = 0; i < tables.length; i++) {
+    const [id, name, key, category] = tables[i];
+    const specimenId = "plant-" + String(i + 1);
+    const code = "T" + String(i + 1).padStart(5, "0");
+    statements.push(
+      db.prepare("INSERT INTO taxa (id,kind,name,name_key,category,created_at,updated_at) VALUES (?,'unverified',?,?,?,?,?)")
+        .bind(id, name, key, category, NOW, NOW),
+      db.prepare("INSERT INTO specimen_code_reservations (code,specimen_id,reserved_at) VALUES (?,?,?)")
+        .bind(code, specimenId, NOW),
+      db.prepare("INSERT INTO specimens (id,taxon_id,code,internal_notes,created_at,updated_at) VALUES (?,?,?,?,?,?)")
+        .bind(specimenId, id, code, "NOTE_PRIVATE_CONFIDENTIAL", NOW, NOW)
+    );
+    if (i !== 1) {
+      statements.push(
+        db.prepare("INSERT INTO public_listings (specimen_id,summary,published_at,updated_at) VALUES (?,?,?,?)")
+          .bind(specimenId, "Pubblicata", NOW, NOW)
+      );
+    }
+  }
+  const result = await db.batch(statements);
+  assert.equal(result.length, statements.length);
+  assert.ok(result.every(item => item.success === true));
+}

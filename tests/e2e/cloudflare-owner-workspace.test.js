@@ -1,0 +1,143 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { browser, url, specimen, json, registerTestEnvironment } from "./support.js";
+
+registerTestEnvironment();
+
+test("gestionale responsive: pannelli, bozze, filtri locali, dashboard e modifica cultivar",async()=>{
+  const page=await browser.newPage({viewport:{width:320,height:740}});
+  const plants=[{id:"p1",display_label:"Avocado",taxon_name:"Avocado",code:"ABC123",published_at:null,version:1},
+    {id:"p2",display_label:"Mango",taxon_name:"Mango",code:"DEF456",published_at:"2026-11-18T12:00:00Z",version:1}];
+  let cultivarVersion=1;
+  try{
+    await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
+    await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:plants,nextCursor:null})));
+    await page.route("**/api/v1/admin/taxa?*",route=>route.fulfill(json({items:[{id:"t1",name:"Avocado",version:1}],nextCursor:null})));
+    await page.route("**/api/v1/admin/taxa/t1",route=>route.fulfill(json({id:"t1",name:"Avocado",kind:"species",version:1,growth_habit:"Arboreo",cold_min_c:0})));
+    await page.route("**/api/v1/admin/cultivars?*",route=>route.fulfill(json({items:[{id:"c1",taxon_id:"t1",name:"Bacon",fruit_notes:null,pollination:null,cold_min_c:0,cold_notes:null,cold_source_url:null,version:cultivarVersion}]})));
+    await page.route("**/api/v1/admin/cultivars/c1",route=>{
+      assert.equal(route.request().method(),"PATCH");
+      const body=route.request().postDataJSON();assert.equal(body.version,cultivarVersion);assert.equal(body.name,"Bacon");
+      assert.equal(body.fruit_notes,"Frutto di prova");
+      assert.equal(body.pollination,"Impollinazione test");
+      assert.equal(body.cold_min_c,0,"Lo zero non deve diventare un campo vuoto");
+      assert.equal(body.cold_notes,"Fonte sperimentale");
+      assert.equal(body.cold_source_url,"https://example.test/studio");
+      return route.fulfill(json({id:"c1",version:++cultivarVersion}));
+    });
+    await page.goto(url+"/admin.html");
+    await page.getByRole("button",{name:"Avocado",exact:true}).waitFor();
+    for(const width of [320,390,768,1024,1440]){
+      await page.setViewportSize({width,height:740});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      const layout = await page.evaluate(() => ({
+        forms: getComputedStyle(document.querySelector(".admin-forms")).display,
+        navigation: getComputedStyle(document.querySelector(".admin-navigation")).position
+      }));
+      assert.equal(layout.forms, "block", "I moduli rimangono un solo pannello alla larghezza " + width);
+      assert.equal(layout.navigation, width >= 1000 ? "sticky" : "fixed",
+        "La navigazione deve seguire il dispositivo alla larghezza " + width);
+    }
+    await page.setViewportSize({width:320,height:740});
+    await page.locator("#inventory-query").fill("#DEF456");
+    assert.equal(await page.locator("#admin-list button").count(),1);
+    await page.locator("#inventory-query").fill("");
+    await page.locator("#inventory-publication").selectOption("private");
+    assert.equal(await page.locator("#admin-list button").count(),1);
+    await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
+    await page.locator('[data-create="taxon-create"]').click();
+    await page.getByLabel("Nome comune").fill("Bozza");
+    await page.locator("#new-taxon-kind").selectOption("species");
+    await page.locator('[data-create="specimen-create"]').click();
+    await page.locator('[data-create="taxon-create"]').click();
+    assert.equal(await page.getByLabel("Nome comune").inputValue(),"Bozza");
+    assert.equal(await page.locator("#new-taxon-kind").inputValue(),"species");
+    await page.getByRole("button",{name:"Panoramica",exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector("#metric-plants").textContent==="2");
+    assert.equal(await page.locator("#metric-public").innerText(),"1");
+    assert.equal(await page.locator("#metric-private").innerText(),"1");
+    await page.getByRole("button",{name:"Inventario",exact:true}).click();
+    assert.equal(await page.locator("#inventory-publication").inputValue(),"private");
+    await page.getByRole("button",{name:"Specie e cultivar",exact:true}).click();
+    await page.getByRole("button",{name:"Avocado",exact:true}).click();
+    assert.equal(await page.locator('#admin-detail select[name="kind"]').inputValue(),"species");
+    assert.equal(await page.locator('#admin-detail input[name="growth_habit"]').inputValue(),"Arboreo");
+    assert.match(await page.locator("#edit-pollination-filter-hint").innerText(),/Autofertile/);
+    await page.getByRole("button",{name:"Carica cultivar"}).click();
+    assert.equal(await page.locator("#cultivar-c1-pollination").getAttribute("aria-describedby"),
+      "cultivar-c1-pollination-filter-hint");
+    assert.equal(await page.locator("#cultivar-c1-cold_min_c").inputValue(),"0");
+    await page.locator("#cultivar-c1-fruit_notes").fill("Frutto di prova");
+    await page.locator("#cultivar-c1-pollination").fill("Impollinazione test");
+    await page.locator("#cultivar-c1-cold_notes").fill("Fonte sperimentale");
+    await page.locator("#cultivar-c1-cold_source_url").fill("https://example.test/studio");
+    await page.getByRole("button",{name:"Salva cultivar esistente"}).click();
+    await page.getByText("Salvato correttamente.").waitFor();
+    assert.equal(cultivarVersion,2);
+  } finally {await page.close();}
+});
+
+
+test("admin: associazioni indisponibili o incoerenti impediscono di salvare e il retry conserva la bozza", async()=>{
+  const page=await browser.newPage({viewport:{width:320,height:740}});
+  let failCultivar=true,wrongLot=true,malformedCode=true,posts=0,plants=[],createId=null;
+  try{
+    await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
+    await page.route("**/api/v1/admin/taxa?*",route=>route.fulfill(json({
+      items:[{id:"t1",name:"Avocado",version:1}],nextCursor:null})));
+    await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:plants,nextCursor:null})));
+    await page.route("**/api/v1/admin/cultivars?*",route=>failCultivar?
+      route.fulfill(json({error:{code:"service_unavailable"}},503)):
+      route.fulfill(json({items:[{id:"c1",taxon_id:"t1",name:"Bacon",version:1}]})));
+    await page.route("**/api/v1/admin/seed-lots?*",route=>route.fulfill(json({
+      items:[{id:"l1",taxon_id:wrongLot?"other":"t1",label:"Lotto avocado",version:1}],nextCursor:null})));
+    await page.route("**/api/v1/admin/specimens",route=>{
+      posts++;
+      const payload=route.request().postDataJSON();
+      assert.deepEqual({...payload,id:null},{taxon_id:"t1",cultivar_id:"c1",seed_lot_id:"l1",
+        display_label:"Bozza avocado",private_location:null,internal_notes:null,id:null});
+      if(createId)assert.equal(payload.id,createId,"uncertain retry must keep its UUID");
+      else createId=payload.id;
+      if(malformedCode)return route.fulfill(json({id:payload.id,code:234567,version:1},201));
+      plants=[{id:payload.id,display_label:"Bozza avocado",taxon_name:"Avocado",version:1}];
+      return route.fulfill(json({id:payload.id,code:"ABC234",version:1},201));
+    });
+    await page.goto(url+"/admin.html");
+    await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
+    await page.locator("#new-specimen-taxon").selectOption("t1");
+    await page.locator("#new-specimen-label").fill("Bozza avocado");
+    const retry=page.getByRole("button",{name:"Riprova associazioni"});
+    const save=page.getByRole("button",{name:"Salva pianta"});
+    await retry.waitFor();
+    assert.equal(await save.isDisabled(),true);
+    assert.equal(await page.locator("#new-specimen-cultivar").isDisabled(),true);
+    assert.equal(await page.locator("#new-specimen-lot").isDisabled(),true);
+    // Also cover a programmatic submit that does not use the disabled button.
+    await page.locator("#specimen-create").evaluate(form=>form.requestSubmit());
+    await page.getByText("Verifica le associazioni della specie prima di salvare.").waitFor();
+    assert.equal(posts,0);
+    failCultivar=false;
+    await retry.click();
+    await page.waitForFunction(()=>!document.querySelector("#new-specimen-cultivar").disabled);
+    await page.locator("#new-specimen-cultivar").selectOption("c1");
+    await retry.waitFor();
+    assert.equal(await save.isDisabled(),true);
+    wrongLot=false;
+    await retry.click();
+    await page.waitForFunction(()=>!document.querySelector("#specimen-save").disabled);
+    assert.equal(await page.locator("#new-specimen-cultivar").inputValue(),"c1");
+    assert.equal(await page.locator("#new-specimen-label").inputValue(),"Bozza avocado");
+    await page.locator("#new-specimen-lot").selectOption("l1");
+    await save.click();
+    await page.getByText(/Esito del salvataggio non confermato/).waitFor();
+    assert.equal(await page.locator("#new-specimen-label").inputValue(),"Bozza avocado");
+    assert.equal(await page.locator("#new-specimen-lot").inputValue(),"l1");
+    assert.equal(posts,1);
+    // Synthetic response did not create a record: explicitly retry with a valid receipt.
+    malformedCode=false;
+    await save.click();
+    await page.getByRole("button",{name:"Bozza avocado"}).waitFor();
+    assert.equal(posts,2);
+  }finally{await page.close();}
+});
+

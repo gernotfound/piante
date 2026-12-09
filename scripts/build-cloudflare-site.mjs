@@ -7,8 +7,12 @@ const DEFAULT_OUTPUT = join(ROOT, "cloudflare", "dist");
 const PUBLIC_ASSETS = Object.freeze({
   "cloudflare/site/index.html": "index.html",
   "cloudflare/site/admin.html": "admin.html",
+  "cloudflare/site/admin.css": "admin.css",
   "cloudflare/site/admin.js": "admin.js",
+  "cloudflare/site/admin-details.js": "admin-details.js",
+  "cloudflare/site/admin-editor.js": "admin-editor.js",
   "cloudflare/site/app.js": "app.js",
+  "cloudflare/site/catalog-view.js": "catalog-view.js",
   "cloudflare/site/styles.css": "styles.css",
   "favicon.svg": "favicon.svg",
   "cloudflare/site/robots.txt": "robots.txt",
