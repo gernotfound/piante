@@ -11,6 +11,7 @@ const SOURCES = {
   "index.html": "cloudflare/site/index.html",
   "admin.html": "cloudflare/site/admin.html",
   "admin.js": "cloudflare/site/admin.js",
+  "admin-details.js": "cloudflare/site/admin-details.js",
   "app.js": "cloudflare/site/app.js",
   "styles.css": "cloudflare/site/styles.css",
   "favicon.svg": "favicon.svg",
@@ -88,6 +89,14 @@ test("tutte le risorse statiche HTML hanno un asset pubblicato e non importano F
   assert.match(css, /prefers-reduced-motion/);
   assert.match(js, /\/api\/v1\/catalog/);
   assert.doesNotMatch(js, /innerHTML\s*=/);
+});
+
+test("il modulo dei dettagli amministrativi è importato solo dall’entrypoint owner", () => {
+  const entry = read("cloudflare/site/admin.js");
+  const details = read("cloudflare/site/admin-details.js");
+  assert.match(entry, /import \{ createAdminDetails \} from "\.\/admin-details\.js"/);
+  assert.match(details, /export function createAdminDetails/);
+  assert.doesNotMatch(read("cloudflare/site/app.js"), /admin-details/);
 });
 
 test("script e source map backend, segreti e DB sono esclusi dalla vetrina", () => {
