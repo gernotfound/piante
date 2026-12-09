@@ -1,56 +1,23 @@
-# Ricerca botanica e filtri climatici — Piantee
+# Piantee — ricerca botanica e filtri
 
-**Stato del prodotto (09/12/2026):** ricerca per testo/codice e categoria, più filtro per impollinazione **esplicitamente dichiarata**, implementato e pubblicato con [PR #103](https://github.com/gernotfound/piante/pull/103). Mesi di raccolta e idoneità al vaso sono requisiti approvati ma **non implementati**. La priorità commerciale alle fruttifere e la classificazione più articolata sono proposte UX, non funzioni dichiarate come presenti. [CF-04 #37](https://github.com/gernotfound/piante/issues/37) contiene i residui.
+**Implementato:** ricerca testuale/codice `#`, categoria e impollinazione esplicitamente dichiarata (`autofertile|incrociata`) su API/UI, con URL e paginazione coerenti. **Da implementare:** mesi di raccolta e idoneità al vaso (requisiti già approvati). Filtro per soglia di freddo e priorità alle fruttifere sono obiettivi da riallineare, non funzioni già disponibili. Stato e lavori in [#37](https://github.com/gernotfound/piante/issues/37); contratto effettivo in [API](../architecture/cloudflare-api.md).
 
-## Fonti botaniche (consultate il 06/11/2026)
+## Semantica botanica e dati assenti
 
-- [RHS — rusticità delle piante](https://www.rhs.org.uk/advice/rhs-hardiness-rating): le classi climatiche sono indicative e dipendono dalle condizioni di coltivazione.
-- [UC IPM — scelta del sito per avocado](https://ipm.ucanr.edu/home-and-landscape/avocado-site-selection/): cultivar, esposizione e durata del freddo influiscono sulla tolleranza.
-- [UCANR — avocado da seme](https://ucanr.edu/county/cooperative-extension-ventura-county/growing-avocado-seed): i semenzali non riproducono necessariamente una cultivar clonale.
+- **Identità:** distinguere taxon, cultivar, ibrido e pianta nata da seme. Non inferire la cultivar del semenzale da quella del frutto madre, né popolamenti automatici sulla base del solo nome. Informazioni non documentate rimangono assenti; nessuna creazione di record commerciali dalle conversazioni.
+- **Impollinazione:** `taxa.pollination` e `cultivars.pollination` sono testi liberi. Il filtro corrente riconosce soltanto le stringhe `Autofertile` e `Impollinazione incrociata` (confronto senza distinzione maiuscole/minuscole); una cultivar presente prevale sul taxon **anche quando il proprio dato è assente**. Altre diciture, descrizioni o valori mancanti non corrispondono. Impollinazione, tipo sessuale e allegagione non sono sinonimi; non riscrivere note botaniche non canoniche per far funzionare il filtro.
+- **Mesi di raccolta:** `taxon_harvest_months` e `cultivar_harvest_months` prevedono mesi espliciti da 1 a 12, ma attualmente non hanno CRUD né vista/filtro pubblico. Definire semantica dei dati mancanti e delle cultivar prima di implementare la UI.
+- **Idoneità al vaso:** campo strutturato ancora assente. Le possibili etichette «Adatta», «Con accorgimenti», «Non consigliata» non sono uno schema approvato. Considerare età, portainnesto, contenitore, substrato, potatura e clima; conservare uno stato sconosciuto distinto da «non adatta».
+- **Resistenza al freddo:** `cold_min_c` è una soglia **indicativa** per pianta adulta acclimatata in piena terra durante episodi brevi, non una garanzia. Un futuro filtro «resiste almeno a -5 °C» deve selezionare valori documentati ≤ -5, escludendo `NULL` e distinguendo `0` dal dato mancante. Durata, vento, umidità, età, vaso e cultivar modificano la tolleranza; danni ai fiori e fabbisogno in ore di freddo sono altri parametri. `cold_source_url` (HTTPS) e `cold_notes` esistono, ma la fonte è **regola editoriale**, non vincolo backend obbligatorio per `cold_min_c`.
 
-Queste fonti non sostituiscono la verifica delle caratteristiche della singola pianta; non copiare immagini o descrizioni di terzi.
+## Ricerca e classificazione
 
-## Classificazione
+La query `q` usa nomi scientifici/comuni, cultivar e codice, con wildcard `LIKE` escapate; `#` limita al codice. La categoria è un filtro esatto secondo `NOCASE` SQLite (ASCII); la ricerca non usa dati privati, sinonimi automatici o correzione dei refusi. Alias botanici predisposti nel D1 non sono oggi indicizzati nella ricerca pubblica.
 
-Gruppo principale, non esclusivamente botanico:
-- **Piante da frutto** (priorità di ordinamento): agrumi, tropicali e subtropicali, mediterranee, temperate, piccoli frutti, altre fruttifere.
-- **Orto e tuberi**: piante coltivate soprattutto per radici, tuberi o altri organi non-frutti.
-- **Altre piante**: ornamentali, aromatiche, succulente non classificate fra le fruttifere e altre.
+**Classificazione proposta, non schema corrente:** «Piante da frutto» come gruppo prioritario (agrumi, tropicali/subtropicali, mediterranee, temperate, piccoli frutti); «Orto e tuberi»; «Altre piante». La forma di crescita (albero, arbusto, rampicante, erbacea, succulenta) è un asse indipendente: una succulenta può essere una fruttifera. Il D1 attuale dispone soltanto di `category` e `growth_habit`; queste etichette non vanno applicate automaticamente.
 
-La **forma di crescita** è un asse indipendente (albero, arbusto, rampicante, erbacea, succulenta). Una succulenta può anche essere una fruttifera. Questi gruppi sono una proposta UX: lo schema D1 corrente espone `category` e `growth_habit`, non una tassonomia pubblica più articolata.
+## Fonti e verifiche
 
-**Nessun dato ricavato dalle vecchie conversazioni costituisce inventario commerciale.** Le classificazioni proposte richiedono identificazione botanica e conferma del proprietario: non creare automaticamente taxa, cultivar o esemplari nel D1, né attribuire al semenzale la cultivar del frutto madre.
+Fonti di riferimento (consultate il 06/11/2026): [RHS — rusticità](https://www.rhs.org.uk/advice/rhs-hardiness-rating), [UC IPM — sito per avocado](https://ipm.ucanr.edu/home-and-landscape/avocado-site-selection/), [UCANR — avocado da seme](https://ucanr.edu/county/cooperative-extension-ventura-county/growing-avocado-seed), [RHS — scelta fruttifere e impollinazione](https://www.rhs.org.uk/fruit/fruit-trees/choosing-the-best), [RHS — fruttifere in vaso](https://www.rhs.org.uk/education-learning/school-gardening/resources/food-growing/growing-fruit-in-containers). Le fonti generali non provano caratteristiche di singoli esemplari; non riprodurre immagini o testi di terzi.
 
-## Ricerca intelligente senza servizi esterni
-
-**Stato implementato:** il catalogo pubblico interroga la vista D1 `public_catalog` via Worker con ricerca `q` nei nomi e nel codice; la categoria è un filtro esatto e il prefisso `#` restringe ai codici. Le stringhe di ricerca sono parametrizzate con wildcard letterali. Non sono implementati come contratto pubblico corrente sinonimi automatici, tolleranza ai refusi o la ricerca sui record privati.
-
-**Filtri approvati:** il filtro di impollinazione `pollination` usa esclusivamente le dichiarazioni esatte `Autofertile` e `Impollinazione incrociata` già presenti nei campi pubblici del taxon o della cultivar effettivamente associata (senza ereditarietà automatica per cultivar). Un testo diverso o mancante resta non classificato. Il gestionale mostra una nota accanto al campo di impollinazione: non sostituire descrizioni botaniche documentate con una classificazione arbitraria solo per ottenere corrispondenze. Mesi di raccolta e vaso sono **già approvati**, ma richiedono ancora definizione dei dati pubblicabili D1, API, UI e test. Gli altri filtri proposti (gruppo botanico, clima e ulteriori classificazioni) richiedono anche un'eventuale decisione di prodotto prima di essere realizzati. I filtri attuali (`q`, `category` e `pollination`) sono preservati nell'URL dopo l'applicazione.
-
-Nessuna chiamata a modelli AI, nessuna indicizzazione privata esterna, nessun nuovo servizio a pagamento.
-
-## Impollinazione, raccolta e vaso
-
-Questi tre filtri sono requisiti approvati. **Solo l'impollinazione esplicitamente dichiarata con valore canonico** è implementata nella UI/API live; mesi di raccolta e vaso restano futuri. **Non** compilare i relativi valori automaticamente in base al solo nome botanico.
-
-- Impollinazione: distinguere autofertilità, tipo sessuale, impollinazione incrociata e allegagione; per i semenzali non assumere le proprietà della cultivar madre. Lo schema D1 ha un campo testuale `pollination`, ma non impone gli enum legacy.
-- Raccolta: le tabelle D1 `taxon_harvest_months` e `cultivar_harvest_months` possono registrare mesi espliciti (1–12), senza garantire l'esistenza di un filtro pubblico.
-- Idoneità al vaso: `Adatta`, `Con accorgimenti`, `Non consigliata` sono possibili etichette UX, **non** un campo `potSuitability` implementato. Considerare vaso, substrato, portainnesto, potatura e ambiente.
-
-Riferimenti: [RHS su scelta alberi da frutto, autofertilità e gruppi di impollinazione](https://www.rhs.org.uk/fruit/fruit-trees/choosing-the-best); [RHS coltivazione fruttifere in vaso](https://www.rhs.org.uk/education-learning/school-gardening/resources/food-growing/growing-fruit-in-containers).
-
-## Temperatura
-
-Nel modello D1, `cold_min_c` è una **temperatura minima indicativa** in °C per pianta adulta, acclimatata e in piena terra durante un episodio breve. Un eventuale filtro futuro «Resiste almeno a -5 °C» dovrà includere solo schede con valore documentato minore o uguale a -5, non quelle con dato assente. Il valore 0 non equivale al dato mancante.
-
-La temperatura non è una garanzia di sopravvivenza: cultivar, durata, vento, terreno, vaso, età e umidità cambiano la tolleranza. Separare in futuro rusticità della pianta, danni alla fioritura e ore di freddo necessarie alla fruttificazione: sono misure differenti. Non derivare automaticamente soglie dalla sola specie.
-
-Nel modello corrente la fonte è `cold_source_url` (HTTPS) e l'annotazione `cold_notes` resta gestionale, non automaticamente pubblica. L'amministratore deve verificare la fonte prima di attribuire una soglia: **questa è una regola editoriale**, non un vincolo backend che rende `cold_source_url` obbligatorio quando si inserisce `cold_min_c`. Nessun popolamento automatico.
-
-## Confine fra proposta e implementazione
-
-Lo schema conserva alias e mesi di raccolta, ma la vista `public_catalog` e la ricerca pubblica non li usano come filtri. L'API pubblicata supporta testo/codice, categoria e dichiarazioni esplicite di impollinazione; vedi [contratto API](../architecture/cloudflare-api.md) e [schema D1](../architecture/cloudflare-data-model.md). Ogni filtro aggiuntivo richiede di definire semantica, dati pubblicabili e verifiche di privacy/accessibilità; non aggiungere campi o servizi a pagamento senza effettiva necessità e autorizzazione. L'approvazione dei tre filtri già elencati non va richiesta nuovamente.
-
-## Verifica manuale necessaria
-
-Per i filtri **attuali**: viewport 320/360/390/768/1024+, ricerca e categoria, zero risultati, URL condiviso e indietro/avanti, errori API, tastiera, schede senza dati botanici, creazione e modifica admin senza perdita input. Per i filtri **futuri**: 0 °C, -5 °C, autofertilità ignota, raccolta su più mesi, vaso sconosciuto e combinazioni. Ogni evoluzione richiede test isolati, CI e verifica browser distinta; niente scritture di collaudo su D1 reale senza mandato.
+Verificare filtri combinati, valori ignoti/zero, URL e cronologia, risultati vuoti/errore, paginazione, bozze non applicate, visibilità dei soli dati pubblicabili e resa mobile/tastiera. Per mesi di raccolta e vaso servono schema/API/UI coerenti, regression test e autorizzazione distinta per eventuali migration; nessuna scrittura di collaudo sul D1 Production senza mandato.

@@ -10,6 +10,6 @@
 - `cloudflare.config.ts`, `vite.config.mjs`, `scripts/build-cloudflare-site.mjs`, `scripts/assemble-cloudflare-output.mjs`: build verificata con allowlist degli asset, senza includere codice server o secret nella distribuzione statica.
 - `.github/workflows/ci.yml`: unità/contratti, Chrome E2E isolato, workerd+D1 locale, packaging, CodeQL e Canonical Verification. Le PR non pubblicano il Worker; su `main` il job Publish autorizzato distribuisce automaticamente il Build Output verificato, senza migrazioni D1.
 
-**Limiti delle prove:** test isolati, CI, stato del provider e comportamento con sessione reale sono evidenze differenti. Il collaudo SQL diretto su D1 e il relativo ripristino non dimostrano il CRUD autenticato né la protezione futura dei dati. Stato live datato nel [registro servizi](../operations/external-services-register.md); criteri di accettazione nelle issue [#38](https://github.com/gernotfound/piante/issues/38), [#41](https://github.com/gernotfound/piante/issues/41) e [#42](https://github.com/gernotfound/piante/issues/42).
+**Prove:** codice, test, CI, provider e browser reale sono fonti distinte. Stato live datato nel [registro servizi](../operations/external-services-register.md); condizioni di collaudo e protezione dati nelle issue [#38](https://github.com/gernotfound/piante/issues/38), [#41](https://github.com/gernotfound/piante/issues/41) e [#42](https://github.com/gernotfound/piante/issues/42).
 
 Per i contratti effettivi consultare [API](cloudflare-api.md), [schema](cloudflare-data-model.md), codice e test.
