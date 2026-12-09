@@ -149,6 +149,10 @@ test("workerd + D1: query pubblica, filtri, ritiro e protezione delle note", asy
   await db.prepare("DELETE FROM public_listings WHERE specimen_id = ?").bind("plant-1").run();
   assert.equal((await get(worker, "/api/v1/catalog/plant-1")).status, 404);
   assert.equal((await get(worker, "/api/v1/catalog")).body.items.length, 1);
+  await db.prepare("UPDATE taxa SET pollination='Autofertile' WHERE id='taxon-1'").run();
+  assert.equal((await get(worker, "/api/v1/catalog?pollination=autofertile")).body.items.length, 1);
+  assert.deepEqual((await get(worker, "/api/v1/catalog?pollination=incrociata")).body.items, []);
+  assert.equal((await get(worker, "/api/v1/catalog?pollination=unknown")).status, 400);
   assert.equal((await get(worker, "/api/v1/catalog?limit=0")).status, 400);
   assert.equal((await get(worker, "/api/v1/catalog", { method: "POST" })).status, 405);
 });

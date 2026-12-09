@@ -10,13 +10,15 @@ const closeDialog = document.getElementById("close-dialog");
 const filterForm = document.getElementById("catalog-filters");
 const searchQuery = document.getElementById("search-query");
 const categoryFilter = document.getElementById("category-filter");
+const pollinationFilter = document.getElementById("pollination-filter");
+const POLLINATION_FILTERS = new Set(["autofertile", "incrociata"]);
 const clearFilters = document.getElementById("clear-filters");
 const categoryHint = document.getElementById("category-hint");
 
 const state = {
   loading: false, items: [], nextCursor: null, hasLoaded: false,
   error: false, seenIds: new Set(), seenCursors: new Set(),
-  applied: { q: "", category: "" }, revision: 0
+  applied: { q: "", category: "", pollination: "" }, revision: 0
 };
 let detailRequest = null;
 let catalogRequest = null;
@@ -98,7 +100,7 @@ function updateUi() {
     ? "Non è stato possibile caricare altre piante. Puoi riprovare; quelle già caricate sono conservate."
     : "Il catalogo non è disponibile al momento. Riprova.";
   else if (!state.items.length && state.hasLoaded) status.textContent =
-    state.applied.q || state.applied.category
+    state.applied.q || state.applied.category || state.applied.pollination
       ? "Nessuna pianta corrisponde ai filtri applicati."
       : "Non ci sono ancora piante pubblicate.";
   else status.textContent = "";
@@ -124,6 +126,7 @@ async function loadPage() {
     if (cursor) url.searchParams.set("cursor", cursor);
     if (state.applied.q) url.searchParams.set("q", state.applied.q);
     if (state.applied.category) url.searchParams.set("category", state.applied.category);
+    if (state.applied.pollination) url.searchParams.set("pollination", state.applied.pollination);
     const response = await fetch(url.href, {
       headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal
     });
@@ -177,7 +180,8 @@ function filtersFromUrl() {
   const params = new URL(location.href).searchParams;
   return {
     q: (params.get("q") || "").trim().slice(0, 80),
-    category: (params.get("category") || "").trim().slice(0, 120)
+    category: (params.get("category") || "").trim().slice(0, 120),
+    pollination: POLLINATION_FILTERS.has(params.get("pollination")) ? params.get("pollination") : ""
   };
 }
 
@@ -191,15 +195,16 @@ function applyFilters(filters, { writeHistory = false, syncControls = false } = 
   state.hasLoaded = false;
   state.seenIds.clear();
   state.seenCursors.clear();
-  state.applied = { q: filters.q, category: filters.category };
+  state.applied = { q: filters.q, category: filters.category, pollination: filters.pollination };
   grid.replaceChildren();
   if (syncControls) {
     searchQuery.value = filters.q;
     selectedCategory(filters.category);
+    pollinationFilter.value = filters.pollination;
   }
   if (writeHistory) {
     const next = new URL(location.href);
-    for (const key of ["q", "category"]) {
+    for (const key of ["q", "category", "pollination"]) {
       if (filters[key]) next.searchParams.set(key, filters[key]);
       else next.searchParams.delete(key);
     }
@@ -293,11 +298,12 @@ filterForm.addEventListener("submit", event => {
   event.preventDefault();
   applyFilters({
     q: searchQuery.value.trim(),
-    category: categoryFilter.value.trim()
+    category: categoryFilter.value.trim(),
+    pollination: pollinationFilter.value
   }, { writeHistory: true });
 });
 clearFilters.addEventListener("click", () => {
-  applyFilters({ q: "", category: "" }, { writeHistory: true, syncControls: true });
+  applyFilters({ q: "", category: "", pollination: "" }, { writeHistory: true, syncControls: true });
 });
 window.addEventListener("popstate", () => {
   applyFilters(filtersFromUrl(), { syncControls: true });

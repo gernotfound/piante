@@ -116,6 +116,7 @@ test("limiti, parametri doppi/sconosciuti e cursori malevoli respinti", async ()
       "q=", "q=%20", "q=%23", "q=%00", "q=" + "q".repeat(81),
       "category=", "category=%20", "category=" + "x".repeat(121),
       "category=Fruttifere&category=Ornamentali", "q=x&q=y",
+      "pollination=", "pollination=unknown", "pollination=Autofertile", "pollination=autofertile&pollination=incrociata",
       "limit=4&foo=bar", "cursor=" + "x".repeat(513)]) {
       const out = await request(`/api/v1/catalog?${query}`, { DB: db });
       assert.equal(out.status, 400, query);
@@ -244,6 +245,39 @@ test("ricerca anonima su campi pubblici, codice con # e LIKE letterale", async (
     assert.deepEqual(await list("category=fruttifere&q=%23T00001"), ["plant-001"]);
     assert.deepEqual(await list("category=Fruttifere&q=Esemplare"), []);
     assert.deepEqual(await list("category=Ornamentali&q=Esemplare"), ["plant-999"]);
+  } finally { close(); }
+});
+
+
+test("filtro impollinazione: solo dichiarazioni esatte, cultivar prevale e ignoti esclusi", async () => {
+  const { db, sql, close } = syntheticDatabase();
+  try {
+    seed(sql, 3);
+    sql.prepare("UPDATE taxa SET pollination='Autofertile' WHERE id='taxon-1'").run();
+    sql.prepare("INSERT INTO taxa (id,kind,name,name_key,created_at,updated_at) VALUES ('unknown','unverified','Sconosciuta','sconosciuta',?,?)").run(NOW,NOW);
+    sql.prepare("UPDATE specimens SET taxon_id='unknown' WHERE id='plant-002'").run();
+    sql.prepare("INSERT INTO cultivars (id,taxon_id,name,name_key,pollination,created_at,updated_at) VALUES ('cultivar-cross','taxon-1','Varieta esplicita','varieta esplicita','Impollinazione incrociata',?,?)").run(NOW,NOW);
+    sql.prepare("UPDATE specimens SET cultivar_id='cultivar-cross' WHERE id='plant-001'").run();
+    const ids = async suffix => {
+      const response = await request("/api/v1/catalog?" + suffix, { DB: db });
+      assert.equal(response.status, 200);
+      return response.body.items.map(item => item.id);
+    };
+    assert.deepEqual(await ids("pollination=autofertile"), ["plant-000"]);
+    assert.deepEqual(await ids("pollination=incrociata"), ["plant-001"]);
+    assert.deepEqual(await ids("pollination=incrociata&q=Pianta"), ["plant-001"]);
+    assert.deepEqual(await ids("pollination=autofertile&q=Sconosciuta"), []);
+    sql.prepare("UPDATE cultivars SET pollination=NULL WHERE id='cultivar-cross'").run();
+    assert.deepEqual(await ids("pollination=autofertile"), ["plant-000"],
+      "Non assumere l'autofertilità della cultivar dal valore generale della specie");
+    assert.deepEqual(await ids("pollination=incrociata"), [],
+      "Senza dichiarazione cultivar il filtro non deve inventarla");
+    sql.prepare("UPDATE cultivars SET pollination='Autofertile (da verificare)' WHERE id='cultivar-cross'").run();
+    assert.deepEqual(await ids("pollination=autofertile"), ["plant-000"],
+      "Un testo descrittivo non equivale a una dichiarazione canonica");
+    sql.prepare("DELETE FROM public_listings WHERE specimen_id='plant-000'").run();
+    assert.deepEqual(await ids("pollination=autofertile"), [],
+      "Il filtro anonimo non mostra un esemplare ritirato");
   } finally { close(); }
 });
 
