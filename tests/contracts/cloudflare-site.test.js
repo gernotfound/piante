@@ -14,6 +14,7 @@ const SOURCES = {
   "admin.js": "cloudflare/site/admin.js",
   "admin-details.js": "cloudflare/site/admin-details.js",
   "admin-editor.js": "cloudflare/site/admin-editor.js",
+  "admin-events.js": "cloudflare/site/admin-events.js",
   "admin-measurements.js": "cloudflare/site/admin-measurements.js",
   "admin-places.js": "cloudflare/site/admin-places.js",
   "app.js": "cloudflare/site/app.js",

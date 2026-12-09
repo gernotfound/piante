@@ -1,0 +1,165 @@
+// A dated event can be known even when its measurements or product details are not.
+const TYPES={
+  acquisition:["Acquisto / acquisizione",["acquisition_source"]],
+  germination:["Germinazione",[]],
+  graft:["Innesto",["rootstock","method","scion_label"]],
+  flowering:["Fioritura",["flower_count"]],
+  fruit_set:["Allegagione",["fruit_count"]],
+  harvest:["Raccolta",["fruit_count","weight_g"]],
+  watering:["Irrigazione",["water_l"]],
+  fertilization:["Concimazione",["product","dose","dose_unit"]],
+  pruning:["Potatura",["method"]],
+  treatment:["Trattamento fitosanitario",["product","dose","dose_unit","target"]],
+  pollination:["Impollinazione manuale",["method","pollen_source","outcome"]],
+  propagation:["Propagazione",["method","propagule_count"]],
+  health:["Stato sanitario",["health_status","symptoms"]],
+  death:["Morte della pianta",["death_cause"]]
+};
+const FIELDS={
+  acquisition_source:["Provenienza","textarea"],rootstock:["Portainnesto","text"],
+  method:["Metodo","text"],scion_label:["Marza / varietà dichiarata","text"],
+  flower_count:["Numero di fiori","integer"],fruit_count:["Numero di frutti","integer"],
+  weight_g:["Peso raccolto (g)","number","g"],water_l:["Acqua (L)","number","L"],
+  product:["Prodotto","text"],dose:["Dose","number"],dose_unit:["Unità della dose","select",{mg:"mg",g:"g",kg:"kg",ml:"mL",l:"L"}],
+  target:["Obiettivo del trattamento","text"],pollen_source:["Provenienza del polline","text"],
+  outcome:["Esito osservato","select",{not_assessed:"Non valutato",successful:"Riuscito",failed:"Non riuscito"}],
+  propagule_count:["Numero di propaguli","integer"],
+  health_status:["Condizione sanitaria","select",{healthy:"Sana",stressed:"Stressata",diseased:"Malata",pest_damage:"Danni da parassiti",unknown:"Non conosciuta"}],
+  symptoms:["Sintomi","textarea"],death_cause:["Causa della morte (se conosciuta)","textarea"]
+};
+const node=(tag,text)=>{const element=document.createElement(tag);if(text!==undefined)element.textContent=text;return element;};
+function button(label,type="button"){
+  const el=node("button",label);el.type=type;el.className="button "+(type==="submit"?"button-primary":"button-secondary");return el;
+}
+function option(select,value,label){const el=node("option",label);el.value=value;select.append(el);}
+function control(root,key,label,type="text",options){
+  const caption=node("label",label),el=node(type==="select"?"select":type==="textarea"?"textarea":"input");
+  el.id="cultivation-event-"+key;el.name=key;caption.htmlFor=el.id;
+  if(type==="select"){
+    option(el,"","Non specificato");
+    for(const [value,name] of Object.entries(options))option(el,value,name);
+  }else if(type!=="textarea"){
+    el.type=type==="integer"?"number":type;
+  }
+  if(type==="number"||type==="integer"){
+    el.min=key==="dose"?"0":"0";el.max="1000000";el.step=type==="integer"?"1":"any";
+  }else if(type==="textarea"||type==="text"){
+    el.maxLength=key==="note"?10000:type==="textarea"?2000:300;
+  }
+  if(key==="event_on"||key==="kind"||key==="health_status")el.required=true;
+  root.append(caption,el);return el;
+}
+function dateNow(){
+  const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");
+}
+const formatted=new Intl.NumberFormat("it-IT",{maximumFractionDigits:6});
+function describe(key,value){
+  const [label,type,extra]=FIELDS[key];
+  return label+": "+(type==="select"?extra[value]:typeof value==="number"?formatted.format(value)+(extra?" "+extra:""):value);
+}
+export function renderCultivationEvents({details,specimen,api,sendWrite,formSnapshot,detailBaselines,isBusy}){
+  const section=node("section");section.className="admin-edit-form admin-cultivation-events";
+  const title=node("h3","Ciclo di vita e interventi");
+  const help=node("p","Per semina e rinvasi usa la data di semina e lo storico degli spostamenti. Registra solo i dati che conosci.");
+  const status=node("p");status.setAttribute("role","status");
+  const filterLabel=node("label","Filtra eventi"),filter=node("select");
+  filter.id="cultivation-event-filter";filterLabel.htmlFor=filter.id;
+  option(filter,"","Tutti gli eventi");
+  for(const [key,[label]] of Object.entries(TYPES))option(filter,key,label);
+  const filters=node("div");filters.className="admin-form";filters.append(filterLabel,filter);
+  const list=node("ul");list.className="admin-journal-list";
+  const open=button("Carica eventi di coltivazione"),more=button("Altri eventi strutturati");more.hidden=true;
+  const form=node("form");form.className="admin-form";form.hidden=true;
+  const kinds=Object.fromEntries(Object.entries(TYPES).map(([key,[label]])=>[key,label]));
+  const kind=control(form,"kind","Tipo di evento","select",kinds);
+  kind.options[0].textContent="Seleziona evento";
+  const date=control(form,"event_on","Data evento","date");date.value=dateNow();
+  const dynamic=node("div");dynamic.className="cultivation-event-fields";form.append(dynamic);
+  const note=control(form,"note","Note integrative (facoltative)","textarea");
+  const save=button("Registra evento","submit");form.append(save);
+  section.append(title,help,filters,status,open,list,more,form);details.append(section);
+  const path="/api/v1/admin/specimens/"+encodeURIComponent(specimen.id)+"/cultivation-events";
+  let activeKind="",cursor=null,revision=0,restartPending=false,loaded=false;
+  const ids=new Set(),cursors=new Set();
+  function rebuild(){
+    dynamic.replaceChildren();
+    for(const key of TYPES[activeKind]?.[1]||[])control(dynamic,key,...FIELDS[key]);
+    if(activeKind==="death")dynamic.append(node("p","La registrazione conserva la storia della pianta e non modifica automaticamente la pubblicazione."));
+  }
+  kind.addEventListener("change",()=>{
+    if(isBusy()){kind.value=activeKind;return;}
+    if([...dynamic.querySelectorAll("input,textarea,select")].some(el=>el.value!=="")&&
+      !window.confirm("Cambiare tipo di evento? I campi specifici già compilati verranno scartati.")){
+      kind.value=activeKind;return;
+    }
+    activeKind=kind.value;rebuild();
+  });
+  function validRow(row){
+    if(!row||typeof row.id!=="string"||row.specimen_id!==specimen.id||!Object.hasOwn(TYPES,row.kind)||
+      typeof row.event_on!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(row.event_on)||
+      row.note!==null&&typeof row.note!=="string")return false;
+    return Object.entries(FIELDS).every(([key,[,type,options]])=>{
+      if(!Object.hasOwn(row,key))return false;
+      const value=row[key];
+      if(value===null)return true;
+      if(!TYPES[row.kind][1].includes(key))return false;
+      if(type==="number"||type==="integer")return typeof value==="number"&&Number.isFinite(value)&&value>=0&&value<=1000000&&(type!=="integer"||Number.isSafeInteger(value));
+      if(type==="select")return Object.hasOwn(options,value);
+      return typeof value==="string";
+    });
+  }
+  function render(row){
+    const li=node("li"),label=TYPES[row.kind][0];
+    li.append(node("strong",row.event_on.split("-").reverse().join("/")+" — "+label));
+    for(const key of TYPES[row.kind][1])if(row[key]!==null)li.append(node("p",describe(key,row[key])));
+    if(row.note)li.append(node("p",row.note));
+    return li;
+  }
+  async function load(restart=false){
+    if(restart)restartPending=true;
+    const fromStart=restartPending,stamp=++revision,selected=filter.value;
+    const params=new URLSearchParams({limit:"20"});
+    if(selected)params.set("kind",selected);
+    if(cursor&&!fromStart)params.set("cursor",cursor);
+    open.disabled=true;more.disabled=true;
+    try{
+      const data=await api(path+"?"+params);
+      if(stamp!==revision||!section.isConnected)return;
+      if(!Array.isArray(data?.items)||data.items.length>20||
+        !data.items.every(row=>validRow(row)&&(!selected||row.kind===selected))||
+        !(data.nextCursor===null||typeof data.nextCursor==="string"&&data.nextCursor)||
+        (!fromStart&&data.nextCursor&&(data.nextCursor===cursor||cursors.has(data.nextCursor))))throw Error("invalid_response");
+      if(fromStart){list.replaceChildren();ids.clear();cursors.clear();restartPending=false;}
+      for(const row of data.items)if(!ids.has(row.id)){ids.add(row.id);list.append(render(row));}
+      cursor=data.nextCursor;if(cursor)cursors.add(cursor);
+      loaded=true;open.textContent="Aggiorna eventi di coltivazione";more.hidden=!cursor;more.textContent="Altri eventi strutturati";
+      status.textContent=ids.size?ids.size+" eventi caricati.":"Nessun evento registrato per questo filtro.";
+    }catch{
+      if(stamp!==revision||!section.isConnected)return;
+      status.textContent="Eventi non disponibili. Le registrazioni già caricate sono conservate e potrebbero appartenere al filtro precedente.";
+      more.hidden=false;more.textContent="Riprova eventi";
+    }finally{if(stamp===revision&&section.isConnected){open.disabled=false;more.disabled=false;}}
+  }
+  open.addEventListener("click",()=>{if(!isBusy()){form.hidden=false;load(true);}});
+  more.addEventListener("click",()=>{if(!isBusy())load();});
+  filter.addEventListener("change",()=>{if(loaded||form.hidden===false)load(true);});
+  form.addEventListener("submit",async event=>{
+    event.preventDefault();
+    if(isBusy()||!Object.hasOwn(TYPES,kind.value))return;
+    const body={kind:kind.value,event_on:date.value,note:note.value.trim()||null};
+    for(const key of TYPES[body.kind][1]){
+      const el=form.elements.namedItem(key),type=FIELDS[key][1];
+      body[key]=el.value===""?null:type==="number"||type==="integer"?el.valueAsNumber:el.value.trim()||null;
+    }
+    if(Object.hasOwn(body,"dose")&&((body.dose===null)!==(body.dose_unit===null)||body.dose===0)){
+      status.textContent="Indica una dose positiva e la relativa unità, oppure lascia vuoti entrambi i campi.";return;
+    }
+    const saved=await sendWrite(form,path,body);
+    if(!saved)return;
+    kind.value="";activeKind="";rebuild();note.value="";
+    detailBaselines.set(form,formSnapshot(form));
+    // Show the confirmed event even when the previous filter would exclude it.
+    if(filter.value&&filter.value!==body.kind)filter.value=body.kind;
+    await load(true);
+  });
+}

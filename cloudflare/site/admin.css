@@ -204,3 +204,7 @@
 .measurement-charts svg { display: block; width: 100%; max-height: 180px; }
 .measurement-charts p { font-size: .85rem; margin: 4px 0; }
 .admin-measurements li .button { margin-top: 8px; min-height: 44px; }
+
+.cultivation-event-fields { display: grid; gap: 10px; min-width: 0; }
+.cultivation-event-fields:empty { display: none; }
+.admin-cultivation-events .admin-form { margin-top: 12px; }

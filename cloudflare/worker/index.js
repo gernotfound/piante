@@ -4,6 +4,7 @@ import { InvalidAdminQuery, isAdminInventoryPath, readAdminInventory } from "./a
 import { adminMutation } from "./admin-writes.js";
 import { adminCultivation } from "./admin-cultivation.js";
 import { adminPlaces } from "./admin-places.js";
+import { adminEvents } from "./admin-events.js";
 import { InvalidInput, parseListParams, listCatalog, listCategories, getCatalogItem } from "./public-catalog.js";
 
 const OWNER_SESSION_PATH = "/api/v1/admin/session";
@@ -62,6 +63,8 @@ export default {
         if(cultivation) return cultivation;
         const places=await adminPlaces(request,db,url);
         if(places)return places;
+        const events=await adminEvents(request,db,url);
+        if(events)return events;
         const inventory=isAdminInventoryPath(path);
         if(!inventory) return failure(403,"admin_unavailable");
         if(request.method!=="GET") return failure(405,"method_not_allowed",{Allow:"GET"});

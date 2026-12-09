@@ -3,3 +3,4 @@ import "./cloudflare-public.cases.js";
 import "./cloudflare-owner.cases.js";
 import "./cloudflare-auth.cases.js";
 import "./cloudflare-places.cases.js";
+import "./cloudflare-events.cases.js";

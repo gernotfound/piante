@@ -2,6 +2,7 @@ import { createAdminDetails } from "./admin-details.js";
 import { createAdminEditor } from "./admin-editor.js";
 import { renderMeasurements } from "./admin-measurements.js";
 import { renderPlaceDetail, renderPlacementHistory } from "./admin-places.js";
+import { renderCultivationEvents } from "./admin-events.js";
 
 "use strict";
 
@@ -344,6 +345,8 @@ async function showDetail(id, type) {
     if(["specimens","containers"].includes(type))renderPlacementHistory(placeOptions);
     if (type === "specimens") {
       renderMeasurements({details, specimen:data, api, sendWrite, formSnapshot, detailBaselines,
+        isBusy:()=>editor.writing||loggingOut});
+      renderCultivationEvents({details,specimen:data,api,sendWrite,formSnapshot,detailBaselines,
         isBusy:()=>editor.writing||loggingOut});
       renderJournal(data);
     }

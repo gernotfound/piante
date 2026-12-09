@@ -205,6 +205,9 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
         const target=table==="specimens"?"specimen_id":"container_id";
         return saved[target]===id && Object.entries(body).every(([key,value])=>Object.hasOwn(saved,key)&&saved[key]===value);
       }
+      if (table === "specimens" && operation === "cultivation-events") {
+        return saved.specimen_id===id && Object.entries(body).every(([key,value])=>Object.hasOwn(saved,key)&&saved[key]===value);
+      }
       if (table === "specimens" && operation === "journal") {
         return saved.specimen_id === id && saved.origin === "manual" &&
           saved.kind === body.kind && saved.event_on === body.event_on;
