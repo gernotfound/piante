@@ -1,0 +1,349 @@
+// Creation workflows keep the tab-scoped retry ID and input-locking state together.
+export function createAdminEditor({ $, owner, details, api, isLoggingOut,
+  getSelected, showPanel, selectType }) {
+  let writing = false;
+  const pendingCreateIds = new WeakMap();
+  const CREATE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  const PENDING_CREATE_PREFIX = "piantee:pending-create:v1:";
+  function rememberedCreateId(path) {
+    try {
+      const id = sessionStorage.getItem(PENDING_CREATE_PREFIX + path);
+      return id && CREATE_UUID.test(id) ? id : null;
+    } catch { return null; }
+  }
+  function rememberCreateId(path, id) {
+    // Persist only the tab-scoped operation ID, never the draft's private fields.
+    try { sessionStorage.setItem(PENDING_CREATE_PREFIX + path, id); } catch { /* Storage may be disabled. */ }
+  }
+  function forgetCreateId(path) {
+    try { sessionStorage.removeItem(PENDING_CREATE_PREFIX + path); } catch { /* Best effort. */ }
+  }
+
+  const formTaxon = $("taxon-create"), formCultivar = $("cultivar-create");
+  const formSpecimen = $("specimen-create"), writeStatus = $("admin-write-status");
+  const resetPendingCreate = document.createElement("button");
+  resetPendingCreate.type = "button";
+  resetPendingCreate.className = "button button-secondary";
+  resetPendingCreate.textContent = "Nuova creazione dopo verifica";
+  resetPendingCreate.hidden = true;
+  writeStatus.insertAdjacentElement("afterend", resetPendingCreate);
+  let pendingCreateReset = null;
+  resetPendingCreate.addEventListener("click", () => {
+    if (writing || isLoggingOut() || !pendingCreateReset) return;
+    if (!window.confirm("Controlla prima nell'inventario o nel diario che il salvataggio precedente non sia già avvenuto. Avviare una nuova creazione potrebbe duplicare i dati. Hai completato la verifica?")) return;
+    const {form, path} = pendingCreateReset;
+    pendingCreateIds.delete(form);
+    forgetCreateId(path);
+    pendingCreateReset = null;
+    resetPendingCreate.hidden = true;
+    writeMessage("Identificativo precedente scartato. Procedi soltanto dopo aver verificato i dati registrati.");
+  });
+  let taxaRevision = 0;
+  let cultivarRevision = 0;
+
+  function writeMessage(value) { writeStatus.textContent = value; }
+  function lockWrite(form) {
+    writing = true;
+    const selectors = details.contains(form) ? "form input, form select, form textarea, form button" : "input, select, textarea, button";
+    const controls = new Set([
+      ...(details.contains(form) ? details : form).querySelectorAll(selectors),
+      ...owner.querySelectorAll('button[type="submit"], .admin-navigation button, .admin-tabs button, #close-detail, .admin-row, #load-more')
+    ]);
+    const enabled = [...controls].filter(control => !control.disabled);
+    for (const control of enabled) control.disabled = true;
+    return () => {
+      writing = false;
+      for (const control of enabled) control.disabled = false;
+      syncAssociationControls();
+    };
+  }
+  let cultivarPending = false, lotPending = false;
+  let cultivarReady = false, lotReady = false;
+  const RECORD_ID = /^[A-Za-z0-9_-]{1,96}$/;
+  function syncAssociationControls() {
+    const hasTaxon = Boolean($("new-specimen-taxon").value);
+    const locked = writing && $("new-specimen-taxon").disabled;
+    const pending = cultivarPending || lotPending;
+    const ready = hasTaxon && cultivarReady && lotReady;
+    $("new-specimen-cultivar").disabled = locked || !cultivarReady;
+    $("new-specimen-lot").disabled = locked || !lotReady;
+    $("specimen-save").disabled = writing || isLoggingOut() || !ready;
+    const retry = $("specimen-associations-retry");
+    retry.hidden = !hasTaxon || pending || ready;
+    retry.disabled = writing || isLoggingOut();
+    $("specimen-association-status").textContent = !hasTaxon || ready ? "" :
+      pending ? "Caricamento delle cultivar e dei lotti…" :
+      "Impossibile verificare tutte le associazioni. Riprova prima di salvare.";
+  }
+  function writeError(error) {
+    if (error.message === "conflict") return "Conflitto: il record è stato modificato o è già presente. Ricarica e verifica prima di riprovare.";
+    if (error.message === "invalid_request") return "Controlla i campi e le associazioni inserite.";
+    if (error.message === "access_denied") return "Sessione scaduta. Ricarica e accedi nuovamente.";
+    // A lost response or a D1 failure after commit is not evidence that no write occurred.
+    return "Esito del salvataggio non confermato. I campi compilati sono stati conservati. Controlla l’inventario o il diario prima di riprovare.";
+  }
+  function choiceRows(items, labelKey, taxonId = null) {
+    if (!Array.isArray(items) || items.some(item => !item ||
+        typeof item.id !== "string" || !RECORD_ID.test(item.id) ||
+        typeof item[labelKey] !== "string" || !item[labelKey].trim() ||
+        (taxonId !== null && item.taxon_id !== taxonId))) throw new Error("invalid_response");
+    return items.map(item => ({id:item.id,name:item[labelKey]}));
+  }
+  function validPage(data) {
+    return data && Array.isArray(data.items) && data.items.length <= 40 &&
+      (data.nextCursor === null || (typeof data.nextCursor === "string" && Boolean(data.nextCursor)));
+  }
+  function choices(select, items, empty) {
+    const prior = select.value;
+    select.replaceChildren();
+    const first = document.createElement("option");
+    first.value = "";
+    first.textContent = empty;
+    select.append(first);
+    const seen = new Set();
+    for (const data of items) {
+      if (seen.has(data.id)) continue;
+      seen.add(data.id);
+      const option = document.createElement("option");
+      option.value = data.id;
+      option.textContent = data.name;
+      select.append(option);
+    }
+    if (items.some(item => item.id === prior)) select.value = prior;
+  }
+  async function refreshTaxa() {
+    const stamp = ++taxaRevision;
+    const records = [];
+    let next = null;
+    const seen = new Set();
+    try {
+      do {
+        const params = new URLSearchParams({ limit: "40" });
+        if (next) params.set("cursor", next);
+        const data = await api("/api/v1/admin/taxa?" + params);
+        if (stamp !== taxaRevision) return;
+        if (!validPage(data)) throw new Error("invalid_response");
+        records.push(...choiceRows(data.items, "name"));
+        next = data.nextCursor;
+        if (next && seen.has(next)) throw new Error("invalid_cursor");
+        if (next) seen.add(next);
+      } while (next && records.length < 800 && seen.size < 20);
+      if (stamp !== taxaRevision) return;
+      if (next) throw new Error("too_many_taxa");
+      choices($("new-cultivar-taxon"), records, "Seleziona specie");
+      choices($("new-specimen-taxon"), records, "Seleziona specie");
+      choices($("new-lot-taxon"), records, "Seleziona specie");
+      refreshCultivars();
+      refreshLots();
+    } catch {
+      if (stamp === taxaRevision) writeMessage("Impossibile caricare le specie. Le informazioni già inserite sono state conservate.");
+    }
+  }
+  async function refreshCultivars() {
+    const taxonId = $("new-specimen-taxon").value;
+    const stamp = ++cultivarRevision;
+    const select = $("new-specimen-cultivar");
+    cultivarReady = false;
+    cultivarPending = Boolean(taxonId);
+    syncAssociationControls();
+    if (!taxonId) {
+      choices(select, [], "Cultivar non specificata");
+      return;
+    }
+    try {
+      const data = await api("/api/v1/admin/cultivars?taxon_id=" + encodeURIComponent(taxonId));
+      if (stamp !== cultivarRevision || taxonId !== $("new-specimen-taxon").value) return;
+      choices(select, choiceRows(data?.items, "name", taxonId), "Cultivar non specificata");
+      cultivarReady = true;
+    } catch {
+      // Keep the previous selection, but do not mistake a failed read for an empty list.
+    } finally {
+      if (stamp === cultivarRevision) {
+        cultivarPending = false;
+        syncAssociationControls();
+      }
+    }
+  }
+  $("new-specimen-taxon").addEventListener("change", () => {
+    choices($("new-specimen-cultivar"), [], "Cultivar non specificata");
+    choices($("new-specimen-lot"), [], "Nessun lotto associato");
+    refreshCultivars();
+    refreshLots();
+  });
+  $("specimen-associations-retry").addEventListener("click", () => {
+    if (writing || isLoggingOut() || cultivarPending || lotPending) return;
+    refreshCultivars();
+    refreshLots();
+  });
+
+  function validWriteReceipt(path, method, body, saved) {
+    if (!saved || typeof saved.id !== "string" || !RECORD_ID.test(saved.id)) return false;
+    const [table,id,operation] = path.slice("/api/v1/admin/".length).split("/");
+    if (method === "POST") {
+      if (saved.id !== body.id) return false;
+      if (table === "specimens" && operation === "journal") {
+        return saved.specimen_id === id && saved.origin === "manual" &&
+          saved.kind === body.kind && saved.event_on === body.event_on;
+      }
+      return !id && ["taxa","cultivars","seed-lots","specimens"].includes(table) &&
+        saved.version === 1 && (table !== "specimens" ||
+          (typeof saved.code === "string" && /^[A-HJ-NP-Z2-9]{6}$/.test(saved.code)));
+    }
+    if (saved.id !== id || !Number.isSafeInteger(saved.version) || saved.version !== body.version + 1) return false;
+    if (method === "PATCH") return !operation;
+    return table === "specimens" && operation === "publication" &&
+      (method === "PUT" || method === "DELETE") && saved.published === (method === "PUT");
+  }
+  async function sendWrite(form, path, body, method = "POST") {
+    if (writing || isLoggingOut()) return null;
+    const unlock = lockWrite(form);
+    writeMessage("Salvataggio…");
+    pendingCreateReset = null;
+    resetPendingCreate.hidden = true;
+    try {
+      // Reuse the same ID until the server confirms the create, even after errors.
+      // A changed draft must not silently become a second record after a lost ACK.
+      let payload = body;
+      if (method === "POST") {
+        const remembered = rememberedCreateId(path);
+        if (remembered && !pendingCreateIds.get(form) &&
+            !window.confirm("Questa scheda conserva l'identificativo di una creazione precedente non confermata. Hai verificato inventario o diario e vuoi riprovare ESATTAMENTE quella creazione? Se vuoi iniziarne una nuova, annulla e usa «Nuova creazione dopo verifica».")) {
+          // A new record with identical input could otherwise receive the old 201 receipt.
+          pendingCreateReset = {form, path};
+          resetPendingCreate.hidden = false;
+          writeMessage("Invio annullato. Verifica prima inventario o diario: puoi riprovare la creazione precedente oppure avviarne una nuova dopo la verifica.");
+          return null;
+        }
+        let id = pendingCreateIds.get(form) || remembered;
+        if (!id) id = crypto.randomUUID();
+        pendingCreateIds.set(form, id);
+        rememberCreateId(path, id);
+        payload = {...body, id};
+      }
+      const saved = await api(path, { method, headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload) });
+      if (!validWriteReceipt(path, method, payload, saved)) throw new Error("invalid_receipt");
+      if (method === "POST") {
+        pendingCreateIds.delete(form);
+        forgetCreateId(path);
+      }
+      writeMessage("Salvato correttamente.");
+      return saved;
+    } catch (error) {
+      writeMessage(writeError(error));
+      if (method === "POST" && error.message === "conflict") {
+        // Only a deliberate action may replace the ID of an ambiguous creation.
+        pendingCreateReset = {form, path};
+        resetPendingCreate.hidden = false;
+      }
+      return null;
+    } finally {
+      unlock();
+    }
+  }
+  formTaxon.addEventListener("submit", async event => {
+    event.preventDefault();
+    const data = new FormData(formTaxon);
+    const saved = await sendWrite(formTaxon, "/api/v1/admin/taxa", {
+      name: String(data.get("name")).trim(),
+      kind: String(data.get("kind")),
+      scientific_name: String(data.get("scientific_name")).trim() || null,
+      category: String(data.get("category")).trim() || null
+    });
+    if (!saved) return;
+    formTaxon.reset();
+    await refreshTaxa();
+    if (getSelected() === "taxa") selectType("taxa", true);
+  });
+  formCultivar.addEventListener("submit", async event => {
+    event.preventDefault();
+    const data = new FormData(formCultivar);
+    const saved = await sendWrite(formCultivar, "/api/v1/admin/cultivars", {
+      taxon_id: String(data.get("taxon_id")), name: String(data.get("name")).trim()
+    });
+    if (!saved) return;
+    formCultivar.elements.namedItem("name").value = "";
+    await refreshCultivars();
+  });
+  formSpecimen.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (writing || isLoggingOut() || !$("new-specimen-taxon").value || !cultivarReady || !lotReady) {
+      writeMessage("Verifica le associazioni della specie prima di salvare.");
+      return;
+    }
+    const data = new FormData(formSpecimen);
+    const saved = await sendWrite(formSpecimen, "/api/v1/admin/specimens", {
+      taxon_id: String(data.get("taxon_id")),
+      cultivar_id: String(data.get("cultivar_id")) || null,
+      seed_lot_id: String(data.get("seed_lot_id")) || null,
+      display_label: String(data.get("display_label")).trim() || null,
+      private_location: String(data.get("private_location")).trim() || null,
+      internal_notes: String(data.get("internal_notes")).trim() || null
+    });
+    if (!saved) return;
+    formSpecimen.elements.namedItem("display_label").value = "";
+    formSpecimen.elements.namedItem("private_location").value = "";
+    formSpecimen.elements.namedItem("internal_notes").value = "";
+    selectType("specimens", true);
+    showPanel("inventory");
+  });
+
+
+  let lotRevision = 0;
+  async function refreshLots() {
+    const taxonId = $("new-specimen-taxon").value;
+    const stamp = ++lotRevision;
+    const select = $("new-specimen-lot");
+    lotReady = false;
+    lotPending = Boolean(taxonId);
+    syncAssociationControls();
+    if (!taxonId) {
+      choices(select, [], "Nessun lotto associato");
+      return;
+    }
+    try {
+      const records = [];
+      const seen = new Set();
+      let cursor = null;
+      do {
+        const params = new URLSearchParams({limit:"40",taxon_id:taxonId});
+        if(cursor)params.set("cursor",cursor);
+        const data=await api("/api/v1/admin/seed-lots?"+params);
+        if(stamp !== lotRevision || taxonId !== $("new-specimen-taxon").value) return;
+        if(!validPage(data))throw new Error("invalid_response");
+        records.push(...choiceRows(data.items, "label", taxonId));
+        cursor=data.nextCursor;
+        if(cursor && seen.has(cursor))throw new Error("invalid_cursor");
+        if(cursor)seen.add(cursor);
+        if(cursor && (records.length>=800 || seen.size>=20))throw new Error("too_many_lots");
+      }while(cursor);
+      choices(select,records,"Nessun lotto associato");
+      lotReady = true;
+    } catch {
+      // Preserve the draft; the retry control is shown only when current reads settle.
+    } finally {
+      if (stamp === lotRevision) {
+        lotPending = false;
+        syncAssociationControls();
+      }
+    }
+  }
+  $("lot-create").addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = $("lot-create"), data = new FormData(form);
+    const saved = await sendWrite(form, "/api/v1/admin/seed-lots", {
+      taxon_id: String(data.get("taxon_id")),
+      label: String(data.get("label")).trim(),
+      sown_on: String(data.get("sown_on")) || null,
+      source_details: String(data.get("source_details")).trim() || null,
+      source_cultivar_label: String(data.get("source_cultivar_label")).trim() || null,
+      private_notes: String(data.get("private_notes")).trim() || null
+    });
+    if (!saved) return;
+    for(const key of ["label","sown_on","source_details","source_cultivar_label","private_notes"])
+      form.elements.namedItem(key).value="";
+    await refreshLots();
+    if(getSelected()==="seed-lots")selectType("seed-lots", true);
+  });
+  return { get writing() { return writing; }, sendWrite, refreshTaxa, syncAssociationControls, writeMessage };
+}
