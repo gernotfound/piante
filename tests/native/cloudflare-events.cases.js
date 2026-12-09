@@ -62,6 +62,18 @@ test("workerd + D1: eventi strutturati, retry, filtri, privacy e immutabilità",
   assert.equal((await write("specimens/"+other.body.id+"/cultivation-events",event("death",{supersedes_id:voidDeath.id}))).status,409);
   const fixes=await Promise.all([write(path,event("harvest",{supersedes_id:harvest.id,fruit_count:5})),write(path,event("harvest",{supersedes_id:harvest.id,fruit_count:6}))]);
   assert.deepEqual(fixes.map(x=>x.status).sort(),[201,409]);
+  const earlier=crypto.randomUUID(),later=crypto.randomUUID();
+  const insert=db.prepare("INSERT INTO cultivation_events(id,specimen_id,kind,event_on,health_status,created_at) VALUES (?,?,'health',?,?,?)");
+  await insert.bind(earlier,plant.body.id,"2026-11-01","healthy","2026-11-01T10:00:00Z").run();
+  await insert.bind(later,plant.body.id,"2026-11-01","stressed","2026-11-01T11:00:00Z").run();
+  const healthFix=event("health",{supersedes_id:earlier,event_on:"2026-11-01",health_status:"diseased"});
+  assert.equal((await write(path,healthFix)).status,201);
+  assert.equal((await read("specimens/"+plant.body.id)).body.health_status,"stressed");
+  assert.equal((await write(path,event("health",{supersedes_id:later,voided:1,event_on:"2026-11-01",health_status:"healthy"}))).status,409);
+  const cancel=event("health",{supersedes_id:later,voided:1,event_on:"2026-11-01",health_status:"stressed"});
+  assert.equal((await write(path,cancel)).status,201);
+  assert.equal((await read("specimens/"+plant.body.id)).body.health_status,"diseased");
+  assert.equal((await write(path,{...cancel,id:crypto.randomUUID(),supersedes_id:cancel.id})).status,409);
   const published=await get(worker,base+"specimens/"+plant.body.id+"/publication",{method:"PUT",headers:{
     Cookie:cookie,Origin:"https://piantee.example.test","Content-Type":"application/json"
   },body:JSON.stringify({version:1,summary:"Pubblica",photo_url:null})});

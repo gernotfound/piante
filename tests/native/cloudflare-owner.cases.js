@@ -187,7 +187,11 @@ test("workerd + D1: misurazioni datate, retry identico e privacy",async t=>{
   const corrected=attempts.find(x=>x.status===200).body;
   assert.equal(corrected.version,2);
   assert.equal(corrected.id,body.id);
-  assert.equal((await patch(path+"/"+body.id,correction)).status,409);
+  const identical={version:1,measured_on:corrected.measured_on,height_cm:corrected.height_cm,
+    stem_diameter_mm:corrected.stem_diameter_mm,crown_width_cm:corrected.crown_width_cm};
+  const replay=await patch(path+"/"+body.id,identical);
+  assert.equal(replay.status,200);assert.deepEqual(replay.body,corrected);
+  assert.equal((await patch(path+"/"+body.id,{...identical,height_cm:99})).status,409);
   assert.equal((await write(path,body)).status,409);
   const current=await read(path);
   assert.equal(current.body.items.find(x=>x.id===body.id).height_cm,corrected.height_cm);

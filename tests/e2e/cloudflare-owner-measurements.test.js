@@ -44,17 +44,27 @@ test("mobile: registra misure numeriche, storico e recupero dopo ACK perso",asyn
     assert.equal(await section.getByText("Altezza: 0 cm",{exact:true}).count(),1);
     assert.equal(await section.getByLabel("Altezza (cm)").inputValue(),"");
     assert.equal(rows.length,1);assert.equal(posts,2);
+    let patchAttempts=0;
     await page.route("**/api/v1/admin/specimens/p1/measurements/"+pendingId,route=>{
       assert.equal(route.request().method(),"PATCH");
       const body=route.request().postDataJSON();
       assert.equal(body.version,1);assert.equal(body.height_cm,25);
-      rows[0]={...rows[0],...body,version:2};
+      patchAttempts++;
+      if(patchAttempts===1){
+        rows[0]={...rows[0],...body,version:2};
+        return route.fulfill(json({error:{code:"service_unavailable"}},503));
+      }
+      assert.equal(rows[0].version,2);
       return route.fulfill(json({id:pendingId,specimen_id:"p1",...body,version:2}));
     });
     await section.getByRole("button",{name:"Correggi misurazione 18/11/2026"}).click();
     await section.getByLabel("Correggi altezza (cm)").fill("25");
     await section.getByRole("button",{name:"Salva correzione"}).click();
+    await page.getByText(/Esito del salvataggio non confermato/).waitFor();
+    assert.equal(await section.getByLabel("Correggi altezza (cm)").inputValue(),"25");
+    await section.getByRole("button",{name:"Salva correzione"}).click();
     await section.getByText("Altezza: 25 cm",{exact:true}).waitFor();
+    assert.equal(patchAttempts,2);
     assert.equal(rows.length,1);
     rows.unshift({id:"m2",specimen_id:"p1",version:1,measured_on:"2026-12-01",height_cm:40,stem_diameter_mm:null,crown_width_cm:null});
     await section.getByRole("button",{name:"Aggiorna storico"}).click();

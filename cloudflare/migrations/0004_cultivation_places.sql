@@ -31,10 +31,14 @@ CREATE TABLE container_placements (
   placed_on TEXT NOT NULL CHECK(length(placed_on)=10 AND date(placed_on) IS NOT NULL AND date(placed_on)=placed_on),
   created_at TEXT NOT NULL,
   supersedes_id TEXT UNIQUE,
+  sequence_at TEXT,
+  sequence_id TEXT,
   voided INTEGER NOT NULL DEFAULT 0 CHECK(voided IN (0,1)),
   UNIQUE(id,container_id),
   FOREIGN KEY(supersedes_id,container_id) REFERENCES container_placements(id,container_id) ON DELETE RESTRICT,
   CHECK(supersedes_id IS NULL OR supersedes_id<>id),
+  CHECK((supersedes_id IS NULL AND sequence_at IS NULL AND sequence_id IS NULL) OR
+        (supersedes_id IS NOT NULL AND sequence_at IS NOT NULL AND sequence_id IS NOT NULL)),
   CHECK(voided=0 OR supersedes_id IS NOT NULL)
 );
 CREATE INDEX idx_container_placements_date ON container_placements(container_id,placed_on DESC,created_at DESC,id DESC);
@@ -47,10 +51,14 @@ CREATE TABLE specimen_placements (
   placed_on TEXT NOT NULL CHECK(length(placed_on)=10 AND date(placed_on) IS NOT NULL AND date(placed_on)=placed_on),
   created_at TEXT NOT NULL,
   supersedes_id TEXT UNIQUE,
+  sequence_at TEXT,
+  sequence_id TEXT,
   voided INTEGER NOT NULL DEFAULT 0 CHECK(voided IN (0,1)),
   UNIQUE(id,specimen_id),
   FOREIGN KEY(supersedes_id,specimen_id) REFERENCES specimen_placements(id,specimen_id) ON DELETE RESTRICT,
   CHECK(supersedes_id IS NULL OR supersedes_id<>id),
+  CHECK((supersedes_id IS NULL AND sequence_at IS NULL AND sequence_id IS NULL) OR
+        (supersedes_id IS NOT NULL AND sequence_at IS NOT NULL AND sequence_id IS NOT NULL)),
   CHECK(voided=0 OR supersedes_id IS NOT NULL),
   CHECK((mode='container' AND container_id IS NOT NULL AND location_id IS NULL)
     OR (mode='ground' AND container_id IS NULL)
@@ -61,7 +69,10 @@ CREATE INDEX idx_specimen_placements_container ON specimen_placements(container_
 
 CREATE TRIGGER container_placements_no_replace BEFORE INSERT ON container_placements
 WHEN EXISTS(SELECT 1 FROM container_placements WHERE id=NEW.id OR (NEW.supersedes_id IS NOT NULL AND supersedes_id=NEW.supersedes_id))
-  OR (NEW.supersedes_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM container_placements WHERE id=NEW.supersedes_id AND container_id=NEW.container_id))
+  OR (NEW.supersedes_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM container_placements previous WHERE previous.id=NEW.supersedes_id AND previous.container_id=NEW.container_id
+    AND NEW.sequence_at=COALESCE(previous.sequence_at,previous.created_at)
+    AND NEW.sequence_id=COALESCE(previous.sequence_id,previous.id)
+    AND (NEW.voided=0 OR (previous.voided=0 AND NEW.location_id IS previous.location_id AND NEW.placed_on IS previous.placed_on))))
 BEGIN SELECT RAISE(ABORT,'Historical registration conflict'); END;
 CREATE TRIGGER container_placements_no_update BEFORE UPDATE ON container_placements
 BEGIN SELECT RAISE(ABORT,'Historical registrations are append-only'); END;
@@ -70,7 +81,10 @@ BEGIN SELECT RAISE(ABORT,'Historical registrations are append-only'); END;
 
 CREATE TRIGGER specimen_placements_no_replace BEFORE INSERT ON specimen_placements
 WHEN EXISTS(SELECT 1 FROM specimen_placements WHERE id=NEW.id OR (NEW.supersedes_id IS NOT NULL AND supersedes_id=NEW.supersedes_id))
-  OR (NEW.supersedes_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM specimen_placements WHERE id=NEW.supersedes_id AND specimen_id=NEW.specimen_id))
+  OR (NEW.supersedes_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM specimen_placements previous WHERE previous.id=NEW.supersedes_id AND previous.specimen_id=NEW.specimen_id
+    AND NEW.sequence_at=COALESCE(previous.sequence_at,previous.created_at)
+    AND NEW.sequence_id=COALESCE(previous.sequence_id,previous.id)
+    AND (NEW.voided=0 OR (previous.voided=0 AND NEW.mode IS previous.mode AND NEW.container_id IS previous.container_id AND NEW.location_id IS previous.location_id AND NEW.placed_on IS previous.placed_on))))
 BEGIN SELECT RAISE(ABORT,'Historical registration conflict'); END;
 CREATE TRIGGER specimen_placements_no_update BEFORE UPDATE ON specimen_placements
 BEGIN SELECT RAISE(ABORT,'Historical registrations are append-only'); END;

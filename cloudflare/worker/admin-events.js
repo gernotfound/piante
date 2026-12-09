@@ -124,7 +124,7 @@ async function list(db,specimen,params){
 }
 async function create(db,specimen,data,now){
   const identity=createInput(data,["kind","event_on","note","supersedes_id","voided",...FIELDS],["id","kind","event_on"]);
-  const correction=correctionFields(identity.content);
+  const correction=await correctionFields(db,"cultivation_events","specimen_id",specimen,identity.content);
   const event=Object.fromEntries(Object.entries(identity.content).filter(([key])=>!["supersedes_id","voided"].includes(key)));
   const expected={specimen_id:specimen,...eventFields(event),...correction};
   const keys=Object.keys(expected);

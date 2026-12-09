@@ -82,11 +82,16 @@ async function versionAfterMiss(db,table,key,expected) {
 }
 
 // Supersession inserts preserve the original; a void marker has no independent meaning.
-function correctionFields(content) {
+async function correctionFields(db,table,target,owner,content) {
   const supersedes=Object.hasOwn(content,"supersedes_id")?ident(content.supersedes_id):null;
   const voided=Object.hasOwn(content,"voided")?content.voided:0;
   if(![0,1].includes(voided)||voided&&!supersedes)throw new Invalid();
-  return {supersedes_id:supersedes,voided};
+  if(!supersedes)return {supersedes_id:null,voided,sequence_at:null,sequence_id:null};
+  // The predecessor is immutable. Its original insertion order survives every correction.
+  const previous=await db.prepare("SELECT COALESCE(sequence_at,created_at) AS sequence_at,COALESCE(sequence_id,id) AS sequence_id FROM "+
+    table+" WHERE id=? AND "+target+"=?").bind(supersedes,owner).first();
+  if(!previous)throw new Conflict();
+  return {supersedes_id:supersedes,voided,sequence_at:previous.sequence_at,sequence_id:previous.sequence_id};
 }
  
 // A caller-supplied UUID binds retries to one creation without new D1 tables.

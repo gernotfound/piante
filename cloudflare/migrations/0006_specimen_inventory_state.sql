@@ -16,12 +16,12 @@ SELECT s.id AS specimen_id,
 FROM specimens s
 LEFT JOIN specimen_placements p ON p.id=(
   SELECT x.id FROM specimen_placements x WHERE x.specimen_id=s.id AND x.voided=0 AND NOT EXISTS(SELECT 1 FROM specimen_placements successor WHERE successor.supersedes_id=x.id)
-  ORDER BY x.placed_on DESC,x.created_at DESC,x.id DESC LIMIT 1
+  ORDER BY x.placed_on DESC,COALESCE(x.sequence_at,x.created_at) DESC,COALESCE(x.sequence_id,x.id) DESC LIMIT 1
 )
 LEFT JOIN cultivation_containers c ON c.id=p.container_id
 LEFT JOIN container_placements cp ON cp.id=(
   SELECT x.id FROM container_placements x WHERE x.container_id=c.id AND x.voided=0 AND NOT EXISTS(SELECT 1 FROM container_placements successor WHERE successor.supersedes_id=x.id)
-  ORDER BY x.placed_on DESC,x.created_at DESC,x.id DESC LIMIT 1
+  ORDER BY x.placed_on DESC,COALESCE(x.sequence_at,x.created_at) DESC,COALESCE(x.sequence_id,x.id) DESC LIMIT 1
 )
 LEFT JOIN cultivation_locations l ON l.id=CASE WHEN p.mode='container' THEN cp.location_id ELSE p.location_id END
 LEFT JOIN specimen_measurements m ON m.id=(
@@ -30,5 +30,5 @@ LEFT JOIN specimen_measurements m ON m.id=(
 )
 LEFT JOIN cultivation_events h ON h.id=(
   SELECT x.id FROM cultivation_events x WHERE x.specimen_id=s.id AND x.kind='health' AND x.voided=0 AND NOT EXISTS(SELECT 1 FROM cultivation_events successor WHERE successor.supersedes_id=x.id)
-  ORDER BY x.event_on DESC,x.created_at DESC,x.id DESC LIMIT 1
+  ORDER BY x.event_on DESC,COALESCE(x.sequence_at,x.created_at) DESC,COALESCE(x.sequence_id,x.id) DESC LIMIT 1
 );

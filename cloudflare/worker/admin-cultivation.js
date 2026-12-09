@@ -155,8 +155,10 @@ async function editMeasurement(db,specimen,id,data) {
   const count=await changed(db,"UPDATE specimen_measurements SET measured_on=?,height_cm=?,stem_diameter_mm=?,crown_width_cm=?,version=version+1 WHERE id=? AND specimen_id=? AND version=?",
     [...keys.map(key=>fields[key]),id,specimen,ver]);
   if(count!==1){
-    const row=await db.prepare("SELECT version FROM specimen_measurements WHERE id=? AND specimen_id=?").bind(id,specimen).first();
+    const row=await db.prepare("SELECT version,measured_on,height_cm,stem_diameter_mm,crown_width_cm FROM specimen_measurements WHERE id=? AND specimen_id=?").bind(id,specimen).first();
     if(!row)throw new NotFound();
+    if(row.version===ver+1&&keys.every(key=>row[key]===fields[key]))
+      return respond({id,specimen_id:specimen,...fields,version:ver+1});
     if(row.version!==ver)throw new Conflict();
     throw Error("D1 measurement update");
   }

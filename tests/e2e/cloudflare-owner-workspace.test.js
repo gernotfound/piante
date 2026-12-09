@@ -92,7 +92,7 @@ test("gestionale responsive: pannelli, bozze, filtri globali, dashboard e modifi
 
 test("admin: associazioni indisponibili o incoerenti impediscono di salvare e il retry conserva la bozza", async()=>{
   const page=await browser.newPage({viewport:{width:320,height:740}});
-  let failCultivar=true,wrongLot=true,malformedCode=true,posts=0,plants=[],createId=null;
+  let failCultivar=true,omitCultivar=false,wrongLot=true,malformedCode=true,posts=0,plants=[],createId=null;
   try{
     await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
     await page.route("**/api/v1/admin/taxa?*",route=>route.fulfill(json({
@@ -100,7 +100,7 @@ test("admin: associazioni indisponibili o incoerenti impediscono di salvare e il
     await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:plants,nextCursor:null})));
     await page.route("**/api/v1/admin/cultivars?*",route=>failCultivar?
       route.fulfill(json({error:{code:"service_unavailable"}},503)):
-      route.fulfill(json({items:[{id:"c1",taxon_id:"t1",name:"Bacon",version:1}]})));
+      route.fulfill(json({items:omitCultivar?[]:[{id:"c1",taxon_id:"t1",name:"Bacon",version:1}]})));
     await page.route("**/api/v1/admin/seed-lots?*",route=>route.fulfill(json({
       items:[{id:"l1",taxon_id:wrongLot?"other":"t1",label:"Lotto avocado",version:1}],nextCursor:null})));
     await page.route("**/api/v1/admin/specimens",route=>{
@@ -134,7 +134,12 @@ test("admin: associazioni indisponibili o incoerenti impediscono di salvare e il
     await page.locator("#new-specimen-cultivar").selectOption("c1");
     await retry.waitFor();
     assert.equal(await save.isDisabled(),true);
-    wrongLot=false;
+    wrongLot=false;omitCultivar=true;
+    await retry.click();
+    await retry.waitFor();
+    assert.equal(await page.locator("#new-specimen-cultivar").inputValue(),"c1");
+    assert.equal(await save.isDisabled(),true);
+    omitCultivar=false;
     await retry.click();
     await page.waitForFunction(()=>!document.querySelector("#specimen-save").disabled);
     assert.equal(await page.locator("#new-specimen-cultivar").inputValue(),"c1");
@@ -377,4 +382,40 @@ test("workspace: i link al catalogo proteggono bozze nascoste e salvataggi in co
     await catalog.click();
     await page.waitForURL(url+"/");
   } finally {if(releaseWrite)releaseWrite();await page.close();}
+});
+
+test("workspace: associazioni in volo non modificano i controlli durante una scrittura",async()=>{
+  const page=await browser.newPage({viewport:{width:320,height:740}});
+  let releaseTaxa,releasePost,startTaxa,startPost;
+  const taxaStarted=new Promise(r=>{startTaxa=r;});
+  const postStarted=new Promise(r=>{startPost=r;});
+  try{
+    await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
+    await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:[],nextCursor:null})));
+    await page.route("**/api/v1/admin/taxa?*",async route=>{
+      startTaxa();await new Promise(r=>{releaseTaxa=r;});
+      await route.fulfill(json({items:[{id:"t1",name:"Avocado",version:1}],nextCursor:null}));
+    });
+    await page.route("**/api/v1/admin/containers",async route=>{
+      const body=route.request().postDataJSON();startPost();
+      await new Promise(r=>{releasePost=r;});
+      await route.fulfill(json({id:body.id,version:1},201));
+    });
+    await page.goto(url+"/admin.html");
+    await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
+    await taxaStarted;
+    await page.getByRole("button",{name:"Vaso",exact:true}).click();
+    await page.getByLabel("Nome contenitore",{exact:true}).fill("Vaso di prova");
+    await page.getByRole("button",{name:"Salva contenitore"}).click();
+    await postStarted;
+    const response=page.waitForResponse(response=>response.url().includes("/api/v1/admin/taxa?"));
+    releaseTaxa();
+    await (await response).finished();
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert.equal(await page.locator("#new-specimen-taxon").isDisabled(),true);
+    assert.equal(await page.locator("#new-specimen-taxon option").count(),1);
+    releasePost();
+    await page.waitForFunction(()=>document.querySelector("#new-specimen-taxon").options.length===2);
+    assert.equal(await page.locator("#new-specimen-taxon").isDisabled(),false);
+  }finally{releaseTaxa?.();releasePost?.();await page.close();}
 });

@@ -67,6 +67,23 @@ test("workerd + D1: ubicazioni, contenitori condivisi, storico e isolamento owne
   assert.equal((await create("containers/"+pot.id+"/placements",correctedMove)).status,201);
   assert.equal((await read("specimens/"+a.body.id)).body.location_id,home.id);
   assert.equal((await read("specimens/"+b.body.id)).body.location_id,home.id);
+  // Deterministic original order, independent of clock resolution in workerd.
+  const earlier=crypto.randomUUID(),later=crypto.randomUUID();
+  const insert=db.prepare("INSERT INTO container_placements(id,container_id,location_id,placed_on,created_at) VALUES (?,?,?,?,?)");
+  await insert.bind(earlier,pot.id,home.id,"2026-07-01","2026-07-01T10:00:00Z").run();
+  await insert.bind(later,pot.id,child.id,"2026-07-01","2026-07-01T11:00:00Z").run();
+  const correctionPath="containers/"+pot.id+"/placements";
+  const firstFix={id:crypto.randomUUID(),supersedes_id:earlier,voided:0,location_id:null,placed_on:"2026-07-01"};
+  assert.equal((await create(correctionPath,firstFix)).status,201);
+  assert.equal((await read("specimens/"+a.body.id)).body.location_id,child.id);
+  const tamperedVoid={id:crypto.randomUUID(),supersedes_id:later,voided:1,location_id:home.id,placed_on:"2026-07-01"};
+  assert.equal((await create(correctionPath,tamperedVoid)).status,409);
+  const cancelLatest={...tamperedVoid,id:crypto.randomUUID(),location_id:child.id};
+  assert.equal((await create(correctionPath,cancelLatest)).status,201);
+  assert.equal((await read("specimens/"+a.body.id)).body.location_id,null);
+  const restore={...cancelLatest,id:crypto.randomUUID(),supersedes_id:cancelLatest.id,voided:0};
+  assert.equal((await create(correctionPath,restore)).status,201);
+  assert.equal((await read("specimens/"+a.body.id)).body.location_id,child.id);
   assert.equal((await write("PUT","specimens/"+a.body.id+"/publication",{version:1,summary:"Pubblica",photo_url:null})).status,200);
   const catalog=await get(worker,"/api/v1/catalog");
   assert.equal(catalog.status,200);assert.equal(catalog.body.items.length,1);

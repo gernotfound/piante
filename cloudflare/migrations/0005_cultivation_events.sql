@@ -25,10 +25,14 @@ CREATE TABLE cultivation_events (
   note TEXT CHECK(note IS NULL OR (typeof(note)='text' AND length(note)<=10000)),
   created_at TEXT NOT NULL,
   supersedes_id TEXT UNIQUE,
+  sequence_at TEXT,
+  sequence_id TEXT,
   voided INTEGER NOT NULL DEFAULT 0 CHECK(voided IN (0,1)),
   UNIQUE(id,specimen_id),
   FOREIGN KEY(supersedes_id,specimen_id) REFERENCES cultivation_events(id,specimen_id) ON DELETE RESTRICT,
   CHECK(supersedes_id IS NULL OR supersedes_id<>id),
+  CHECK((supersedes_id IS NULL AND sequence_at IS NULL AND sequence_id IS NULL) OR
+        (supersedes_id IS NOT NULL AND sequence_at IS NOT NULL AND sequence_id IS NOT NULL)),
   CHECK(voided=0 OR supersedes_id IS NOT NULL),
   CHECK((dose IS NULL) = (dose_unit IS NULL)),
   CHECK(kind<>'health' OR health_status IS NOT NULL)
@@ -37,7 +41,10 @@ CREATE INDEX idx_cultivation_events_date ON cultivation_events(specimen_id,event
 CREATE INDEX idx_cultivation_events_kind ON cultivation_events(specimen_id,kind,event_on DESC);
 CREATE TRIGGER cultivation_events_no_replace BEFORE INSERT ON cultivation_events
 WHEN EXISTS(SELECT 1 FROM cultivation_events WHERE id=NEW.id OR (NEW.supersedes_id IS NOT NULL AND supersedes_id=NEW.supersedes_id))
-  OR (NEW.supersedes_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM cultivation_events WHERE id=NEW.supersedes_id AND specimen_id=NEW.specimen_id))
+  OR (NEW.supersedes_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM cultivation_events previous WHERE previous.id=NEW.supersedes_id AND previous.specimen_id=NEW.specimen_id
+    AND NEW.sequence_at=COALESCE(previous.sequence_at,previous.created_at)
+    AND NEW.sequence_id=COALESCE(previous.sequence_id,previous.id)
+    AND (NEW.voided=0 OR (previous.voided=0 AND NEW.kind IS previous.kind AND NEW.event_on IS previous.event_on AND NEW.acquisition_source IS previous.acquisition_source AND NEW.rootstock IS previous.rootstock AND NEW.method IS previous.method AND NEW.scion_label IS previous.scion_label AND NEW.flower_count IS previous.flower_count AND NEW.fruit_count IS previous.fruit_count AND NEW.weight_g IS previous.weight_g AND NEW.water_l IS previous.water_l AND NEW.product IS previous.product AND NEW.dose IS previous.dose AND NEW.dose_unit IS previous.dose_unit AND NEW.target IS previous.target AND NEW.pollen_source IS previous.pollen_source AND NEW.outcome IS previous.outcome AND NEW.propagule_count IS previous.propagule_count AND NEW.health_status IS previous.health_status AND NEW.symptoms IS previous.symptoms AND NEW.death_cause IS previous.death_cause AND NEW.note IS previous.note))))
 BEGIN SELECT RAISE(ABORT,'Historical registration conflict'); END;
 CREATE TRIGGER cultivation_events_no_update BEFORE UPDATE ON cultivation_events
 BEGIN SELECT RAISE(ABORT,'Cultivation events are append-only'); END;

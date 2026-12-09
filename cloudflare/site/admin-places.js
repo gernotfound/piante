@@ -65,7 +65,7 @@ export function fill(select,items,empty){
   for(const item of items)option(select,item.id,item.label);
   select.value=prior;
 }
-export function createPlaceEditor({$,api,sendWrite,markCreationSaved,selectType,getSelected,isBusy}){
+export function createPlaceEditor({$,api,sendWrite,markCreationSaved,selectType,getSelected,isBusy,waitForWrite}){
   const form=$("location-create"),parent=$("new-location-parent"),status=$("location-choices-status"),retry=$("location-choices-retry");
   const save=form.querySelector('button[type="submit"]');
   let ready=false,revision=0;
@@ -75,11 +75,13 @@ export function createPlaceEditor({$,api,sendWrite,markCreationSaved,selectType,
     status.textContent="Caricamento ubicazioni…";retry.hidden=true;
     try{
       const data=await choices(api,"locations");
+      await waitForWrite();
       if(stamp!==revision)return;
       if(isBusy())throw Error("busy");
       fill(parent,data,"Nessuna (principale)");
       ready=true;status.textContent="";
     }catch{
+      try{await waitForWrite();}catch{return;}
       if(stamp!==revision)return;
       status.textContent="Ubicazioni non disponibili. Riprova senza perdere la bozza.";retry.hidden=false;
     }finally{if(stamp===revision)save.disabled=!ready||isBusy();}
@@ -122,7 +124,7 @@ export function renderPlaceDetail({details,data,type,sendWrite,mayReplaceDetail,
   });
   details.append(form);
 }
-export function renderPlacementHistory({details,data,type,api,sendWrite,formSnapshot,detailBaselines,isBusy,refreshSpecimenInventory}){
+export function renderPlacementHistory({details,data,type,api,sendWrite,formSnapshot,detailBaselines,isBusy,refreshSpecimenInventory,waitForWrite}){
   const plant=type==="specimens",path=ROOT+type+"/"+encodeURIComponent(data.id)+"/placements";
   const section=node("section");section.className="admin-edit-form";
   const heading=node("h3",plant?"Coltivazione e spostamenti":"Ubicazione del contenitore");
@@ -183,8 +185,8 @@ export function renderPlacementHistory({details,data,type,api,sendWrite,formSnap
   });
   function syncFields(){
     const useLocation=!plant||mode.value==="ground",usePot=plant&&mode.value==="container";
-    loc.hidden=!useLocation;loc.previousElementSibling.hidden=!useLocation;loc.disabled=!useLocation;
-    if(pot){pot.hidden=!usePot;pot.previousElementSibling.hidden=!usePot;pot.disabled=!usePot;pot.required=usePot;}
+    loc.hidden=!useLocation;loc.previousElementSibling.hidden=!useLocation;loc.disabled=isBusy()||!useLocation;
+    if(pot){pot.hidden=!usePot;pot.previousElementSibling.hidden=!usePot;pot.disabled=isBusy()||!usePot;pot.required=usePot;}
     save.disabled=!ready||isBusy();
   }
   if(mode)mode.addEventListener("change",syncFields);
@@ -194,13 +196,17 @@ export function renderPlacementHistory({details,data,type,api,sendWrite,formSnap
     const stamp=++choiceRevision;ready=false;save.disabled=true;refresh.disabled=true;
     try{
       const [locations,containers]=await Promise.all([choices(api,"locations"),plant?choices(api,"containers"):[]]);
+      await waitForWrite();
       if(stamp!==choiceRevision||!section.isConnected)return;
       if(isBusy())throw Error("busy");
       if(loc.value&&!locations.some(row=>row.id===loc.value)||pot?.value&&!containers.some(row=>row.id===pot.value))throw Error("missing_choice");
       fill(loc,locations,"Non conosciuta");
       if(pot)fill(pot,containers,"Seleziona contenitore");
       ready=true;
-    }catch{if(stamp===choiceRevision&&section.isConnected)status.textContent="Associazioni non disponibili. Ricaricale prima di salvare.";}
+    }catch{
+      try{await waitForWrite();}catch{return;}
+      if(stamp===choiceRevision&&section.isConnected)status.textContent="Associazioni non disponibili. Ricaricale prima di salvare.";
+    }
     finally{if(stamp===choiceRevision&&section.isConnected){refresh.disabled=false;syncFields();}}
   }
   function validRow(row){

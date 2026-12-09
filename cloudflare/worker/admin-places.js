@@ -116,7 +116,7 @@ async function addPlacement(db,type,id,data,now){
       (mode==="unknown"&&(container!==null||location!==null)))throw new Invalid();
     Object.assign(fields,{mode,container_id:container});
   }
-  const expected={[config.target]:id,...fields,...correctionFields(content)};
+  const expected={[config.target]:id,...fields,...await correctionFields(db,config.table,config.target,id,content)};
   const keys=Object.keys(expected);
   return insertCreate(db,identity,config.table,expected,{id:identity.id,...expected},async()=>{
     const count=await changed(db,"INSERT INTO "+config.table+" (id,"+keys.join(",")+",created_at) VALUES ("+

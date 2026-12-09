@@ -168,6 +168,7 @@ async function refreshFilterPlaces(){
   button.disabled=true;status.textContent="Caricamento…";
   try{
     const [locations,containers]=await Promise.all([loadPlaceChoices(api,"locations"),loadPlaceChoices(api,"containers")]);
+    await editor.waitForWrite();
     if(stamp!==placeFilterRevision||selected!=="specimens")return;
     if(editor.writing||loggingOut)throw Error("busy");
     const location=$("filter-location"),container=$("filter-container");
@@ -338,7 +339,11 @@ function startBulk(){
   $("admin-detail-title").focus();
 }
 $("bulk-interventions").addEventListener("click",startBulk);
-function formSnapshot(form) { return JSON.stringify([...new FormData(form)]); }
+function formSnapshot(form) {
+  // A disabled control can still contain unsaved information during asynchronous refresh.
+  return JSON.stringify([...form.elements].filter(control=>control.name)
+    .map(control=>[control.name,control.value]));
+}
 function trackDetailForms() {
   for (const form of details.querySelectorAll("form")) detailBaselines.set(form, formSnapshot(form));
 }
@@ -457,7 +462,7 @@ async function showDetail(id, type) {
     }
     const placeOptions={details,data,type,api,sendWrite,formSnapshot,detailBaselines,
       isBusy:()=>editor.writing||loggingOut,mayReplaceDetail,clearDetails,selectType,
-      refreshSpecimenInventory};
+      refreshSpecimenInventory,waitForWrite:editor.waitForWrite};
     if(["locations","containers"].includes(type))renderPlaceDetail(placeOptions);
     else renderEditForms(data, type);
     if(["specimens","containers"].includes(type))renderPlacementHistory(placeOptions);
