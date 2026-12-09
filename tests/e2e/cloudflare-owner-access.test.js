@@ -253,3 +253,19 @@ test("logout: destinazione Kinde inattesa non consente redirect esterno o riaper
     assert.equal(await page.locator("#admin-owner").isVisible(), false);
   } finally { await page.close(); }
 });
+
+test("owner: errore OAuth nel browser mostra solo un nuovo login e rimuove il marker URL", async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 640 } });
+  try {
+    await page.route("**/api/v1/admin/session", route =>
+      route.fulfill(json({ error: { code: "forbidden" } }, 403)));
+    await page.goto(url + "/admin.html?auth=failed");
+    await page.getByText("Accesso non completato. Riprova con Kinde.").waitFor();
+    assert.equal(new URL(page.url()).search, "");
+    assert.equal(await page.locator("#admin-owner").isVisible(), false);
+    assert.equal(await page.locator("#admin-reauth").isVisible(), false);
+    assert.equal(await page.getByRole("link", { name: "Accedi con Kinde" }).getAttribute("href"),
+      "/api/auth/login");
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  } finally { await page.close(); }
+});
