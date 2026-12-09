@@ -185,6 +185,10 @@ test("workspace: navigazione mobile essenziale, scheda affiancata su desktop e a
     await page.getByRole("button",{name:"Inventario",exact:true}).click();
     await page.getByRole("button",{name:"Nuova pianta"}).click();
     assert.equal(await page.locator("#specimen-create").isVisible(),true);
+    await page.getByRole("button",{name:"Inventario",exact:true}).click();
+    await page.getByRole("button",{name:"Specie e cultivar",exact:true}).click();
+    await page.getByRole("button",{name:"Nuova specie"}).click();
+    assert.equal(await page.locator("#taxon-create").isVisible(),true);
     assert.deepEqual(failures,[]);
   } finally {await page.close();}
 });
