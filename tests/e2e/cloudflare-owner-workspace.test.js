@@ -164,8 +164,11 @@ test("workspace: navigazione mobile essenziale, scheda affiancata su desktop e a
     assert.equal(await page.locator(".admin-navigation #logout").count(),0);
     assert.equal(await page.locator(".admin-row-status").count(),2);
     assert.deepEqual(await page.locator(".admin-row-status").allTextContents(),["Privata","Pubblicata"]);
+    const description=await page.getByRole("button",{name:"Avocado in vaso"}).getAttribute("aria-describedby");
+    assert.equal(await page.locator("#"+description).innerText(),"Privata");
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
     await page.getByRole("button",{name:"Avocado in vaso"}).click();
+    assert.equal(await page.locator("#admin-detail").evaluate(node=>getComputedStyle(node).order),"1");
     assert.equal(await page.locator("#admin-detail").isVisible(),true);
     assert.equal(await page.locator("#admin-detail-fields").getByText("Nota interna").count(),1);
     await page.setViewportSize({width:1200,height:800});
