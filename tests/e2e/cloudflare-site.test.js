@@ -1003,6 +1003,12 @@ test("filtro freddo su mobile: URL, bozza non applicata, Indietro e azzeramento"
     await page.waitForURL(href => !new URL(href).searchParams.has("cold_at_c"));
     assert.equal(await page.locator("#cold-filter").inputValue(), "");
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    // HTML number input accepts exponential notation: do not silently drop it.
+    await page.locator("#cold-filter").fill("1e1");
+    await page.getByRole("button", { name: "Applica filtri" }).click();
+    await page.waitForURL(href => new URL(href).searchParams.get("cold_at_c") === "10");
+    await page.locator(".plant-card .plant-code").getByText("#A00000").waitFor();
+    assert.equal(requests.at(-1), "10");
   } finally { await page.close(); }
 });
 

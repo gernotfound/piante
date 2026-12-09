@@ -312,7 +312,7 @@ filterForm.addEventListener("submit", event => {
     q: searchQuery.value.trim(),
     category: categoryFilter.value.trim(),
     pollination: pollinationFilter.value,
-    cold_at_c: normalizeCold(coldFilterInput.value)
+    cold_at_c: coldFilterInput.value === "" ? "" : normalizeCold(String(coldFilterInput.valueAsNumber))
   }, { writeHistory: true });
 });
 clearFilters.addEventListener("click", () => {
