@@ -10,6 +10,7 @@ const ROOT = new URL("../../", import.meta.url);
 const SOURCES = {
   "index.html": "cloudflare/site/index.html",
   "admin.html": "cloudflare/site/admin.html",
+  "admin.css": "cloudflare/site/admin.css",
   "admin.js": "cloudflare/site/admin.js",
   "admin-details.js": "cloudflare/site/admin-details.js",
   "admin-editor.js": "cloudflare/site/admin-editor.js",
@@ -101,6 +102,21 @@ test("i moduli dei dettagli e scritture amministrative sono importati solo dallâ
   assert.match(entry, /import \{ createAdminEditor \} from "\.\/admin-editor\.js"/);
   assert.match(editor, /export function createAdminEditor/);
   assert.doesNotMatch(read("cloudflare/site/app.js"), /admin-(?:editor|details)/);
+});
+
+test("gli stili del gestionale non vengono caricati nella vetrina e le regole pubbliche restano disponibili", () => {
+  const adminHtml = read("cloudflare/site/admin.html");
+  const publicHtml = read("cloudflare/site/index.html");
+  const publicCss = read("cloudflare/site/styles.css");
+  const adminCss = read("cloudflare/site/admin.css");
+  assert.match(adminHtml, /href="\/styles\.css">\s*<link rel="stylesheet" href="\/admin\.css"/);
+  assert.doesNotMatch(publicHtml, /admin\.css/);
+  for (const rule of [".intro", ".intro-link", ".plant-category", ".plant-content, .dialog-body"]) {
+    assert.ok(publicCss.includes(rule), "Regola pubblica mancante: " + rule);
+  }
+  assert.doesNotMatch(publicCss, /\.admin-(?:shell|navigation|workspace|form)/);
+  assert.match(adminCss, /\.admin-navigation/);
+  assert.doesNotMatch(adminCss, /^(?:\.intro|\.plant-category|\.plant-content)\b/m);
 });
 
 test("script e source map backend, segreti e DB sono esclusi dalla vetrina", () => {
