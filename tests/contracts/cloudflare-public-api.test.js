@@ -306,15 +306,15 @@ test("categorie suggerite: solo catalogo pubblico, senza categorie private", asy
   } finally { close(); }
 });
 
-test("cursor filtrato non miscela pagine, nessuna duplicazione per la stessa categoria", async () => {
+test("cursor con filtri combinati non miscela pagine né duplica esemplari", async () => {
   const { db, sql, close } = syntheticDatabase();
   try {
     seed(sql, 9);
-    sql.prepare("UPDATE taxa SET category = 'Fruttifere' WHERE id = 'taxon-1'").run();
+    sql.prepare("UPDATE taxa SET category = 'Fruttifere', pollination='Autofertile' WHERE id = 'taxon-1'").run();
     const seen = new Set();
     let cursor;
     do {
-      const params = new URLSearchParams({ limit: "3", q: "Pianta", category: "Fruttifere" });
+      const params = new URLSearchParams({ limit: "3", q: "Pianta", category: "Fruttifere", pollination: "autofertile" });
       if (cursor) params.set("cursor", cursor);
       const response = await request("/api/v1/catalog?" + params, { DB: db });
       assert.equal(response.status, 200);
