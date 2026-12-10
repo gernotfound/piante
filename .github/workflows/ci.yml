@@ -207,7 +207,7 @@ jobs:
             exit 0
           fi
           # Compare the exact verified migration tree, independently of squash-merge ancestry.
-          verified_migrations_tree="0936612359ee39be25a562538b74e79800ce859e"
+          verified_migrations_tree="c2e801ee391098260d65128d374c31e5190ae43e"
           if [[ "$(git rev-parse --verify "${GITHUB_SHA}:cloudflare/migrations")" != "$verified_migrations_tree" ]]; then
             echo "::error::Schema modificato rispetto al D1 verificato. Richiesta validazione esplicita delle migration prima del rilascio."
             exit 1
