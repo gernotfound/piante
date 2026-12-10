@@ -102,6 +102,7 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
     reload.addEventListener("click",async()=>{
       if(!mayReplaceDetail())return;
       const stamp=editsRevision;
+      const beforeReload=new Map([...forms.querySelectorAll("form")].map(form=>[form,formSnapshot(form)]));
       reload.disabled=true;
       note.textContent="Caricamento…";
       try{
@@ -134,7 +135,7 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
                  cold_notes:String(fields.cold_notes).trim()||null,
                  cold_source_url:String(fields.cold_source_url).trim()||null,
                  pot_suitability:fields.pot_suitability||null,pot_notes:String(fields.pot_notes).trim()||null,
-                 harvest_months:harvestValues(formData)},"PATCH");
+                 harvest_months:harvestValues(formData)},"PATCH",taxon.id);
             if(!saved)return;
             item.version=saved.version;
             heading.textContent=String(fields.name).trim();
@@ -143,8 +144,11 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
           detailBaselines.set(form,formSnapshot(form));
           return form;
         });
-        // Do not discard other unsaved forms or an edit typed while the list was loading.
-        if(isBusy() || stamp!==editsRevision || [...forms.querySelectorAll("form")].some(form=>detailBaselines.get(form)!==formSnapshot(form))) {
+        // The owner may have explicitly accepted discarding the initial draft.
+        // Protect only changes made after that confirmation while the read was pending.
+        const currentForms=[...forms.querySelectorAll("form")];
+        if(isBusy() || stamp!==editsRevision || currentForms.length!==beforeReload.size ||
+            currentForms.some(form=>beforeReload.get(form)!==formSnapshot(form))) {
           note.textContent="Le modifiche non salvate sono state conservate.";return;
         }
         forms.replaceChildren(...next);
@@ -243,7 +247,7 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
         const saved = await sendWrite(publicationForm, "/api/v1/admin/specimens/" + data.id + "/publication",
           {version:data.version}, "DELETE");
         if(!saved)return;
-        writeMessage("Pianta ritirata dal catalogo.");
+        if(!saved.stateVerified)writeMessage("Pianta ritirata dal catalogo.");
         clearDetails();
         selectType("specimens", true);
       });
