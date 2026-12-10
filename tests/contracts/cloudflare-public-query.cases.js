@@ -277,3 +277,77 @@ test("il cursore pubblico appartiene ai filtri applicati, ma non alla dimensione
     assert.equal((await request("/api/v1/catalog?cursor="+old,{DB:db})).status,400);
   }finally{close();}
 });
+
+test("termini identici non moltiplicano le condizioni SQL né cambiano il cursore", async () => {
+  const { db, sql, close } = syntheticDatabase();
+  try {
+    seed(sql, 3);
+    sql.prepare("INSERT INTO taxon_aliases(taxon_id,alias,alias_key) VALUES ('taxon-1','Mélia','melia')").run();
+    const counts = [];
+    const measured = {
+      prepare(query) {
+        const statement = db.prepare(query);
+        return {
+          bind(...args) {
+            counts.push(args.length);
+            return statement.bind(...args);
+          }
+        };
+      }
+    };
+    const repeated = new URLSearchParams({ q: Array(12).fill("melia").join(" "), limit: "1" });
+    const first = await request("/api/v1/catalog?" + repeated, { DB: measured });
+    assert.equal(first.status, 200);
+    assert.deepEqual(first.body.items.map(item => item.id), ["plant-001"]);
+    assert.ok(first.body.nextCursor);
+    assert.equal(counts[0], 8, "one seven-parameter predicate and LIMIT");
+    repeated.set("cursor", first.body.nextCursor);
+    const second = await request("/api/v1/catalog?" + repeated, { DB: measured });
+    assert.equal(second.status, 200);
+    assert.deepEqual(second.body.items.map(item => item.id), ["plant-000"]);
+    assert.equal(counts[1], 13, "one predicate, five cursor parameters and LIMIT");
+    const single = await request("/api/v1/catalog?q=melia&limit=1", { DB: measured });
+    assert.deepEqual(single.body.items, first.body.items);
+    assert.notEqual(single.body.nextCursor, first.body.nextCursor, "original filter fingerprint remains unchanged");
+    repeated.delete("cursor");
+    repeated.set("q", Array(13).fill("melia").join(" "));
+    assert.equal((await request("/api/v1/catalog?" + repeated, { DB: measured })).status, 400);
+    assert.equal(counts.length, 3, "invalid input must not reach D1");
+  } finally { close(); }
+});
+
+test("ricerca multi-parola materializzata conserva AND, alias, priorità e cursore", async () => {
+  const { db, sql, close } = syntheticDatabase();
+  try {
+    seed(sql, 4);
+    sql.prepare("UPDATE taxa SET catalog_class='fruit',category='Fruttifere' WHERE id='taxon-1'").run();
+    sql.prepare("INSERT INTO taxon_aliases(taxon_id,alias,alias_key) VALUES ('taxon-1','Mélia','melia'),('taxon-1','Ali_%!','ali_%!')").run();
+    sql.prepare("INSERT INTO taxa(id,kind,name,name_key,category,created_at,updated_at) VALUES ('other','species','Pianta fittizia altra','pianta fittizia altra','Fruttifere',?,?)").run(NOW,NOW);
+    sql.prepare("INSERT INTO specimen_code_reservations(code,specimen_id,reserved_at) VALUES ('A00001','other-plant',?)").run(NOW);
+    sql.prepare("INSERT INTO specimens(id,taxon_id,code,created_at,updated_at) VALUES ('other-plant','other','A00001',?,?)").run(NOW,NOW);
+    sql.prepare("INSERT INTO public_listings(specimen_id,published_at,updated_at) VALUES ('other-plant',?,?)").run(NOW,NOW);
+    const filters = new URLSearchParams({q:"Pianta melia _%!",limit:"2",category:"Fruttifere"});
+    const first = await request("/api/v1/catalog?"+filters,{DB:db});
+    assert.equal(first.status,200);
+    assert.deepEqual(first.body.items.map(item=>item.id),["plant-001","plant-000"]);
+    assert.ok(first.body.nextCursor);
+    filters.set("cursor",first.body.nextCursor);
+    const second = await request("/api/v1/catalog?"+filters,{DB:db});
+    assert.equal(second.status,200);
+    assert.deepEqual(second.body.items.map(item=>item.id),["plant-003","plant-002"]);
+    assert.equal(second.body.nextCursor,null);
+    filters.delete("cursor");
+    filters.set("q","Pianta melia assente");
+    assert.deepEqual((await request("/api/v1/catalog?"+filters,{DB:db})).body,{items:[],nextCursor:null});
+    sql.prepare("INSERT INTO cultivars(id,taxon_id,name,name_key,created_at,updated_at) VALUES ('cv-test','taxon-1','Cultivar speciale','cultivar speciale',?,?)").run(NOW,NOW);
+    sql.prepare("UPDATE specimens SET cultivar_id='cv-test' WHERE id='plant-000'").run();
+    filters.set("q","Pianta melia speciale");
+    const cultivar = await request("/api/v1/catalog?"+filters,{DB:db});
+    assert.equal(cultivar.status,200);
+    assert.deepEqual(cultivar.body.items.map(item=>item.id),["plant-000"]);
+    filters.set("q","Pianta melia T00001");
+    const code = await request("/api/v1/catalog?"+filters,{DB:db});
+    assert.equal(code.status,200);
+    assert.deepEqual(code.body.items.map(item=>item.id),["plant-001"]);
+  } finally { close(); }
+});

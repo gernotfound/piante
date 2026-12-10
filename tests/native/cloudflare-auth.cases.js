@@ -4,8 +4,8 @@ import { createFetchMock } from "miniflare";
 import { setup, get, ownerSessionCookie } from "./support.js";
 
 test("workerd: logout owner cancella i cookie e blocca richieste CSRF", async t => {
-  const { worker } = await setup(t, { withDb: false, owner: true });
-  const session = await ownerSessionCookie();
+  const { worker, db } = await setup(t, { owner: true });
+  const session = await ownerSessionCookie(db);
   const route = "https://piantee.example.test/api/auth/logout";
   const before = await get(worker, "/api/v1/admin/session", { headers: { Cookie: session } });
   assert.equal(before.status, 200);
@@ -33,8 +33,10 @@ test("workerd: logout owner cancella i cookie e blocca richieste CSRF", async t 
     assert.ok(cleared, "Il logout deve cancellare " + name);
     assert.match(cleared, /Path=\/; HttpOnly; Secure; SameSite=Lax; Max-Age=0/);
   }
-  assert.equal((await get(worker, "/api/v1/admin/session")).status, 403,
-    "Dopo la rimozione dei cookie il browser non deve più accedere all'area privata");
+  assert.equal((await get(worker, "/api/v1/admin/session")).status, 403);
+  assert.equal((await get(worker, "/api/v1/admin/session",{headers:{Cookie:session}})).status,403,
+    "Una copia sottratta non deve più accedere dopo il logout");
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM owner_sessions").first()).n,0);
 });
 
 
@@ -102,6 +104,8 @@ test("workerd: login Kinde mockato con verifica firma e limite risposta token re
   assert.equal(logout.status, 200);
   assert.ok(logout.headers.getSetCookie().some(c => c.startsWith("__Host-piantee_session=;")));
   assert.equal((await get(worker, "/api/v1/admin/session")).status, 403);
+  assert.equal((await get(worker, "/api/v1/admin/session",{headers:{Cookie:cookie}})).status,403);
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM owner_sessions").first()).n,0);
 
   // A fresh OAuth flow must work after clearing the browser cookie.
   const secondFlow = await start();
@@ -123,4 +127,21 @@ test("workerd: login Kinde mockato con verifica firma e limite risposta token re
   assert.notEqual(renewedCookie, cookie);
   assert.equal((await get(worker, "/api/v1/admin/session",
     { headers: { Cookie: renewedCookie } })).status, 200);
+});
+
+test("workerd + D1: revoca atomica, doppio logout e registro indisponibile",async t=>{
+  const {worker,db}=await setup(t,{owner:true});
+  const first=await ownerSessionCookie(db),other=await ownerSessionCookie(db);
+  const check=Cookie=>get(worker,"/api/v1/admin/session",{headers:{Cookie}});
+  const logout=Cookie=>get(worker,"/api/auth/logout",{method:"POST",headers:{Cookie,Origin:"https://piantee.example.test"}});
+  const results=await Promise.all([logout(first),logout(first)]);
+  assert.ok(results.every(x=>x.status===200));
+  assert.equal((await check(first)).status,403);
+  assert.equal((await check(other)).status,200);
+  await db.prepare("DROP TABLE owner_sessions").run();
+  assert.equal((await check(other)).status,503);
+  const failed=await logout(other);
+  assert.equal(failed.status,503);
+  assert.equal(failed.headers.getSetCookie().length,0);
+  assert.equal((await get(worker,"/api/v1/catalog")).status,200);
 });

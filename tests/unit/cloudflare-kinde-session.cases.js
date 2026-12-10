@@ -29,6 +29,8 @@ test("Kinde: ID token con kid che contiene due punti, PKCE, nonce e owner verifi
   assert.equal((await logout.json()).logoutUrl, ISSUER + "/logout?redirect=" +
     encodeURIComponent(SITE + "/"));
   assert.ok(logout.headers.getSetCookie().some(v => v.startsWith("__Host-piantee_session=;")));
+  assert.equal((await f.dispatch("/api/v1/admin/session", { headers: { Cookie: session } })).status, 403);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM owner_sessions").get().n, 0);
 });
 
 test("Kinde: sub diverso, email non verificata e nonce errato non creano sessioni", async t => {
@@ -109,7 +111,10 @@ test("Kinde: cookie firmati scaduti, origin alternativi e D1 assente restano chi
     const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(encoded));
     return "__Host-piantee_session=" + encoded + "." + Buffer.from(mac).toString("base64url");
   };
-  const good = { purpose: "session", sub: OWNER, iat: now - 2, exp: now + 600 };
+  const good = { purpose: "session", sub: OWNER, iat: now - 2, exp: now + 600,
+    id: Buffer.alloc(32, 19).toString("base64url") };
+  const hash = Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(good.id))).toString("hex");
+  f.sql.prepare("INSERT INTO owner_sessions(session_hash,expires_at) VALUES (?,?)").run(hash,good.exp);
   const valid = await makeCookie(good);
   const request = (cookie, site = SITE) => new Request(site + "/api/v1/admin/session",
     { headers: { Cookie: cookie } });
@@ -117,6 +122,9 @@ test("Kinde: cookie firmati scaduti, origin alternativi e D1 assente restano chi
   assert.equal((await f.dispatch("/api/v1/admin/session", { headers: { Cookie: valid } })).status, 200);
   for (const payload of [
     { ...good, purpose: "flow" },
+    { ...good, id: undefined },
+    { ...good, id: Buffer.alloc(32, 20).toString("base64url") },
+    { ...good, exp: good.exp + 1 },
     { ...good, sub: "kp_another_owner_1234" },
     { ...good, exp: now },
     // Dispatch uses the live clock, which can cross a one-second boundary after "now".
@@ -134,8 +142,9 @@ test("Kinde: cookie firmati scaduti, origin alternativi e D1 assente restano chi
   assert.equal(await verifyKindeOwner(request(valid, "https://preview.example.test"), f.env, now), false);
   assert.equal(await verifyKindeOwner(request(valid), { ...f.env,
     KINDE_SESSION_KEY: Buffer.alloc(32, 22).toString("base64url") }, now), false);
-  assert.equal((await f.dispatch("/api/v1/admin/specimens", { headers: { Cookie: valid } })).status, 503,
-    "A valid owner without a D1 binding must receive a failure, never an empty inventory");
+  assert.equal((await f.dispatch("/api/v1/admin/specimens", { headers: { Cookie: valid } }, { ...f.env, DB: undefined })).status, 503,
+    "A signed session without a D1 binding must receive a failure, never an empty inventory");
+  assert.equal((await f.dispatch("/api/v1/admin/session", { headers: { Cookie: valid } }, { ...f.env, DB: undefined })).status, 503);
   assert.equal((await f.dispatch("/api/v1/admin/specimens")).status, 403,
     "An unauthenticated caller must not reach D1");
 });
@@ -164,4 +173,136 @@ test("Kinde: callback browser fallito recupera senza URL OAuth e senza invalidar
   assert.ok(!refused.headers.getSetCookie().some(c => c.startsWith("__Host-piantee_session=")));
 
   assert.equal((await f.finish(await f.start())).status, 303, "A fresh code and PKCE flow recovers");
+});
+
+test("Kinde: i log applicativi del callback contengono solo categorie di errore", async t => {
+  const f = await fixture(t);
+  const warnings = [];
+  t.mock.method(console,"warn",(...args)=>warnings.push(args));
+  const flow = await f.start();
+  const invalid = await f.dispatch("/api/auth/callback?code=PRIVATE_CODE&state=PRIVATE_STATE", {
+    headers: { Cookie: flow, Accept: "text/html" }
+  });
+  assert.equal(invalid.status,303);
+  f.setTokenFault("fetch");
+  assert.equal((await f.finish(flow)).status,403);
+  assert.deepEqual(warnings.map(args => args.map(arg=>JSON.parse(arg))), [
+    [{event:"piantee_kinde_callback_rejected",reason:"state_mismatch"}],
+    [{event:"piantee_kinde_callback_rejected",reason:"token_fetch_exception"}]
+  ]);
+});
+
+test("Kinde: logout concorrente e idempotente, copie revocate e sessioni indipendenti", async t => {
+  const f = await fixture(t);
+  const issue = async () => {
+    const response = await f.finish(await f.start());
+    assert.equal(response.status,303);
+    return response.headers.getSetCookie().find(c=>c.startsWith("__Host-piantee_session=")).split(";")[0];
+  };
+  const first = await issue(), second = await issue();
+  assert.notEqual(first,second);
+  const check = cookie => f.dispatch("/api/v1/admin/session",{headers:{Cookie:cookie}});
+  const logout = cookie => f.dispatch("/api/auth/logout",{method:"POST",headers:{Cookie:cookie,Origin:SITE}});
+  assert.equal((await check(first)).status,200);
+  assert.equal((await check(second)).status,200);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM owner_sessions").get().n,2);
+  assert.equal((await logout(first+"; "+second)).status,400);
+  assert.equal((await check(first)).status,200);
+  const results = await Promise.all([logout(first),logout(first)]);
+  assert.ok(results.every(response=>response.status===200));
+  assert.equal((await check(first)).status,403);
+  assert.equal((await check(second)).status,200);
+  const replay = await f.dispatch("/api/v1/admin/taxa",{method:"POST",headers:{Cookie:first,Origin:SITE,"Content-Type":"application/json"},body:JSON.stringify({name:"Replay"})});
+  assert.equal(replay.status,403);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM taxa").get().n,0);
+  assert.equal((await logout(first)).status,200);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM owner_sessions").get().n,1);
+});
+
+test("Kinde: D1 indisponibile non autorizza, non conferma logout e non emette cookie", async t => {
+  const f = await fixture(t);
+  const original = f.env.DB;
+  const issued = await f.finish(await f.start());
+  const cookie = issued.headers.getSetCookie().find(c=>c.startsWith("__Host-piantee_session=")).split(";")[0];
+  const check = () => f.dispatch("/api/v1/admin/session",{headers:{Cookie:cookie}});
+  const logout = () => f.dispatch("/api/auth/logout",{method:"POST",headers:{Cookie:cookie,Origin:SITE}});
+  f.env.DB = {prepare(){throw new Error("PRIVATE_DB_ERROR");}};
+  const blocked = await check();
+  assert.equal(blocked.status,503);
+  assert.deepEqual(await blocked.json(),{error:{code:"service_unavailable"}});
+  const failed = await logout();
+  assert.equal(failed.status,503);
+  assert.equal(failed.headers.has("Set-Cookie"),false);
+  const callback = await f.finish(await f.start());
+  assert.equal(callback.status,503);
+  assert.ok(!callback.headers.getSetCookie().some(c=>c.startsWith("__Host-piantee_session=")));
+  f.env.DB = original;
+  assert.equal((await check()).status,200);
+  assert.equal((await logout()).status,200);
+  assert.equal((await check()).status,403);
+});
+
+test("Kinde: nuovo login nello stesso browser revoca la sessione sostituita e pulisce le scadute", async t => {
+  const f = await fixture(t);
+  const first = await f.finish(await f.start());
+  const old = first.headers.getSetCookie().find(c=>c.startsWith("__Host-piantee_session=")).split(";")[0];
+  f.sql.prepare("INSERT INTO owner_sessions(session_hash,expires_at) VALUES (?,?)").run("f".repeat(64),1);
+  const flow = await f.start();
+  const response = await f.dispatch("/api/auth/callback?code=valid_abc.123&state="+encodeURIComponent(f.state()),{headers:{Cookie:flow+"; "+old}});
+  assert.equal(response.status,303);
+  const fresh = response.headers.getSetCookie().find(c=>c.startsWith("__Host-piantee_session=")).split(";")[0];
+  assert.notEqual(old,fresh);
+  const check = cookie => f.dispatch("/api/v1/admin/session",{headers:{Cookie:cookie}});
+  assert.equal((await check(old)).status,403);
+  assert.equal((await check(fresh)).status,200);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM owner_sessions").get().n,1);
+});
+
+test("Kinde: perdita della ricevuta di revoca non rende riutilizzabile una sessione", async t => {
+  const f = await fixture(t);
+  const response = await f.finish(await f.start());
+  const cookie = response.headers.getSetCookie().find(c=>c.startsWith("__Host-piantee_session=")).split(";")[0];
+  const db = f.env.DB;
+  f.env.DB = {prepare(sql) {
+    const statement = db.prepare(sql);
+    return {bind(...args) {
+      const bound = statement.bind(...args);
+      if (sql.startsWith("DELETE FROM owner_sessions")) return {async run() {
+        await bound.run();
+        throw new Error("synthetic response lost after commit");
+      }};
+      return bound;
+    }};
+  }};
+  const logout = () => f.dispatch("/api/auth/logout",{method:"POST",headers:{Cookie:cookie,Origin:SITE}});
+  const ambiguous = await logout();
+  assert.equal(ambiguous.status,503);
+  assert.equal(ambiguous.headers.has("Set-Cookie"),false);
+  assert.equal((await f.dispatch("/api/v1/admin/session",{headers:{Cookie:cookie}})).status,403);
+  f.env.DB = db;
+  assert.equal((await logout()).status,200);
+});
+
+test("Kinde: una registrazione fallita non revoca la sessione precedente",async t=>{
+  const f=await fixture(t);
+  const oldResponse=await f.finish(await f.start());
+  const old=oldResponse.headers.getSetCookie().find(c=>c.startsWith("__Host-piantee_session=")).split(";")[0];
+  f.sql.exec("CREATE TRIGGER synthetic_insert_failure BEFORE INSERT ON owner_sessions BEGIN SELECT RAISE(ABORT,'synthetic failure'); END;");
+  const flow=await f.start();
+  const rejected=await f.dispatch("/api/auth/callback?code=valid_abc.123&state="+encodeURIComponent(f.state()),{headers:{Cookie:flow+"; "+old}});
+  assert.equal(rejected.status,503);
+  assert.ok(!rejected.headers.getSetCookie().some(c=>c.startsWith("__Host-piantee_session=")));
+  assert.equal((await f.dispatch("/api/v1/admin/session",{headers:{Cookie:old}})).status,200);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM owner_sessions").get().n,1);
+});
+
+test("Kinde: cookie anonimo o non verificabile non consuma il registro D1",async t=>{
+  const f=await fixture(t);
+  let queries=0;
+  f.env.DB={prepare(){queries++;throw new Error("unexpected database access");}};
+  for(const headers of [{},{Cookie:"__Host-piantee_session=forged"}]){
+    assert.equal((await f.dispatch("/api/v1/admin/session",{headers})).status,403);
+    assert.equal((await f.dispatch("/api/v1/admin/specimens",{headers})).status,403);
+  }
+  assert.equal(queries,0);
 });

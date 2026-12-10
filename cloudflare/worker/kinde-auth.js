@@ -1,4 +1,6 @@
 // The Worker, not client state or a proxy header, authorizes the unique Kinde subject.
+import { registerOwnerSession, isOwnerSessionActive, revokeOwnerSession } from "./owner-session-store.js";
+
 const FLOW = "__Host-piantee_flow", SESSION = "__Host-piantee_session";
 const MAX_FLOW = 300, MAX_SESSION = 3600;
 const PROVIDER_TIMEOUT_MS = 10000, TOKEN_MAX_BYTES = 32000, JWKS_MAX_BYTES = 64000;
@@ -33,10 +35,14 @@ function config(env) {
     return bytes.length === 32 ? { issuer, site, clientId, clientSecret, owner, bytes } : null;
   } catch { return null; }
 }
+function cookieValues(request, key) {
+  return (request.headers.get("Cookie") || "").split(";")
+    .map(x => x.trim()).filter(x => x.startsWith(key + "="))
+    .map(x => x.slice(key.length + 1));
+}
 function readCookie(request, key) {
-  const matched = (request.headers.get("Cookie") || "").split(";")
-    .map(x => x.trim()).filter(x => x.startsWith(key + "="));
-  return matched.length === 1 ? matched[0].slice(key.length + 1) : null;
+  const matched = cookieValues(request, key);
+  return matched.length === 1 ? matched[0] : null;
 }
 const cookie = (key, val, seconds) =>
   key + "=" + val + "; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=" + seconds;
@@ -165,14 +171,22 @@ async function verifyId(raw, cfg, nonce, now, fetcher) {
   const claimsFailure = invalidClaimsReason(claims, cfg, nonce, now);
   return claimsFailure ? { failure: claimsFailure } : { claims };
 }
+async function signedOwnerSession(request, cfg, now) {
+  const session = await open(cfg, readCookie(request, SESSION));
+  return session && session.purpose === "session" && session.sub === cfg.owner &&
+    typeof session.id === "string" && /^[A-Za-z0-9_-]{43}$/.test(session.id) &&
+    Number.isSafeInteger(session.iat) && session.iat > 0 && session.iat <= now &&
+    Number.isSafeInteger(session.exp) && session.exp > now &&
+    session.exp - session.iat <= MAX_SESSION ? session : null;
+}
 export async function verifyKindeOwner(request, env, now = Math.floor(Date.now() / 1000)) {
   const cfg = config(env);
   if (!cfg || new URL(request.url).origin !== cfg.site) return false;
-  const session = await open(cfg, readCookie(request, SESSION));
-  return !!session && session.purpose === "session" && session.sub === cfg.owner &&
-    Number.isSafeInteger(session.iat) && session.iat <= now &&
-    Number.isSafeInteger(session.exp) && session.exp > now &&
-    session.exp - session.iat <= MAX_SESSION;
+  const session = await signedOwnerSession(request, cfg, now);
+  if (!session) return false;
+  // A valid signature alone is no longer sufficient. A database failure must
+  // propagate to the router as unavailable, never as an authorization grant.
+  return isOwnerSessionActive(env.DB, session);
 }
 export async function handleKindeAuth(request, env, {
   fetcher = fetch, now = Math.floor(Date.now() / 1000)
@@ -201,11 +215,20 @@ export async function handleKindeAuth(request, env, {
         ![null, "same-origin"].includes(request.headers.get("Sec-Fetch-Site"))) {
       return json("forbidden", 403);
     }
+    if (cookieValues(request, SESSION).length > 1) return json("invalid_request", 400);
+    const session = await signedOwnerSession(request, cfg, now);
+    if (session) {
+      try { await revokeOwnerSession(env.DB, session); }
+      catch { return json("service_unavailable", 503); }
+    }
+    // Clear the browser cookie only after confirmed revocation (or if no valid
+    // session exists). Retaining it on failure permits an idempotent retry.
     const location = new URL(cfg.issuer + "/logout");
     location.searchParams.set("redirect", cfg.site + "/");
     const response = new Response(JSON.stringify({ logoutUrl: location.href }), {
       headers: { "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": "no-store, max-age=0" }
+        "Cache-Control": "no-store, max-age=0", "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff" }
     });
     response.headers.append("Set-Cookie", cookie(SESSION, "", 0));
     response.headers.append("Set-Cookie", cookie(FLOW, "", 0));
@@ -213,13 +236,13 @@ export async function handleKindeAuth(request, env, {
   }
   if (request.method !== "GET") return json("method_not_allowed", 405);
   const flow = await open(cfg, readCookie(request, FLOW));
-  const invalid = (reason, clearFlow = true) => {
+  const invalid = (reason, clearFlow = true, status = 403) => {
     // Fixed, non-identifying failure categories support live diagnosis without OAuth material.
     console.warn(JSON.stringify({ event: "piantee_kinde_callback_rejected", reason }));
     // Browser callbacks must leave OAuth code/state behind without retrying a one-use code.
     // API clients keep the existing 403 JSON contract for diagnostics and tests.
     const response = request.headers.get("Accept")?.includes("text/html")
-      ? redirect(cfg.site + "/admin.html?auth=failed") : json("authentication_failed", 403);
+      ? redirect(cfg.site + "/admin.html?auth=failed") : json(status === 503 ? "service_unavailable" : "authentication_failed", status);
     if (clearFlow) response.headers.append("Set-Cookie", cookie(FLOW, "", 0));
     return response;
   };
@@ -257,12 +280,17 @@ export async function handleKindeAuth(request, env, {
   const verified = await verifyId(tokenResponse?.id_token, cfg, flow.nonce, now, fetcher);
   if (!verified.claims) return invalid(verified.failure);
   const { claims } = verified;
+  let payload, sealed, previous;
   try {
     const exp = Math.min(claims.exp, now + MAX_SESSION);
-    const session = await seal(cfg, { purpose: "session", sub: cfg.owner,
-      iat: now, exp, id: random(16) });
-    return redirect(cfg.site + "/admin.html", [
-      cookie(FLOW, "", 0), cookie(SESSION, session, exp - now)
-    ]);
+    payload = { purpose: "session", sub: cfg.owner, iat: now, exp, id: random() };
+    sealed = await seal(cfg, payload);
+    previous = await signedOwnerSession(request, cfg, now);
   } catch { return invalid("session_create_exception"); }
+  try {
+    await registerOwnerSession(env.DB, payload, previous, now);
+  } catch { return invalid("session_store_unavailable", true, 503); }
+  return redirect(cfg.site + "/admin.html", [
+    cookie(FLOW, "", 0), cookie(SESSION, sealed, payload.exp - now)
+  ]);
 }

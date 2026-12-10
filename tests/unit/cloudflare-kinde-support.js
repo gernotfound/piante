@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import worker from "../../cloudflare/worker/index.js";
+import { database } from "./cloudflare-owner-support.js";
 
 export const SITE = "https://piantee.example.test";
 export const ISSUER = "https://piantee-tests.kinde.com";
@@ -12,7 +13,9 @@ export async function fixture(t) {
   const pair = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048,
     publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
   const jwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
-  const env = { KINDE_ISSUER: ISSUER, KINDE_SITE_ORIGIN: SITE,
+  const db = database();
+  t.after(() => db.close());
+  const env = { DB: db.d1, KINDE_ISSUER: ISSUER, KINDE_SITE_ORIGIN: SITE,
     KINDE_CLIENT_ID: CLIENT, KINDE_CLIENT_SECRET: "synthetic-client-secret",
     KINDE_OWNER_SUB: OWNER, KINDE_SESSION_KEY: SECRET };
   let authorizeUrl, claims = {}, jwksBroken = false, jwksFault = null,
@@ -106,7 +109,7 @@ export async function fixture(t) {
     return dispatch("/api/auth/callback?code=valid_abc.123&state=" + encodeURIComponent(state),
       { headers: { Cookie: flowCookie } });
   }
-  return { env, req, dispatch, start, finish,
+  return { env, sql: db.sql, req, dispatch, start, finish,
     state: () => authorizeUrl.searchParams.get("state"),
     setClaims: v => { claims = v; }, setBadJwks: v => { jwksBroken = v; },
     setJwksFault: v => { jwksFault = v; },

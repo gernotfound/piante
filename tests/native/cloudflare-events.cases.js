@@ -4,7 +4,7 @@ import { setup,get,ownerSessionCookie } from "./support.js";
 
 test("workerd + D1: eventi strutturati, retry, filtri, privacy e immutabilità",async t=>{
   const {worker,db}=await setup(t,{owner:true});
-  const cookie=await ownerSessionCookie(),base="/api/v1/admin/";
+  const cookie=await ownerSessionCookie(db),base="/api/v1/admin/";
   const read=path=>get(worker,base+path,{headers:{Cookie:cookie}});
   const write=(path,data,headers={})=>get(worker,base+path,{method:"POST",headers:{
     Cookie:cookie,Origin:"https://piantee.example.test","Content-Type":"application/json",...headers

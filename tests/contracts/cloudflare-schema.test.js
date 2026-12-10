@@ -11,13 +11,17 @@ const sql = readFileSync(new URL("../../cloudflare/migrations/0001_initial.sql",
   readFileSync(new URL("../../cloudflare/migrations/0006_specimen_inventory_state.sql", import.meta.url), "utf8") + "\n" +
   readFileSync(new URL("../../cloudflare/migrations/0007_cultivation_batches.sql", import.meta.url), "utf8");
 const migration8 = readFileSync(new URL("../../cloudflare/migrations/0008_public_botanical_profiles.sql", import.meta.url), "utf8");
+const migration9 = readFileSync(new URL("../../cloudflare/migrations/0009_owner_sessions.sql", import.meta.url), "utf8");
 const NOW = "2026-01-01T00:00:00Z";
 
-function newDatabase({beforeBotanicalProfiles=false}={}) {
+function newDatabase({beforeBotanicalProfiles=false,beforeOwnerSessions=false}={}) {
   const db = new DatabaseSync(":memory:");
   db.exec("PRAGMA foreign_keys = ON");
   db.exec(sql);
-  if(!beforeBotanicalProfiles)db.exec(migration8);
+  if(!beforeBotanicalProfiles) {
+    db.exec(migration8);
+    if(!beforeOwnerSessions) db.exec(migration9);
+  }
   return db;
 }
 
@@ -54,7 +58,7 @@ test("schema Fresh Start vuoto, FK valide e nessuna dipendenza/seed preesistente
   try {
     const names = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`).all().map(x => x.name);
     assert.deepEqual(names.sort(), ["cultivar_harvest_months", "cultivars", "journal_entries", "public_listings",
-      "seed_lots", "specimen_code_reservations", "specimens", "specimen_measurements", "cultivation_locations", "cultivation_containers", "cultivation_events", "cultivation_batches", "container_placements", "specimen_placements", "taxa", "taxon_aliases", "taxon_harvest_months"].sort());
+      "seed_lots", "specimen_code_reservations", "specimens", "specimen_measurements", "cultivation_locations", "cultivation_containers", "cultivation_events", "cultivation_batches", "container_placements", "specimen_placements", "taxa", "taxon_aliases", "taxon_harvest_months", "owner_sessions"].sort());
     assert.equal(db.prepare("SELECT count(*) AS n FROM taxa").get().n, 0);
     assert.equal(db.prepare("SELECT count(*) AS n FROM specimens").get().n, 0);
     assert.equal(db.prepare("SELECT count(*) AS n FROM public_catalog").get().n, 0);
@@ -310,4 +314,26 @@ test("migration 0008 conserva profili, mesi, alias, codici e pubblicazioni già 
     assert.throws(()=>db.prepare("UPDATE taxa SET catalog_class='unknown'").run(),/CHECK constraint failed/);
     assert.throws(()=>db.prepare("UPDATE cultivars SET pot_suitability='unknown'").run(),/CHECK constraint failed/);
   }finally{db.close();}
+});
+
+test("migration 0009 aggiunge soltanto un registro sessioni privato e vuoto", () => {
+  const db = newDatabase({beforeOwnerSessions:true});
+  try {
+    taxon(db); reserve(db); specimen(db); publish(db);
+    const before = db.prepare("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all();
+    const publicBefore = db.prepare("SELECT * FROM public_catalog").all();
+    db.exec(migration9);
+    const after = db.prepare("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT IN ('owner_sessions','idx_owner_sessions_expiry') ORDER BY name").all();
+    assert.deepEqual(after,before);
+    assert.deepEqual(db.prepare("SELECT * FROM public_catalog").all(),publicBefore);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM owner_sessions").get().n,0);
+    const insert = db.prepare("INSERT INTO owner_sessions(session_hash,expires_at) VALUES (?,?)");
+    for (const [hash,exp] of [["invalid",1],["g".repeat(64),1],["a".repeat(64),0],["a".repeat(64),1.5]]) {
+      assert.throws(()=>insert.run(hash,exp));
+    }
+    insert.run("a".repeat(64),100);
+    assert.throws(()=>insert.run("a".repeat(64),200));
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
+    assert.deepEqual(db.prepare("SELECT * FROM public_catalog").all(),publicBefore);
+  } finally { db.close(); }
 });

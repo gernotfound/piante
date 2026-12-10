@@ -21,6 +21,7 @@ const PUBLIC_FIELDS = [
   "catalog_class", "pot_suitability", "pot_notes", "harvest_months", "taxon_aliases"
 ];
 const PUBLIC_COLUMNS = PUBLIC_FIELDS.join(", ");
+const QUALIFIED_PUBLIC_COLUMNS = PUBLIC_FIELDS.map(field => "catalog." + field).join(", ");
 
 function publicRow(row) {
   if (!row || typeof row !== "object" ||
@@ -44,7 +45,10 @@ function publicRow(row) {
 // Category is owner-declared; do not infer a fruiting plant from its name or habit.
 const FRUIT_PRIORITY_SQL = "CASE WHEN catalog_class IN ('fruit', 'fruit_citrus', 'fruit_tropical', 'fruit_mediterranean', 'fruit_temperate', 'fruit_berries') OR (catalog_class IS NULL AND category COLLATE NOCASE IN ('Fruttifere', 'Piante da frutto')) THEN 0 ELSE 1 END";
 const ORDER_SQL = "ORDER BY fruit_priority ASC, published_at DESC, id DESC LIMIT ?";
-const SEARCH_SQL = "(taxon_name LIKE ? ESCAPE '!' OR scientific_name LIKE ? ESCAPE '!' OR cultivar_name LIKE ? ESCAPE '!' OR code LIKE ? ESCAPE '!' OR taxon_name_key LIKE ? ESCAPE '!' OR cultivar_name_key LIKE ? ESCAPE '!' OR EXISTS (SELECT 1 FROM json_each(taxon_alias_keys) WHERE value LIKE ? ESCAPE '!'))";
+// Taxon name, normalized name and aliases are shared by all specimens of the
+// same taxon. Keep cultivar and code matching at the specimen level.
+const TAXON_SEARCH_SQL = "(taxon_name LIKE ? ESCAPE '!' OR scientific_name LIKE ? ESCAPE '!' OR taxon_name_key LIKE ? ESCAPE '!' OR EXISTS (SELECT 1 FROM json_each(taxon_alias_keys) WHERE value LIKE ? ESCAPE '!'))";
+const SPECIMEN_SEARCH_SQL = "(cultivar_name LIKE ? ESCAPE '!' OR code LIKE ? ESCAPE '!' OR cultivar_name_key LIKE ? ESCAPE '!')";
 const CODE_SEARCH_SQL = "code LIKE ? ESCAPE '!'";
 const AFTER_SQL = `(${FRUIT_PRIORITY_SQL} > ? OR (${FRUIT_PRIORITY_SQL} = ? AND (published_at < ? OR (published_at = ? AND id < ?))))`;
 // Match only explicitly entered canonical text. A linked cultivar never inherits the
@@ -163,23 +167,26 @@ export async function listCatalog(db, { limit, cursor, q, category, pollination,
   if (cursor && cursor[3] !== fingerprint) throw new InvalidInput("Cursor belongs to different filters");
   const clauses = [];
   const binds = [];
+  const search = [];
+  let codePattern = null;
   if (q) {
     const codeOnly = q.startsWith("#");
     const term = codeOnly ? q.slice(1) : q;
     if (!term) throw new InvalidInput("Invalid code search");
     if(codeOnly) {
-      clauses.push(CODE_SEARCH_SQL);
-      binds.push(literalLike(term));
+      codePattern = literalLike(term);
     } else {
       // Limit bound parameters below D1's 100-parameter ceiling, including filters and cursor.
       const tokens=term.split(/\s+/u);
       if(tokens.length>12)throw new InvalidInput("Too many search words");
-      for(const token of tokens) {
+      // Repeating an identical AND predicate adds work (including alias scans),
+      // not selectivity. Keep the original filters for cursor compatibility.
+      for(const token of new Set(tokens)) {
         const pattern=literalLike(token);
         const key=literalLike(token.normalize("NFKC").toLocaleLowerCase("it"));
         const alias=aliasKey(token);
-        clauses.push(SEARCH_SQL);
-        binds.push(pattern,pattern,pattern,pattern,key,key,alias ? literalLike(alias) : null);
+        const aliasPattern = alias ? literalLike(alias) : null;
+        search.push({ taxonBinds: [pattern,pattern,key,aliasPattern], specimenBinds: [pattern,pattern,key] });
       }
     }
   }
@@ -214,9 +221,43 @@ export async function listCatalog(db, { limit, cursor, q, category, pollination,
     clauses.push(AFTER_SQL);
     binds.push(cursor[0], cursor[0], cursor[1], cursor[1], cursor[2]);
   }
-  const sql = `SELECT ${PUBLIC_COLUMNS}, ${FRUIT_PRIORITY_SQL} AS fruit_priority FROM public_catalog
-    ${clauses.length ? "WHERE " + clauses.join(" AND ") : ""}
-    ${ORDER_SQL}`;
+  let sql;
+  if (search.length) {
+    // taxa.name_key is unique and public_catalog contains only published rows.
+    // Pick a representative from the already-filtered candidates for each taxon.
+    // This evaluates its alias projection and word matches once per taxon,
+    // not once per specimen and word. The entire page remains one SQL snapshot.
+    const taxonMatches = search.map((_, i) => TAXON_SEARCH_SQL + " AS match_" + i);
+    const specimenMatches = search.map((_, i) => "(matches.match_" + i + " OR " + SPECIMEN_SEARCH_SQL + ")");
+    binds.push(...search.flatMap(term => term.taxonBinds), ...search.flatMap(term => term.specimenBinds));
+    sql = `WITH candidates AS MATERIALIZED (
+      SELECT id, published_at, ${FRUIT_PRIORITY_SQL} AS fruit_priority,
+        taxon_name_key, cultivar_name, cultivar_name_key, code
+      FROM public_catalog ${clauses.length ? "WHERE " + clauses.join(" AND ") : ""}
+    ), taxa_search AS MATERIALIZED (
+      SELECT catalog.taxon_name_key, catalog.taxon_name, catalog.scientific_name, catalog.taxon_alias_keys
+      FROM (SELECT MIN(id) AS id FROM candidates GROUP BY taxon_name_key) AS representatives
+      JOIN public_catalog AS catalog ON catalog.id = representatives.id
+    ), matches AS MATERIALIZED (
+      SELECT taxon_name_key, ${taxonMatches.join(", ")} FROM taxa_search
+    ), page AS MATERIALIZED (
+      SELECT candidates.id, candidates.published_at, candidates.fruit_priority FROM candidates
+      JOIN matches USING (taxon_name_key)
+      WHERE ${specimenMatches.join(" AND ")}
+      ${ORDER_SQL}
+    )
+    SELECT ${QUALIFIED_PUBLIC_COLUMNS}, page.fruit_priority
+    FROM page JOIN public_catalog AS catalog ON catalog.id = page.id
+    ORDER BY page.fruit_priority ASC, page.published_at DESC, page.id DESC`;
+  } else {
+    if (codePattern !== null) {
+      clauses.unshift(CODE_SEARCH_SQL);
+      binds.unshift(codePattern);
+    }
+    sql = `SELECT ${PUBLIC_COLUMNS}, ${FRUIT_PRIORITY_SQL} AS fruit_priority FROM public_catalog
+      ${clauses.length ? "WHERE " + clauses.join(" AND ") : ""}
+      ${ORDER_SQL}`;
+  }
   const result = await db.prepare(sql).bind(...binds, limit + 1).all();
   if (result?.success !== true || !Array.isArray(result.results)) {
     throw new Error("Database returned an unexpected result");

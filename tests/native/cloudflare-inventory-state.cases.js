@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { setup,get,ownerSessionCookie } from "./support.js";
 
 test("workerd + D1: filtri globali sulle ultime osservazioni, discendenti, NULL e cursori",async t=>{
-  const {worker}=await setup(t,{owner:true});
-  const cookie=await ownerSessionCookie(),base="/api/v1/admin/";
+  const {worker,db}=await setup(t,{owner:true});
+  const cookie=await ownerSessionCookie(db),base="/api/v1/admin/";
   const read=path=>get(worker,base+path,{headers:{Cookie:cookie}});
   const write=(path,data)=>get(worker,base+path,{method:"POST",headers:{
     Cookie:cookie,Origin:"https://piantee.example.test","Content-Type":"application/json"
