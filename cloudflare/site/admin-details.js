@@ -102,6 +102,7 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
     reload.addEventListener("click",async()=>{
       if(!mayReplaceDetail())return;
       const stamp=editsRevision;
+      const beforeReload=new Map([...forms.querySelectorAll("form")].map(form=>[form,formSnapshot(form)]));
       reload.disabled=true;
       note.textContent="Caricamento…";
       try{
@@ -143,8 +144,11 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
           detailBaselines.set(form,formSnapshot(form));
           return form;
         });
-        // Do not discard other unsaved forms or an edit typed while the list was loading.
-        if(isBusy() || stamp!==editsRevision || [...forms.querySelectorAll("form")].some(form=>detailBaselines.get(form)!==formSnapshot(form))) {
+        // The owner may have explicitly accepted discarding the initial draft.
+        // Protect only changes made after that confirmation while the read was pending.
+        const currentForms=[...forms.querySelectorAll("form")];
+        if(isBusy() || stamp!==editsRevision || currentForms.length!==beforeReload.size ||
+            currentForms.some(form=>beforeReload.get(form)!==formSnapshot(form))) {
           note.textContent="Le modifiche non salvate sono state conservate.";return;
         }
         forms.replaceChildren(...next);
