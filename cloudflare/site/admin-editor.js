@@ -1,5 +1,58 @@
 // Creation workflows keep the tab-scoped retry ID and input-locking state together.
 import { createPlaceEditor } from "./admin-places.js";
+
+function recoveryRead(path,method,taxonId) {
+  const match=/^\/api\/v1\/admin\/(taxa|cultivars|specimens|seed-lots|locations|containers)\/([A-Za-z0-9_-]{1,96})(\/publication)?$/.exec(path);
+  if(!match)return null;
+  const [,type,id,publication]=match;
+  if(publication)return type==="specimens"&&["PUT","DELETE"].includes(method)
+    ? {id,path:path.slice(0,-publication.length),publication:true} : null;
+  if(method!=="PATCH")return null;
+  if(type==="cultivars")return typeof taxonId==="string"&&/^[A-Za-z0-9_-]{1,96}$/.test(taxonId)
+    ? {id,path:"/api/v1/admin/cultivars?taxon_id="+encodeURIComponent(taxonId),taxonId} : null;
+  return {id,path};
+}
+
+function sameStoredValue(key,actual,expected) {
+  if(Array.isArray(expected))return Array.isArray(actual)&&actual.length===expected.length&&
+    expected.every((value,index)=>actual[index]===value);
+  if(expected!==null&&(key.endsWith("_url")||key==="image_url")){
+    try{
+      const normalized=new URL(expected);
+      if(normalized.protocol!=="https:"||normalized.username||normalized.password)return false;
+      expected=normalized.href;
+    }catch{return false;}
+  }
+  return actual===expected;
+}
+
+async function verifiedWriteState(api,read,method,body) {
+  const response=await api(read.path);
+  let row=response;
+  if(read.taxonId){
+    if(!Array.isArray(response?.items))return null;
+    const matches=response.items.filter(item=>item?.id===read.id);
+    if(matches.length!==1||matches[0].taxon_id!==read.taxonId)return null;
+    row=matches[0];
+  }
+  // An exact successor and the complete intended values establish observed
+  // state, not the identity of the write that produced it. Never rebase a draft
+  // or infer success from a later version, missing field, or status alone.
+  if(row?.id!==read.id||!Number.isSafeInteger(body.version)||body.version<1||
+      !Number.isSafeInteger(row.version)||row.version!==body.version+1)return null;
+  const receipt={id:row.id,version:row.version,stateVerified:true};
+  if(read.publication){
+    const published=method==="PUT";
+    if(published ? !(typeof row.published_at==="string"&&Number.isFinite(Date.parse(row.published_at))) :
+        row.published_at!==null)return null;
+    if(!sameStoredValue("summary",row.publication_summary,published?body.summary:null)||
+        !sameStoredValue("photo_url",row.publication_photo_url,published?body.photo_url:null))return null;
+    return {...receipt,published};
+  }
+  if(!Object.entries(body).filter(([key])=>key!=="version").every(([key,value])=>
+      Object.hasOwn(row,key)&&sameStoredValue(key,row[key],value)))return null;
+  return receipt;
+}
 export function createAdminEditor({ $, owner, details, api, isLoggingOut,
   getSelected, showPanel, selectType, onWriteStateChange }) {
   let writing = false;
@@ -9,6 +62,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     if(isLoggingOut())throw Error("logging_out");
   }
   const pendingCreateIds = new WeakMap();
+  const uncertainVersionedWrites = new WeakMap();
   const CREATE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
   const PENDING_CREATE_PREFIX = "piantee:pending-create:v1:";
   function rememberedCreateId(path) {
@@ -260,12 +314,15 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     return table === "specimens" && operation === "publication" &&
       (method === "PUT" || method === "DELETE") && saved.published === (method === "PUT");
   }
-  async function sendWrite(form, path, body, method = "POST") {
+  async function sendWrite(form, path, body, method = "POST", taxonId = null) {
     if (writing || isLoggingOut()) return null;
     const unlock = lockWrite(form);
     writeMessage("Salvataggio…");
     pendingCreateReset = null;
     resetPendingCreate.hidden = true;
+    const read=recoveryRead(path,method,taxonId);
+    const fingerprint=read?JSON.stringify([method,path,body]):null;
+    const earlierUncertain=read&&uncertainVersionedWrites.get(form)===fingerprint;
     try {
       // Reuse the same ID until the server confirms the create, even after errors.
       // A changed draft must not silently become a second record after a lost ACK.
@@ -293,9 +350,22 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
         pendingCreateIds.delete(form);
         forgetCreateId(path);
       }
+      uncertainVersionedWrites.delete(form);
       writeMessage("Salvato correttamente.");
       return saved;
     } catch (error) {
+      const ambiguous=!["conflict","invalid_request","access_denied","request_forbidden"].includes(error.message);
+      if(read&&(ambiguous||error.message==="conflict"&&earlierUncertain)){
+        if(ambiguous)uncertainVersionedWrites.set(form,fingerprint);
+        try{
+          const state=await verifiedWriteState(api,read,method,body);
+          if(state){
+            uncertainVersionedWrites.delete(form);
+            writeMessage("Stato registrato verificato. La risposta del salvataggio non era confermata.");
+            return state;
+          }
+        }catch{/* An unavailable read-back must not clear the draft or confirm a write. */}
+      }
       writeMessage(writeError(error));
       if (method === "POST" && error.message === "conflict") {
         // Only a deliberate action may replace the ID of an ambiguous creation.

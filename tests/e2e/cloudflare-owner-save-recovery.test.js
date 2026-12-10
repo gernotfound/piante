@@ -182,3 +182,96 @@ test("admin: pubblicazione e ritiro richiedono ricevute coerenti con ID, stato e
 });
 
 
+
+test("admin: ACK perso di PATCH conferma solo lo stato esatto e non ripete la scrittura",async()=>{
+  const page=await browser.newPage();
+  let writes=0,reads=0,readUnavailable=false;
+  let row={id:"p1",taxon_id:"t1",taxon_name:"Avocado",display_label:"Avocado",version:1,
+    published_at:null,publication_summary:null,publication_photo_url:null,life_stage:null,
+    propagation_method:null,source_details:null,private_location:null,internal_notes:null,sown_on:null,image_url:null};
+  try{
+    await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
+    await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:[row],nextCursor:null})));
+    await page.route("**/api/v1/admin/specimens/p1/journal?*",route=>route.fulfill(json({items:[],nextCursor:null})));
+    await page.route("**/api/v1/admin/specimens/p1",route=>{
+      if(route.request().method()==="GET"){
+        reads++;
+        return route.fulfill(readUnavailable?json({error:{code:"service_unavailable"}},503):json(row));
+      }
+      assert.equal(route.request().method(),"PATCH");writes++;
+      const body=route.request().postDataJSON();
+      if(body.version!==row.version)return route.fulfill(json({error:{code:"conflict"}},409));
+      row={...row,...body,version:row.version+1,image_url:body.image_url?new URL(body.image_url).href:null};
+      readUnavailable=true;
+      return route.abort("failed");
+    });
+    await page.goto(url+"/admin.html");
+    await page.getByRole("button",{name:"Avocado",exact:true}).click();
+    const label=page.locator("#edit-display_label");
+    await label.fill("Avocado modificato");
+    await page.locator("#edit-image_url").fill("https://example.test");
+    await page.getByRole("button",{name:"Salva modifiche"}).click();
+    await page.getByText(/Esito del salvataggio non confermato/).waitFor();
+    assert.equal(writes,1);
+    assert.equal(await label.inputValue(),"Avocado modificato");
+    assert.ok(reads>=2);
+    readUnavailable=false;
+    // A changed draft must not be acknowledged by the earlier, different commit.
+    await label.fill("Altra modifica");
+    await page.getByRole("button",{name:"Salva modifiche"}).click();
+    await page.getByText(/Conflitto: il record/).waitFor();
+    assert.equal(await label.inputValue(),"Altra modifica");
+    assert.equal(writes,2);
+    await label.fill("Avocado modificato");
+    await page.getByRole("button",{name:"Salva modifiche"}).click();
+    await page.getByText(/Stato registrato verificato/).waitFor();
+    assert.equal(writes,3);
+    assert.equal(row.version,2);
+  }finally{await page.close();}
+});
+
+test("admin: pubblicazione e ritiro con ACK perso richiedono stato e versione esatti",async()=>{
+  const page=await browser.newPage({viewport:{width:320,height:740}});
+  let writes=0,diverge=false;
+  let row={id:"p1",taxon_id:"t1",taxon_name:"Avocado",display_label:"Avocado",version:1,
+    published_at:null,publication_summary:null,publication_photo_url:null};
+  try{
+    await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
+    await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:[row],nextCursor:null})));
+    await page.route("**/api/v1/admin/specimens/p1",route=>route.fulfill(json(row)));
+    await page.route("**/api/v1/admin/specimens/p1/journal?*",route=>route.fulfill(json({items:[],nextCursor:null})));
+    await page.route("**/api/v1/admin/specimens/p1/publication",route=>{
+      writes++;
+      const method=route.request().method(),body=route.request().postDataJSON();
+      assert.equal(body.version,row.version);
+      row={...row,version:row.version+(diverge?2:1),published_at:method==="PUT"?"2026-12-10T09:00:00.000Z":null,
+        publication_summary:method==="PUT"?body.summary:null,
+        publication_photo_url:method==="PUT"&&body.photo_url?new URL(body.photo_url).href:null};
+      return route.fulfill(json({error:{code:"service_unavailable"}},503));
+    });
+    await page.goto(url+"/admin.html");
+    const plant=page.getByRole("button",{name:"Avocado",exact:true});
+    await plant.click();
+    await page.locator("#edit-summary").fill("Descrizione pubblica");
+    await page.locator("#edit-photo_url").fill("https://example.test");
+    await page.getByRole("button",{name:"Pubblica pianta"}).click();
+    await page.getByText(/Stato registrato verificato/).waitFor();
+    assert.equal(writes,1);
+    await plant.click();
+    let remove=page.getByRole("button",{name:"Ritira dal catalogo"});
+    await remove.waitFor();
+    page.once("dialog",dialog=>dialog.accept());
+    await remove.click();
+    await page.getByText(/Stato registrato verificato/).waitFor();
+    assert.equal(writes,2);
+    assert.equal(row.version,3);
+    await plant.click();
+    await page.locator("#edit-summary").fill("Nuova descrizione");
+    diverge=true;
+    await page.getByRole("button",{name:"Pubblica pianta"}).click();
+    await page.getByText(/Esito del salvataggio non confermato/).waitFor();
+    assert.equal(await page.locator("#edit-summary").inputValue(),"Nuova descrizione");
+    assert.equal(writes,3);
+    assert.equal(row.version,5);
+  }finally{await page.close();}
+});

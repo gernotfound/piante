@@ -134,7 +134,7 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
                  cold_notes:String(fields.cold_notes).trim()||null,
                  cold_source_url:String(fields.cold_source_url).trim()||null,
                  pot_suitability:fields.pot_suitability||null,pot_notes:String(fields.pot_notes).trim()||null,
-                 harvest_months:harvestValues(formData)},"PATCH");
+                 harvest_months:harvestValues(formData)},"PATCH",taxon.id);
             if(!saved)return;
             item.version=saved.version;
             heading.textContent=String(fields.name).trim();
@@ -243,7 +243,7 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
         const saved = await sendWrite(publicationForm, "/api/v1/admin/specimens/" + data.id + "/publication",
           {version:data.version}, "DELETE");
         if(!saved)return;
-        writeMessage("Pianta ritirata dal catalogo.");
+        if(!saved.stateVerified)writeMessage("Pianta ritirata dal catalogo.");
         clearDetails();
         selectType("specimens", true);
       });
