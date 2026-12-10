@@ -4,7 +4,7 @@
 
 ## Blocco di recovery
 
-La presenza del binding provider `PIANTEE_RECOVERY_LOCK` (qualsiasi valore) impedisce tutte le richieste `/api` e `/api/*` prima dell'autenticazione o di qualunque accesso D1: 503 JSON `maintenance`, `Retry-After: 60`, `Cache-Control: no-store`. Il binding non fa parte della configurazione normale e Publish rifiuta la versione con il blocco attivo. Gli asset statici possono restare visibili, ma non il catalogo o i dati privati tramite API. Questo blocca nuove richieste alla versione protetta; non attesta il drenaggio di richieste già ammesse da versioni precedenti. Vedere [procedura recovery](../operations/d1-recovery.md).
+La presenza del binding provider `PIANTEE_RECOVERY_LOCK` (qualsiasi valore) impedisce tutte le richieste `/api` e `/api/*` prima dell'autenticazione o di qualunque accesso D1: 503 JSON `maintenance`, `Retry-After: 60`, `Cache-Control: no-store`. Il binding non fa parte della configurazione normale e Publish rifiuta la versione con il blocco attivo. Gli asset statici possono restare visibili, ma non il catalogo o i dati privati tramite API. Ogni richiesta API ammette nuove operazioni D1 per al massimo 120 secondi dal suo ingresso; lo stesso controllo protegge anche statement preparati in precedenza, batch e callback Kinde. Non aggiunge query D1. Se il limite viene raggiunto, non viene avviata una nuova query; una scrittura già inviata può avere esito ambiguo e richiede read-back/retry coerente. Il blocco impedisce nuove richieste alla versione protetta e limita l'ammissione SQL delle versioni che includono questo contratto; non attesta il drenaggio di query già inviate o di versioni antecedenti. Vedere [procedura recovery](../operations/d1-recovery.md).
 
 ## Letture pubbliche
 

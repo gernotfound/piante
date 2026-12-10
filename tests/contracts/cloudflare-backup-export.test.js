@@ -59,6 +59,8 @@ test("export: polling sul medesimo bookmark e download senza token, nessuna sovr
   assert.equal(await readFile(join(saved.folder,"backup.sql"),"utf8"),dump);
   assert.equal(saved.manifest.sha256,createHash("sha256").update(dump).digest("hex"));
   assert.ok(!JSON.stringify(saved.manifest).includes("Signature"));
+  assert.match(saved.manifest.migrationSetSha256,/^[a-f0-9]{64}$/);
+  assert.ok(Date.parse(saved.manifest.capturedAt)>=Date.parse(saved.manifest.startedAt));
   const restored=await restoreLocal(saved.folder);
   const candidate=new DatabaseSync(restored,{readOnly:true});
   try {
@@ -66,6 +68,9 @@ test("export: polling sul medesimo bookmark e download senza token, nessuna sovr
     assert.equal(candidate.prepare("SELECT count(*) AS n FROM public_catalog").get().n,1);
   }finally{candidate.close();}
   await assert.rejects(restoreLocal(saved.folder),/EEXIST/);
+  await writeFile(join(saved.folder,"manifest.json"),JSON.stringify({...saved.manifest,migrationSetSha256:"0".repeat(64)}));
+  await assert.rejects(restoreLocal(saved.folder),/Migration set diverso/);
+  await writeFile(join(saved.folder,"manifest.json"),JSON.stringify(saved.manifest));
   await writeFile(join(saved.folder,"backup.sql"),dump+"\n");
   await assert.rejects(restoreLocal(saved.folder),/Dump alterato/);
 });
@@ -87,4 +92,13 @@ test("export: download incompleto rimuove solo la copia parziale e non conserva 
     new Response("short",{headers:{"Content-Length":"100"}}):json(result("complete"))}),/Download incompleto/);
   assert.deepEqual(await readdir(folder),["existing"]);
   assert.equal(await readFile(join(folder,"existing"),"utf8"),"intatto");
+});
+
+test("export: rifiuta HTTP 206 anche se il contenuto sembra valido",async t=>{
+  const folder=await mkdtemp(join(tmpdir(),"piantee-export-partial-"));
+  t.after(()=>rm(folder,{recursive:true,force:true}));
+  await assert.rejects(saveBackup(folder,{...opts,fetcher:async(input)=>String(input)===url?
+    new Response("CREATE TABLE fixture(id TEXT);",{status:206,headers:{"Content-Range":"bytes 0-29/100"}}):
+    json(result("complete"))}),/Download non riuscito o parziale/);
+  assert.deepEqual(await readdir(folder),[]);
 });

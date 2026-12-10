@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
+import { migrationSetSha256 } from "./d1-backup-schema.mjs";
 
 export const DATABASE_ID = "f85671bc-a83c-4319-aa0f-503d0a81f042";
 const REPOSITORY = fileURLToPath(new URL("../", import.meta.url));
@@ -71,11 +72,16 @@ export async function privateRoot(directory) {
 
 export async function saveBackup(directory, options) {
   const root = await privateRoot(directory);
+  const migrationHash = await migrationSetSha256();
+  const startedAt = new Date().toISOString();
   const exported = await requestExport(options);
+  const capturedAt = new Date().toISOString();
   const download = await (options.fetcher ?? fetch)(exported.url,{redirect:"error",
     signal:AbortSignal.timeout(900000)});
-  requireValue(download.ok && download.body,"Download non riuscito");
+  requireValue(download.status===200 && download.body && !download.headers.has("Content-Range"),"Download non riuscito o parziale");
   const type = download.headers.get("Content-Type") ?? "";
+  const encoding = download.headers.get("Content-Encoding");
+  requireValue(encoding===null || encoding.toLowerCase()==="identity","Codifica download inattesa");
   requireValue(!/html|json|xml/i.test(type),"Risposta download non SQL");
   const folder = await mkdtemp(join(root,"piantee-d1-"));
   const file = join(folder,"backup.sql");
@@ -88,10 +94,9 @@ export async function saveBackup(directory, options) {
       }
     }),createWriteStream(file,{flags:"wx",mode:0o600}));
     const length = download.headers.get("Content-Length");
-    requireValue(bytes>0 && (length===null || download.headers.get("Content-Encoding") ||
-      Number(length)===bytes),"Download incompleto");
+    requireValue(bytes>0 && (length===null || Number(length)===bytes),"Download incompleto");
     const manifest={format:"piantee-d1-export-v1",databaseId:DATABASE_ID,
-      bookmark:exported.bookmark,capturedAt:new Date().toISOString(),compatibility:"d1",
+      bookmark:exported.bookmark,startedAt,capturedAt,compatibility:"d1",migrationSetSha256:migrationHash,
       byteLength:bytes,sha256:hash.digest("hex"),file:"backup.sql"};
     await writeFile(join(folder,"manifest.json"),JSON.stringify(manifest,null,2)+"\n",
       {flag:"wx",mode:0o600});

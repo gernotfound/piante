@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { DATABASE_ID, privateRoot } from "./export-d1-backup.mjs";
 import { validateBackup } from "./verify-d1-recovery.mjs";
+import { migrationSetSha256 } from "./d1-backup-schema.mjs";
 
 // The local SQLite rehearsal reads the dump into memory. Larger dumps need a
 // separate reviewed streaming import; never truncate one to pass validation.
@@ -22,6 +23,7 @@ export async function restoreLocal(directory) {
      manifest.compatibility!=="d1" || manifest.file!=="backup.sql" ||
      !/^[a-f0-9]{64}$/.test(manifest.sha256??"") ||
      !Number.isSafeInteger(manifest.byteLength) || manifest.byteLength<=0) throw new Error("Manifest non valido");
+  if(manifest.migrationSetSha256!==await migrationSetSha256()) throw new Error("Migration set diverso dal backup");
   if(manifest.byteLength>MAX_LOCAL_DUMP || (await stat(dumpPath)).size>MAX_LOCAL_DUMP)
     throw new Error("Dump troppo grande per la verifica locale in memoria");
   const dump=await readFile(dumpPath);

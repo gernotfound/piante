@@ -80,3 +80,19 @@ test("workerd + D1: blocco recovery indipendente dallo snapshot, prima di Kinde 
   await db.prepare("DROP TABLE owner_sessions").run();
   assert.equal((await get(worker,"/api/v1/admin/session",{headers:{Cookie:cookie}})).body.error.code,"maintenance");
 });
+
+test("workerd + D1: un callback o una scrittura sospesi non possono inviare una query tardiva",async t=>{
+  const {db}=await setup(t);
+  const {requestEnvironment,MAX_D1_REQUEST_AGE_MS}=await import("../../cloudflare/worker/request-database.js");
+  let clock=1;
+  const guarded=requestEnvironment({DB:db},()=>clock).DB;
+  const sql="INSERT INTO taxa(id,kind,name,name_key,created_at,updated_at) VALUES (?,'species','Sintetica','sintetica','2026-12-10','2026-12-10')";
+  const pending=guarded.prepare(sql).bind("late");
+  await guarded.prepare("SELECT count(*) AS n FROM taxa").first();
+  clock+=MAX_D1_REQUEST_AGE_MS;
+  await assert.rejects(pending.run(),/d1_request_expired/);
+  await assert.rejects(guarded.batch([pending]),/d1_request_expired/);
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM taxa").first()).n,0);
+  const fresh=requestEnvironment({DB:db},()=>clock).DB;
+  assert.equal((await fresh.prepare(sql).bind("fresh").run()).meta.changes,1);
+});
