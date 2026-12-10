@@ -35,7 +35,7 @@ test("gestionale responsive: pannelli, bozze, filtri globali, dashboard e modifi
     });
     await page.goto(url+"/admin.html");
     await page.getByRole("button",{name:"Avocado",exact:true}).waitFor();
-    for(const width of [320,390,768,1024,1440]){
+    for(const width of [320,360,390,430,768,1024,1440]){
       await page.setViewportSize({width,height:740});
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
       const layout = await page.evaluate(() => ({
@@ -62,6 +62,23 @@ test("gestionale responsive: pannelli, bozze, filtri globali, dashboard e modifi
     await page.locator('[data-create="taxon-create"]').click();
     await page.getByLabel("Nome comune").fill("Bozza");
     await page.locator("#new-taxon-kind").selectOption("species");
+    // A reduced CSS viewport exercises reflow, not native browser zoom or physical rotation.
+    for(const viewport of [{width:360,height:640},{width:568,height:320},{width:640,height:360},{width:1440,height:800},{width:320,height:740}]){
+      await page.setViewportSize(viewport);
+      assert.equal(await page.getByLabel("Nome comune").inputValue(),"Bozza");
+      assert.equal(await page.locator("#new-taxon-kind").inputValue(),"species");
+      const layout=await page.evaluate(()=>({
+        overflow:document.documentElement.scrollWidth>innerWidth+1,
+        navigation:getComputedStyle(document.querySelector(".admin-navigation")).position,
+        touchTargets:[...document.querySelectorAll(".admin-navigation button")].every(button=>{
+          const rect=button.getBoundingClientRect();
+          return rect.width>=44&&rect.height>=44&&rect.left>=0&&rect.right<=innerWidth+1;
+        })
+      }));
+      assert.equal(layout.overflow,false,"Overflow con bozza a "+viewport.width+" × "+viewport.height);
+      assert.equal(layout.navigation,viewport.width>=1000?"sticky":"fixed");
+      assert.equal(layout.touchTargets,true,"Navigazione utilizzabile a "+viewport.width+" × "+viewport.height);
+    }
     await page.locator('[data-create="specimen-create"]').click();
     await page.locator('[data-create="taxon-create"]').click();
     assert.equal(await page.getByLabel("Nome comune").inputValue(),"Bozza");
