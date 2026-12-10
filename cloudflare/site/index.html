@@ -51,7 +51,8 @@
       <form id="catalog-filters" class="filter-form" role="search" aria-label="Cerca nel catalogo" action="/" method="get">
         <div class="filter-field">
           <label for="search-query">Nome, sinonimo o codice</label>
-          <input id="search-query" name="q" type="search" maxlength="80" placeholder="Es. Avocado o #ABC123" autocomplete="off">
+          <input id="search-query" name="q" type="search" maxlength="80" placeholder="Es. Avocado o #ABC123" autocomplete="off" aria-describedby="search-hint">
+          <span id="search-hint" class="filter-hint">Fino a 12 parole; # limita la ricerca al codice. Nomi alternativi solo se dichiarati.</span>
         </div>
         <div class="filter-field">
           <label for="class-filter">Gruppo del catalogo</label>
@@ -108,13 +109,13 @@
         </div>
         <div class="filter-field">
           <label for="pot-filter">Coltivazione in vaso</label>
-          <select id="pot-filter" name="pot_suitability">
+          <select id="pot-filter" name="pot_suitability" aria-describedby="pot-filter-hint">
             <option value="">Qualsiasi</option>
             <option value="suitable">Adatta</option>
             <option value="conditional">Adatta con accorgimenti</option>
             <option value="not_recommended">Non consigliata</option>
           </select>
-          <span class="filter-hint">Solo indicazioni documentate; dipendono anche da portainnesto, contenitore e clima.</span>
+          <span id="pot-filter-hint" class="filter-hint">Solo indicazioni documentate; dipendono anche da portainnesto, contenitore e clima.</span>
         </div>
         <div class="filter-actions">
           <button type="submit" class="button button-primary">Applica filtri</button>

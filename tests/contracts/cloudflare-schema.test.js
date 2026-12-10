@@ -9,14 +9,15 @@ const sql = readFileSync(new URL("../../cloudflare/migrations/0001_initial.sql",
   readFileSync(new URL("../../cloudflare/migrations/0004_cultivation_places.sql", import.meta.url), "utf8") + "\n" +
   readFileSync(new URL("../../cloudflare/migrations/0005_cultivation_events.sql", import.meta.url), "utf8") + "\n" +
   readFileSync(new URL("../../cloudflare/migrations/0006_specimen_inventory_state.sql", import.meta.url), "utf8") + "\n" +
-  readFileSync(new URL("../../cloudflare/migrations/0007_cultivation_batches.sql", import.meta.url), "utf8") + "\n" +
-  readFileSync(new URL("../../cloudflare/migrations/0008_public_botanical_profiles.sql", import.meta.url), "utf8");
+  readFileSync(new URL("../../cloudflare/migrations/0007_cultivation_batches.sql", import.meta.url), "utf8");
+const migration8 = readFileSync(new URL("../../cloudflare/migrations/0008_public_botanical_profiles.sql", import.meta.url), "utf8");
 const NOW = "2026-01-01T00:00:00Z";
 
-function newDatabase() {
+function newDatabase({beforeBotanicalProfiles=false}={}) {
   const db = new DatabaseSync(":memory:");
   db.exec("PRAGMA foreign_keys = ON");
   db.exec(sql);
+  if(!beforeBotanicalProfiles)db.exec(migration8);
   return db;
 }
 
@@ -278,5 +279,30 @@ test("eventi di coltivazione: vincoli tipizzati, quantità, date e immutabilità
     assert.throws(()=>db.prepare("INSERT OR REPLACE INTO cultivation_events(id,specimen_id,kind,event_on,created_at) VALUES('h','p1','death','2026-02-01',?)").run(NOW));
     assert.equal(db.prepare("SELECT count(*) AS n FROM cultivation_events").get().n,2);
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
+  }finally{db.close();}
+});
+
+test("migration 0008 conserva profili, mesi, alias, codici e pubblicazioni già presenti",()=>{
+  const db=newDatabase({beforeBotanicalProfiles:true});
+  try {
+    taxon(db);cultivar(db);reserve(db);specimen(db,{cultivarId:"c1"});publish(db);
+    db.prepare("INSERT INTO taxon_harvest_months(taxon_id,month) VALUES ('t1',11)").run();
+    db.prepare("INSERT INTO cultivar_harvest_months(cultivar_id,month) VALUES ('c1',2)").run();
+    db.prepare("INSERT INTO taxon_aliases(taxon_id,alias,alias_key) VALUES ('t1','Mélia','melia')").run();
+    const oldPublic=db.prepare("SELECT * FROM public_catalog").get();
+    const tables=["specimens","specimen_code_reservations","public_listings","taxon_aliases","taxon_harvest_months","cultivar_harvest_months"];
+    const before=tables.map(name=>db.prepare("SELECT * FROM "+name).all());
+    db.exec(migration8);
+    assert.deepEqual(tables.map(name=>db.prepare("SELECT * FROM "+name).all()),before);
+    const after=db.prepare("SELECT * FROM public_catalog").get();
+    for(const [key,value] of Object.entries(oldPublic))assert.equal(after[key],value,key);
+    assert.equal(after.catalog_class,null);
+    assert.equal(after.pot_suitability,null);
+    assert.equal(after.pot_notes,null);
+    assert.equal(after.harvest_months,"2");
+    assert.deepEqual(JSON.parse(after.taxon_aliases),["Mélia"]);
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
+    assert.throws(()=>db.prepare("UPDATE taxa SET catalog_class='unknown'").run(),/CHECK constraint failed/);
+    assert.throws(()=>db.prepare("UPDATE cultivars SET pot_suitability='unknown'").run(),/CHECK constraint failed/);
   }finally{db.close();}
 });

@@ -256,3 +256,25 @@ test("workerd + D1: profili pubblici, filtro combinato, alias e cultivar indipen
   assert.equal((await call("GET","/api/v1/catalog?pot_suitability=unknown")).status,400);
   assert.equal((await call("GET","/api/v1/catalog?catalog_class=unknown")).status,400);
 });
+
+test("workerd + D1: profilo completo multibyte e tutti gli alias/mesi in un batch",async t=>{
+  const {worker}=await setup(t,{owner:true});
+  const cookie=await ownerSessionCookie(),base="/api/v1/admin/";
+  const call=(method,path,data)=>get(worker,path,{method,headers:{Cookie:cookie,Origin:"https://piantee.example.test","Content-Type":"application/json"},
+    ...(data===undefined?{}:{body:JSON.stringify(data)})});
+  const taxon=await call("POST",base+"taxa",{name:"Profilo completo"});
+  assert.equal(taxon.status,201);
+  const path=base+"taxa/"+taxon.body.id;
+  const aliases=Array.from({length:20},(_,i)=>String(i).padStart(2,"0")+"植物".repeat(59));
+  const fields={version:1,description:"植".repeat(3000),cold_notes:"寒".repeat(2000),pot_notes:"鉢".repeat(2000),aliases,harvest_months:Array.from({length:12},(_,i)=>i+1)};
+  const saved=await call("PATCH",path,fields);
+  assert.equal(saved.status,200);
+  assert.deepEqual(saved.body.aliases,aliases);
+  assert.deepEqual(saved.body.harvest_months,fields.harvest_months);
+  const detail=await call("GET",path);
+  assert.equal(detail.body.description,fields.description);
+  assert.equal(detail.body.pot_notes,fields.pot_notes);
+  assert.equal(detail.body.version,2);
+  assert.equal((await call("PATCH",path,{version:1,aliases:[],harvest_months:[]})).status,409);
+  assert.deepEqual((await call("GET",path)).body.aliases,aliases);
+});

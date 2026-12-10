@@ -408,3 +408,83 @@ test("filtri botanici combinati, cronologia e dettaglio a 320 pixel",async()=>{
     assert.equal(await page.locator("#harvest-filter").inputValue(),"");
   } finally {await page.close();}
 });
+
+test("cursore ripetuto: offre ripartenza invece di un retry infinito",async()=>{
+  const page=await browser.newPage({viewport:{width:320,height:740}});
+  const calls=[];
+  try {
+    await page.route("**/api/v1/catalog?*",route=>{
+      const params=new URL(route.request().url()).searchParams;
+      calls.push({q:params.get("q"),cursor:params.get("cursor")});
+      return route.fulfill(json(params.has("cursor")?{items:[specimen(1)],nextCursor:"loop"}:
+        calls.length===1?{items:[specimen(0)],nextCursor:"loop"}:{items:[specimen(2)],nextCursor:null}));
+    });
+    await page.route("**/api/v1/catalog/categories",route=>route.fulfill(json({categories:[]})));
+    await page.goto(url+"/?q=Pianta");
+    await page.locator(".plant-card").first().waitFor();
+    await page.locator("#search-query").fill("Bozza");
+    await page.getByRole("button",{name:"Mostra altre piante"}).click();
+    await page.getByRole("button",{name:"Ricarica risultati"}).waitFor();
+    assert.equal(await page.locator(".plant-card").count(),1);
+    await page.getByRole("button",{name:"Ricarica risultati"}).click();
+    await page.locator(".plant-code").getByText("#A00002").waitFor();
+    assert.equal(await page.locator("#search-query").inputValue(),"Bozza");
+    assert.deepEqual(calls,[{q:"Pianta",cursor:null},{q:"Pianta",cursor:"loop"},{q:"Pianta",cursor:null}]);
+  }finally{await page.close();}
+});
+test("ricerca non valida da URL o da input: nessun retry inutile né allargamento silenzioso",async()=>{
+  const page=await browser.newPage();
+  const calls=[];
+  try {
+    await page.route("**/api/v1/catalog?*",route=>{
+      const q=new URL(route.request().url()).searchParams.get("q");
+      calls.push(q);
+      return route.fulfill(q==="Respinto"?json({error:{code:"invalid_request"}},400):json({items:[specimen(0)],nextCursor:null}));
+    });
+    await page.route("**/api/v1/catalog/categories",route=>route.fulfill(json({categories:[]})));
+    await page.goto(url+"/?q=%23");
+    await page.getByText("Inserisci il codice dopo #.",{exact:true}).waitFor();
+    assert.equal(calls.length,0);
+    assert.equal(await page.locator("#retry-button").isVisible(),false);
+    await page.locator("#search-query").fill(Array(13).fill("a").join(" "));
+    await page.getByRole("button",{name:"Applica filtri"}).click();
+    assert.equal(calls.length,0);
+    assert.equal(await page.locator("#search-query").evaluate(x=>x.validity.customError),true);
+    await page.locator("#search-query").fill("Respinto");
+    await page.getByRole("button",{name:"Applica filtri"}).click();
+    await page.getByText("I filtri applicati non sono validi. Modificali o azzerali.").waitFor();
+    assert.equal(await page.locator("#retry-button").isVisible(),false);
+    await page.locator("#search-query").fill("Pianta");
+    await page.getByRole("button",{name:"Applica filtri"}).click();
+    await page.locator(".plant-card").first().waitFor();
+    assert.deepEqual(calls,["Respinto","Pianta"]);
+  }finally{await page.close();}
+});
+test("catalogo e filtri a sette viewport, dettaglio con tastiera e testo lungo",async()=>{
+  const page=await browser.newPage({viewport:{width:320,height:740}});
+  try {
+    const item={...specimen(0),catalog_class:"fruit_tropical",pot_suitability:"conditional",harvest_months:[1,2,3,4,5,6,7,8,9,10,11,12],pot_notes:"X".repeat(2000),taxon_aliases:["Y".repeat(120)]};
+    await page.route("**/api/v1/catalog**",route=>{
+      const path=new URL(route.request().url()).pathname;
+      return route.fulfill(json(path.endsWith("/categories")?{categories:["Z".repeat(120)]}:path.endsWith("/"+item.id)?item:{items:[item],nextCursor:null}));
+    });
+    await page.goto(url+"/");
+    await page.locator(".plant-card").first().waitFor();
+    for(const width of [320,360,390,430,768,1024,1440]){
+      await page.setViewportSize({width,height:740});
+      const result=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth>innerWidth+1,
+        controls:[...document.querySelectorAll("#catalog-filters input,#catalog-filters select")].every(x=>x.getBoundingClientRect().width<=innerWidth&&x.getBoundingClientRect().height>=44)}));
+      assert.equal(result.overflow,false,"Overflow alla larghezza "+width);
+      assert.equal(result.controls,true,"Dimensione controlli alla larghezza "+width);
+    }
+    await page.setViewportSize({width:320,height:740});
+    const details=page.locator(".plant-card button");
+    await details.focus();
+    await page.keyboard.press("Enter");
+    await page.getByText(item.pot_notes,{exact:true}).waitFor();
+    assert.equal(await page.locator("#plant-dialog").evaluate(x=>x.scrollWidth<=x.clientWidth+1),true);
+    await page.keyboard.press("Escape");
+    await page.locator("#plant-dialog").waitFor({state:"hidden"});
+    assert.equal(await details.evaluate(x=>document.activeElement===x),true);
+  }finally{await page.close();}
+});

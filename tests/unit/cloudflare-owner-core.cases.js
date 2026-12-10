@@ -230,3 +230,25 @@ test("profili botanici: enum, alias dichiarati e CAS atomico insieme ai mesi",as
   assert.deepEqual((await f.call("GET",path)).body.harvest_months,[7]);
   assert.equal((await f.call("GET","/api/v1/catalog?q=melia")).body.items.length,0);
 });
+
+test("profili botanici validi oltre 16 KiB, limite streaming e categoria monoriga",async t=>{
+  const f=await fixture(t),base="/api/v1/admin/";
+  const taxon=await f.call("POST",base+"taxa",{name:"Profilo lungo"});
+  assert.equal(taxon.status,201);
+  const path=base+"taxa/"+taxon.body.id;
+  const aliases=Array.from({length:20},(_,i)=>String(i).padStart(2,"0")+"植物".repeat(59));
+  const fields={version:1,description:"植".repeat(3000),cold_notes:"寒".repeat(2000),pot_notes:"鉢".repeat(2000),aliases,harvest_months:Array.from({length:12},(_,i)=>i+1),category:"Fruttifere",pot_suitability:"conditional"};
+  assert.ok(new TextEncoder().encode(JSON.stringify(fields)).length>16384);
+  const result=await f.call("PATCH",path,fields);
+  assert.equal(result.status,200);
+  assert.deepEqual(result.body.aliases,aliases);
+  const read=await f.call("GET",path);
+  for(const key of ["description","cold_notes","pot_notes","category","pot_suitability"])assert.equal(read.body[key],fields[key]);
+  assert.deepEqual(read.body.harvest_months,fields.harvest_months);
+  for(const category of ["Frutta\nOrto","Frutta\tOrto"]){
+    assert.equal((await f.call("PATCH",path,{version:2,category})).status,400);
+    assert.equal((await f.call("POST",base+"taxa",{name:"Categoria non valida",category})).status,400);
+  }
+  assert.equal((await f.call("PATCH",path,{version:2,description:" ".repeat(96*1024)})).status,400);
+  assert.equal((await f.call("GET",path)).body.version,2);
+});
