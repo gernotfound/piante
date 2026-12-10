@@ -233,5 +233,9 @@ jobs:
             node scripts/verify-cf08-adoption.mjs
             args+=(--force)
           fi
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
+            echo "::notice::Main avanzato dopo verifica adozione: nessuna pubblicazione."
+            exit 0
+          fi
           ./node_modules/.bin/cf "${args[@]}"
           node scripts/verify-live-release.mjs postdeploy
