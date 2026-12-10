@@ -174,7 +174,9 @@ export async function listCatalog(db, { limit, cursor, q, category, pollination,
       // Limit bound parameters below D1's 100-parameter ceiling, including filters and cursor.
       const tokens=term.split(/\s+/u);
       if(tokens.length>12)throw new InvalidInput("Too many search words");
-      for(const token of tokens) {
+      // Repeating an identical AND predicate adds work (including alias scans),
+      // not selectivity. Keep the original filters for cursor compatibility.
+      for(const token of new Set(tokens)) {
         const pattern=literalLike(token);
         const key=literalLike(token.normalize("NFKC").toLocaleLowerCase("it"));
         const alias=aliasKey(token);

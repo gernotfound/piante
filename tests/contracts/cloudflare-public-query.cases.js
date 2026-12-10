@@ -277,3 +277,41 @@ test("il cursore pubblico appartiene ai filtri applicati, ma non alla dimensione
     assert.equal((await request("/api/v1/catalog?cursor="+old,{DB:db})).status,400);
   }finally{close();}
 });
+
+test("termini identici non moltiplicano le condizioni SQL né cambiano il cursore", async () => {
+  const { db, sql, close } = syntheticDatabase();
+  try {
+    seed(sql, 3);
+    sql.prepare("INSERT INTO taxon_aliases(taxon_id,alias,alias_key) VALUES ('taxon-1','Mélia','melia')").run();
+    const counts = [];
+    const measured = {
+      prepare(query) {
+        const statement = db.prepare(query);
+        return {
+          bind(...args) {
+            counts.push(args.length);
+            return statement.bind(...args);
+          }
+        };
+      }
+    };
+    const repeated = new URLSearchParams({ q: Array(12).fill("melia").join(" "), limit: "1" });
+    const first = await request("/api/v1/catalog?" + repeated, { DB: measured });
+    assert.equal(first.status, 200);
+    assert.deepEqual(first.body.items.map(item => item.id), ["plant-001"]);
+    assert.ok(first.body.nextCursor);
+    assert.equal(counts[0], 8, "one seven-parameter predicate and LIMIT");
+    repeated.set("cursor", first.body.nextCursor);
+    const second = await request("/api/v1/catalog?" + repeated, { DB: measured });
+    assert.equal(second.status, 200);
+    assert.deepEqual(second.body.items.map(item => item.id), ["plant-000"]);
+    assert.equal(counts[1], 13, "one predicate, five cursor parameters and LIMIT");
+    const single = await request("/api/v1/catalog?q=melia&limit=1", { DB: measured });
+    assert.deepEqual(single.body.items, first.body.items);
+    assert.notEqual(single.body.nextCursor, first.body.nextCursor, "original filter fingerprint remains unchanged");
+    repeated.delete("cursor");
+    repeated.set("q", Array(13).fill("melia").join(" "));
+    assert.equal((await request("/api/v1/catalog?" + repeated, { DB: measured })).status, 400);
+    assert.equal(counts.length, 3, "invalid input must not reach D1");
+  } finally { close(); }
+});

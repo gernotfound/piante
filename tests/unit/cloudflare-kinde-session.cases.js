@@ -165,3 +165,20 @@ test("Kinde: callback browser fallito recupera senza URL OAuth e senza invalidar
 
   assert.equal((await f.finish(await f.start())).status, 303, "A fresh code and PKCE flow recovers");
 });
+
+test("Kinde: i log applicativi del callback contengono solo categorie di errore", async t => {
+  const f = await fixture(t);
+  const warnings = [];
+  t.mock.method(console,"warn",(...args)=>warnings.push(args));
+  const flow = await f.start();
+  const invalid = await f.dispatch("/api/auth/callback?code=PRIVATE_CODE&state=PRIVATE_STATE", {
+    headers: { Cookie: flow, Accept: "text/html" }
+  });
+  assert.equal(invalid.status,303);
+  f.setTokenFault("fetch");
+  assert.equal((await f.finish(flow)).status,403);
+  assert.deepEqual(warnings.map(args => args.map(arg=>JSON.parse(arg))), [
+    [{event:"piantee_kinde_callback_rejected",reason:"state_mismatch"}],
+    [{event:"piantee_kinde_callback_rejected",reason:"token_fetch_exception"}]
+  ]);
+});
