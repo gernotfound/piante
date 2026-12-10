@@ -165,7 +165,7 @@ test("workerd + D1: costo catalogo sintetico, alias e filtri combinati", async t
   assert.deepEqual(liveContract.body,repeated);
   assert.equal(JSON.stringify(liveContract.body).includes("PRIVATE_BENCH"),false);
   label = "categories";
-  assert.deepEqual(await listCategories(measured),["Test"]);
+  assert.deepEqual(await listCategories(measured),{categories:["Test"]});
   assert.ok(measurements.every(m=>m.binds<=100 && (m.rowsWritten===null || m.rowsWritten===0)));
   // Emulator timing and counters are diagnostic evidence, not a production CPU/price guarantee.
   t.diagnostic("CF07 synthetic: "+JSON.stringify({publications:400,privateSpecimens:100,taxa:20,aliasesPerTaxon:20,measurements}));
