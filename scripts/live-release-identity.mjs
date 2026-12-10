@@ -15,12 +15,14 @@ export async function awaitPublishedVersion(readVersion, sha, sleep = ms =>
 // Provider deployment metadata and the asset edge can become consistent at different times.
 // Retry the public smoke for a bounded period, never accept a different active version or
 // weaken the digest check. Revalidate provider bindings and routing before/after the smoke.
-export async function verifyPublishedSmoke(readVersion,id,sha,smoke,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))){
+export async function verifyPublishedSmoke(readVersion,id,sha,smoke,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),matches=version=>{
+  const annotations=version?.annotations||{};
+  return annotations["workers/commit_sha"]===sha||annotations["workers/message"]==="Piantee main "+sha;
+}){
   const delays=[5000,10000,15000,30000];
   async function check(){
-    const version=await readVersion(),annotations=version?.annotations||{};
-    if(version?.id!==id||!(annotations["workers/commit_sha"]===sha||
-      annotations["workers/message"]==="Piantee main "+sha))
+    const version=await readVersion();
+    if(version?.id!==id||!matches(version))
       throw Error("Versione live cambiata durante la verifica degli asset");
   }
   for(let attempt=0;;attempt++){
