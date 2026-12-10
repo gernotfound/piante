@@ -249,7 +249,13 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
         ["height_cm","stem_diameter_mm","crown_width_cm"].every(key=>Object.hasOwn(saved,key)&&saved[key]===body[key]);
     }
     if (saved.id !== id || !Number.isSafeInteger(saved.version) || saved.version !== body.version + 1) return false;
-    if (method === "PATCH") return !operation;
+    if (method === "PATCH") {
+      if(operation)return false;
+      if(Object.hasOwn(body,"harvest_months"))return Array.isArray(saved.harvest_months) &&
+        saved.harvest_months.length===body.harvest_months.length &&
+        saved.harvest_months.every((month,index)=>month===body.harvest_months[index]);
+      return true;
+    }
     return table === "specimens" && operation === "publication" &&
       (method === "PUT" || method === "DELETE") && saved.published === (method === "PUT");
   }

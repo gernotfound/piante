@@ -204,3 +204,24 @@ test("workerd + D1: misurazioni datate, retry identico e privacy",async t=>{
   assert.equal(catalog.body.items.length,1);
   assert.ok(!Object.hasOwn(catalog.body.items[0],"height_cm"));
 });
+
+test("workerd + D1: aggiornamenti concorrenti dei mesi rispettano il CAS e non ereditano",async t=>{
+  const {worker}=await setup(t,{owner:true});
+  const cookie=await ownerSessionCookie(),base="/api/v1/admin/";
+  const call=(method,path,data)=>get(worker,path,{method,headers:{Cookie:cookie,Origin:"https://piantee.example.test","Content-Type":"application/json"},
+    ...(data===undefined?{}:{body:JSON.stringify(data)})});
+  const taxon=await call("POST",base+"taxa",{name:"Taxon di prova"});
+  assert.equal(taxon.status,201);
+  const path=base+"taxa/"+taxon.body.id;
+  const attempts=await Promise.all([[3,4],[12,1]].map(harvest_months=>call("PATCH",path,{version:1,harvest_months})));
+  assert.deepEqual(attempts.map(x=>x.status).sort(),[200,409]);
+  const winning=attempts.find(x=>x.status===200).body;
+  const detail=await call("GET",path);
+  assert.equal(detail.body.version,2);
+  assert.deepEqual(detail.body.harvest_months,winning.harvest_months);
+  const cultivar=await call("POST",base+"cultivars",{taxon_id:taxon.body.id,name:"Cultivar"});
+  assert.equal(cultivar.status,201);
+  assert.deepEqual((await call("GET",base+"cultivars?taxon_id="+taxon.body.id)).body.items[0].harvest_months,[]);
+  assert.equal((await call("PATCH",path,{version:2,harvest_months:[]})).status,200);
+  assert.deepEqual((await call("GET",path)).body.harvest_months,[]);
+});

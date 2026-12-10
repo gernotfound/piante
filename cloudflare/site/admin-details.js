@@ -36,6 +36,39 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
       form.append(lbl, control, hint);
     } else form.append(lbl, control);
   }
+  function harvestField(form, months) {
+    if (!Array.isArray(months) || months.some((month,index) =>
+      !Number.isInteger(month) || month<1 || month>12 || (index>0 && month<=months[index-1]))) {
+      throw new Error("invalid_response");
+    }
+    const group=document.createElement("fieldset");
+    group.className="harvest-months";
+    const legend=document.createElement("legend");
+    legend.textContent="Mesi indicativi di raccolta";
+    const hint=document.createElement("p");
+    hint.className="filter-hint";
+    hint.textContent="Seleziona solo mesi documentati per questo profilo. Nessuna selezione significa dato sconosciuto. Le raccolte effettive restano nel diario.";
+    const grid=document.createElement("div");
+    grid.className="harvest-month-grid";
+    const labels=["Gen","Feb","Mar","Apr","Mag","Giu","Lug","Ago","Set","Ott","Nov","Dic"];
+    const full=["Gennaio","Febbraio","Marzo","Aprile","Maggio","Giugno","Luglio","Agosto","Settembre","Ottobre","Novembre","Dicembre"];
+    labels.forEach((label,index)=>{
+      const wrapper=document.createElement("label");
+      const control=document.createElement("input");
+      control.type="checkbox";
+      control.name="harvest_months";
+      control.value=String(index+1);
+      control.checked=months.includes(index+1);
+      control.setAttribute("aria-label",full[index]);
+      wrapper.append(control,document.createTextNode(label));
+      grid.append(wrapper);
+    });
+    group.append(legend,hint,grid);
+    form.append(group);
+  }
+  function harvestValues(data) {
+    return data.getAll("harvest_months").map(Number);
+  }
   function formAction(form, text) {
     const btn = document.createElement("button");
     btn.type = "submit";
@@ -71,18 +104,21 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
           field(form,"cold_min_c",item.cold_min_c,"Temperatura minima documentata (°C)");
           field(form,"cold_notes",item.cold_notes,"Note sulla resistenza al freddo",true);
           field(form,"cold_source_url",item.cold_source_url,"Fonte temperatura HTTPS");
+          harvestField(form,item.harvest_months);
           formAction(form,"Salva cultivar esistente");
           form.addEventListener("submit",async event=>{
             event.preventDefault();
             if(isBusy())return;
             editsRevision++;
-            const fields=Object.fromEntries(new FormData(form));
+            const formData=new FormData(form);
+            const fields=Object.fromEntries(formData);
             const saved=await sendWrite(form,"/api/v1/admin/cultivars/"+encodeURIComponent(item.id),
               {version:item.version,name:String(fields.name).trim(),fruit_notes:String(fields.fruit_notes).trim()||null,
                  pollination:String(fields.pollination).trim()||null,
                  cold_min_c:fields.cold_min_c===""?null:Number(fields.cold_min_c),
                  cold_notes:String(fields.cold_notes).trim()||null,
-                 cold_source_url:String(fields.cold_source_url).trim()||null},"PATCH");
+                 cold_source_url:String(fields.cold_source_url).trim()||null,
+                 harvest_months:harvestValues(formData)},"PATCH");
             if(!saved)return;
             item.version=saved.version;
             heading.textContent=String(fields.name).trim();
@@ -130,15 +166,19 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
       ["sown_on","Data semina"],["image_url","Foto HTTPS"]
     ];
     for (const [key,labelText,multi] of config) field(form,key,data[key],labelText,multi);
+    if(type==="taxa")harvestField(form,data.harvest_months);
     formAction(form,"Salva modifiche");
     form.addEventListener("submit", async event => {
       event.preventDefault();
       if (!mayReplaceDetail(form)) return;
-      const fields = Object.fromEntries(new FormData(form));
+      const formData = new FormData(form);
+      const fields = Object.fromEntries(formData);
+      delete fields.harvest_months;
       for (const [key,value] of Object.entries(fields)) {
         if (key === "cold_min_c") fields[key] = value === "" ? null : Number(value);
         else fields[key] = String(value).trim() || null;
       }
+      if(type==="taxa")fields.harvest_months=harvestValues(formData);
       const saved = await sendWrite(form, "/api/v1/admin/" + type + "/" + data.id,
         { version:data.version, ...fields }, "PATCH");
       if (!saved) return;

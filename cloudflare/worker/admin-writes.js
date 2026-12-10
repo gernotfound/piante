@@ -2,6 +2,7 @@ import { ID, Invalid, Conflict, NotFound, respond, checkKeys, ident, version, te
   parseDate, parseBody, safeError, changed, versionAfterMiss, createInput, insertCreate } from "./admin-write-common.js";
 
 import { batchQuantity,commitCultivationBatch } from "./admin-batch.js";
+import { harvestMonthsProjection, storedHarvestMonths, normalizeHarvestMonths, patchHarvestMonths } from "./harvest-months.js";
 
 // Trusted owner-only writes; Kinde subject verification occurs in the Worker router.
 const ROOT = "/api/v1/admin/";
@@ -120,16 +121,20 @@ async function addPlant(db,data,now){
 async function patch(db,table,id,data,now) {
   const extra=table==="taxa"?["kind","cold_min_c"]:
     table==="cultivars"?["cold_min_c"]:["taxon_id","cultivar_id","seed_lot_id"];
-  checkKeys(data,["version",...Object.keys(selectorFields[table]),...extra],["version"]);
+  const supportsHarvest=table==="taxa"||table==="cultivars";
+  checkKeys(data,["version",...Object.keys(selectorFields[table]),...extra,...(supportsHarvest?["harvest_months"]:[])],["version"]);
   const expected=version(data.version);
-  const copy=Object.fromEntries(Object.entries(data).filter(([k])=>k!=="version"));
-  if(!Object.keys(copy).length)throw new Invalid();
+  const months=Object.hasOwn(data,"harvest_months")?normalizeHarvestMonths(data.harvest_months):undefined;
+  const copy=Object.fromEntries(Object.entries(data).filter(([k])=>k!=="version"&&k!=="harvest_months"));
+  if(!Object.keys(copy).length&&months===undefined)throw new Invalid();
   const v=fields(copy,selectorFields[table],extra);
   if(Object.hasOwn(v,"name"))v.name_key=nameKey(v.name);
   const pairs=Object.entries(v);
-  const sql="UPDATE "+table+" SET "+pairs.map(([key])=>key+"=?").join(",")+
-    ",updated_at=?,version=version+1 WHERE id=? AND version=?";
-  const rows=await changed(db,sql,[...pairs.map(([,val])=>val),now,id,expected]);
+  const assignments=[...pairs.map(([key])=>key+"=?"),"updated_at=?","version=version+1"];
+  const sql="UPDATE "+table+" SET "+assignments.join(",")+" WHERE id=? AND version=?";
+  const args=[...pairs.map(([,val])=>val),now,id,expected];
+  if(months!==undefined)return patchHarvestMonths(db,{parent:table,id,expected,months,updateSql:sql,updateArgs:args});
+  const rows=await changed(db,sql,args);
   if(rows!==1)await versionAfterMiss(db,table,id,expected);
   return respond({id,version:expected+1});
 }
@@ -196,12 +201,12 @@ async function cultivars(db,search){
   const keys=[...search.keys()];
   if(keys.length>1||(keys.length===1&&keys[0]!=="taxon_id"))throw new Invalid();
   const filter=search.has("taxon_id")?ident(search.get("taxon_id")):null;
-  const sql="SELECT id,taxon_id,name,fruit_notes,pollination,cold_min_c,cold_notes,cold_source_url,version FROM cultivars "+
+  const sql="SELECT id,taxon_id,name,fruit_notes,pollination,cold_min_c,cold_notes,cold_source_url,version, "+harvestMonthsProjection("cultivars")+" FROM cultivars "+
     (filter?"WHERE taxon_id=? ":"")+"ORDER BY name COLLATE NOCASE,id LIMIT 201";
   const result=await db.prepare(sql).bind(...(filter?[filter]:[])).all();
   if(result?.success!==true||!Array.isArray(result.results)||result.results.length>200)
     throw Error("Unexpected result");
-  return respond({items:result.results});
+  return respond({items:result.results.map(row=>({...row,harvest_months:storedHarvestMonths(row.harvest_months)}))});
 }
 export async function adminMutation(request,db,url,now=new Date().toISOString()){
   const path=url.pathname;

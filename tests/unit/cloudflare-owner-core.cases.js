@@ -148,3 +148,50 @@ test("il gestionale rende leggibili e aggiornabili i dati botanici verificati",a
   assert.equal((await f.call("GET",base+"cultivars?taxon_id="+taxonId)).body.items[0].cold_min_c,-1);
   assert.equal((await f.call("GET",base+"cultivars?taxon_id="+taxonId,undefined,{},false)).status,403);
 });
+
+test("mesi di raccolta owner: CAS atomico, cultivar indipendente, ignoti e validazione",async t=>{
+  const f=await fixture(t),base="/api/v1/admin/";
+  const taxon=await f.call("POST",base+"taxa",{name:"Taxon di prova"});
+  const taxonPath=base+"taxa/"+taxon.body.id;
+  const cultivar=await f.call("POST",base+"cultivars",{taxon_id:taxon.body.id,name:"Cultivar di prova"});
+  const cultivarPath=base+"cultivars/"+cultivar.body.id;
+  assert.deepEqual((await f.call("GET",taxonPath)).body.harvest_months,[]);
+  for(const months of [[0],[13],[1.5],["1"],[2,2],null,{},Array(13).fill(1)]){
+    assert.equal((await f.call("PATCH",taxonPath,{version:1,harvest_months:months})).status,400);
+  }
+  assert.equal((await f.call("PATCH",taxonPath,{version:1,harvest_months:[1]}, {},false)).status,403);
+  const saved=await f.call("PATCH",taxonPath,{version:1,name:"Taxon modificato",harvest_months:[12,1,7]});
+  assert.equal(saved.status,200);
+  assert.deepEqual(saved.body,{id:taxon.body.id,version:2,harvest_months:[1,7,12]});
+  assert.deepEqual((await f.call("GET",taxonPath)).body.harvest_months,[1,7,12]);
+  assert.equal((await f.call("GET",taxonPath)).body.name,"Taxon modificato");
+  assert.equal((await f.call("PATCH",taxonPath,{version:1,harvest_months:[]})).status,409);
+  assert.equal((await f.call("PATCH",base+"taxa/missing",{version:1,harvest_months:[1]})).status,404);
+  assert.deepEqual((await f.call("GET",taxonPath)).body.harvest_months,[1,7,12]);
+  const listPath=base+"cultivars?taxon_id="+taxon.body.id;
+  assert.deepEqual((await f.call("GET",listPath)).body.items[0].harvest_months,[]);
+  assert.equal((await f.call("PATCH",cultivarPath,{version:1,harvest_months:[4,3]})).status,200);
+  assert.deepEqual((await f.call("GET",listPath)).body.items[0].harvest_months,[3,4]);
+  assert.deepEqual((await f.call("GET",taxonPath)).body.harvest_months,[1,7,12]);
+  assert.equal((await f.call("PATCH",taxonPath,{version:2,harvest_months:[],name:" "})).status,400);
+  assert.equal((await f.call("PATCH",taxonPath,{version:2,name:"Taxon rinominato"})).status,200);
+  assert.deepEqual((await f.call("GET",taxonPath)).body.harvest_months,[1,7,12]);
+  assert.equal((await f.call("PATCH",taxonPath,{version:3,harvest_months:[]})).status,200);
+  assert.deepEqual((await f.call("GET",taxonPath)).body.harvest_months,[]);
+  const plant=await f.call("POST",base+"specimens",{taxon_id:taxon.body.id,cultivar_id:cultivar.body.id});
+  assert.equal((await f.call("PATCH",base+"specimens/"+plant.body.id,{version:1,harvest_months:[1]})).status,400);
+  assert.equal((await f.call("PUT",base+"specimens/"+plant.body.id+"/publication",{version:1})).status,200);
+  assert.equal(Object.hasOwn((await f.call("GET","/api/v1/catalog")).body.items[0],"harvest_months"),false);
+});
+test("mesi di raccolta: conflitto su campo profilo non cancella mesi già registrati",async t=>{
+  const f=await fixture(t),base="/api/v1/admin/";
+  const first=await f.call("POST",base+"taxa",{name:"Prima"});
+  await f.call("POST",base+"taxa",{name:"Seconda"});
+  const path=base+"taxa/"+first.body.id;
+  assert.equal((await f.call("PATCH",path,{version:1,harvest_months:[2]})).status,200);
+  assert.equal((await f.call("PATCH",path,{version:2,name:"Seconda",harvest_months:[5]})).status,409);
+  const detail=await f.call("GET",path);
+  assert.equal(detail.body.name,"Prima");
+  assert.equal(detail.body.version,2);
+  assert.deepEqual(detail.body.harvest_months,[2]);
+});
