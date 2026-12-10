@@ -234,6 +234,10 @@ jobs:
           fi
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
+            if [[ "$RELEASE_OPERATION" != publish ]]; then
+              echo "::error::Main avanzato: transizione manutenzione vietata."
+              exit 1
+            fi
             echo "::notice::Main avanzato: questa versione non viene pubblicata."
             exit 0
           fi
