@@ -70,6 +70,13 @@ function checkBatchReceipts(db, label) {
   }
 }
 
+// A single snapshot can be structurally valid but still omit newer commits.
+export function validateBackup(db) {
+  const expected = expectedRecoverySchema();
+  try { checkDatabase(db, objects(expected), "Backup"); }
+  finally { expected.close(); }
+}
+
 function identifier(name) {
   return '"' + name.replaceAll('"', '""') + '"';
 }

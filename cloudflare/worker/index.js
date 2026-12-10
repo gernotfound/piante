@@ -39,6 +39,12 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
 
+    // The provider binding is independent of the D1 snapshot being restored.
+    // Any configured value closes the API; only removing the binding reopens it.
+    if ((path === "/api" || path.startsWith("/api/")) && env?.PIANTEE_RECOVERY_LOCK !== undefined) {
+      return failure(503, "maintenance", { "Retry-After": "60" });
+    }
+
     const authResponse = await handleKindeAuth(request, env);
     if (authResponse) return authResponse;
 

@@ -2,6 +2,10 @@
 
 **Contratto implementato:** un Worker `piantee`, Static Assets, D1 `piantee-db`, unico proprietario autenticato con Kinde. Questo documento è una mappa dei contratti: la fonte determinante rimane `cloudflare/worker/` con i test, mentre il [registro provider](../operations/external-services-register.md) distingue il codice dal deployment effettivo.
 
+## Blocco di recovery
+
+La presenza del binding provider `PIANTEE_RECOVERY_LOCK` (qualsiasi valore) impedisce tutte le richieste `/api` e `/api/*` prima dell'autenticazione o di qualunque accesso D1: 503 JSON `maintenance`, `Retry-After: 60`, `Cache-Control: no-store`. Il binding non fa parte della configurazione normale e Publish rifiuta la versione con il blocco attivo. Gli asset statici possono restare visibili, ma non il catalogo o i dati privati tramite API. Questo blocca nuove richieste alla versione protetta; non attesta il drenaggio di richieste già ammesse da versioni precedenti. Vedere [procedura recovery](../operations/d1-recovery.md).
+
 ## Letture pubbliche
 
 | Metodo e percorso | Contratto |

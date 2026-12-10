@@ -54,3 +54,29 @@ test("workerd + D1: ripristino isolato di ricevuta e righe, retry concorrenti se
   }
   assert.equal((await write(restored.worker,newCookie,"specimens",{...request,quantity:3})).status,409);
 });
+
+test("workerd + D1: blocco recovery indipendente dallo snapshot, prima di Kinde e D1", async t => {
+  const {worker,db}=await setup(t,{owner:true,recoveryLock:"locked"});
+  const cookie=await ownerSessionCookie(db);
+  const routes=[
+    ["GET","/api"],["GET","/api/v1/catalog"],["GET","/api/v1/catalog/categories"],
+    ["GET","/api/v1/catalog/plant-1"],["GET","/api/v1/admin/session"],
+    ["GET","/api/v1/admin/specimens"],["POST","/api/v1/admin/taxa"],
+    ["GET","/api/auth/login"],["GET","/api/auth/callback?code=synthetic&state=synthetic"],
+    ["POST","/api/auth/logout"]
+  ];
+  for (const [method,path] of routes) {
+    const out=await get(worker,path,{method,headers:{Cookie:cookie,Origin:"https://piantee.example.test",
+      "Content-Type":"application/json"},...(method==="POST"?{body:JSON.stringify({name:"Non creare"})}:{})});
+    assert.equal(out.status,503,path);
+    assert.deepEqual(out.body,{error:{code:"maintenance"}});
+    assert.equal(out.headers.get("Cache-Control"),"no-store, max-age=0");
+    assert.equal(out.headers.get("Retry-After"),"60");
+    assert.equal(out.headers.getSetCookie().length,0);
+  }
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM taxa").first()).n,0);
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM owner_sessions").first()).n,1);
+  // An old snapshot without the session table must not change the independent lock.
+  await db.prepare("DROP TABLE owner_sessions").run();
+  assert.equal((await get(worker,"/api/v1/admin/session",{headers:{Cookie:cookie}})).body.error.code,"maintenance");
+});
