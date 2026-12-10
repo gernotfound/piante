@@ -56,6 +56,18 @@ test("Il rilascio usa solo main verificato e lo stesso pacchetto, senza credenzi
   assert.match(deployment, /git rev-parse --verify "\$\{GITHUB_SHA\}:cloudflare\/migrations"/);
   assert.ok(deployment.indexOf('!= "$verified_migrations_tree"')<deployment.indexOf("verify-live-release.mjs preflight"));
   assert.match(deployment, /GITHUB_SHA="\$previous" node scripts\/verify-live-release\.mjs postdeploy\s+echo "::notice::La versione applicativa live è invariata e gli asset sono verificati/);
-  assert.doesNotMatch(deployment, /--force|secrets-file|migrations apply/);
+  // Sole, owner-authorized recovery exception, pinned to the exact rehearsal.
+  // Remove this exception and restore the unconditional assertion after adoption.
+  const adoption = [
+    '          # Owner-authorized, single-use adoption of the exact CF-08 rehearsal versions.',
+    '          if [[ "$previous" == "53c75f93cfa351562281708a010e9f984db91a92" ]]; then',
+    '            node scripts/verify-cf08-adoption.mjs',
+    '            args+=(--force)',
+    '          fi'
+  ].join("\n");
+  assert.equal(deployment.split(adoption).length, 2, "Eccezione CF-08 esatta e unica");
+  assert.ok(deployment.indexOf(adoption) > deployment.indexOf("verify-live-release.mjs preflight"));
+  assert.ok(deployment.indexOf(adoption) < deployment.indexOf('./node_modules/.bin/cf "${args[@]}"'));
+  assert.doesNotMatch(deployment.replace(adoption,""), /--force|secrets-file|migrations apply/);
   assert.doesNotMatch(sections[0], /PIANTEE_CLOUDFLARE_API_TOKEN/);
 });
