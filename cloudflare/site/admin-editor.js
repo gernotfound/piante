@@ -49,7 +49,8 @@ async function verifiedWriteState(api,read,method,body) {
         !sameStoredValue("photo_url",row.publication_photo_url,published?body.photo_url:null))return null;
     return {...receipt,published};
   }
-  if(!Object.entries(body).filter(([key])=>key!=="version").every(([key,value])=>
+  const fields=Object.entries(body).filter(([key])=>key!=="version");
+  if(!fields.length||!fields.every(([key,value])=>
       Object.hasOwn(row,key)&&sameStoredValue(key,row[key],value)))return null;
   return receipt;
 }
@@ -152,7 +153,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
       "Impossibile verificare tutte le associazioni. Riprova prima di salvare.";
   }
   function writeError(error) {
-    if (error.message === "conflict") return "Conflitto: il record è stato modificato o è già presente. Ricarica e verifica prima di riprovare.";
+    if (error.message === "conflict") return "Conflitto: il record è stato modificato o è già presente. La bozza resta in questa scheda. Controlla il record aggiornato in un’altra scheda prima di riprovare o scartare i campi.";
     if (error.message === "invalid_request") return "Controlla i campi e le associazioni inserite.";
     if (error.message === "access_denied") return "Sessione scaduta. Accedi nell'altra scheda, poi verifica qui prima di riprovare. La bozza resta in questa pagina.";
     if (error.message === "request_forbidden") return "Richiesta rifiutata con sessione ancora valida. Verifica le condizioni dell'operazione; la bozza non è stata scartata.";

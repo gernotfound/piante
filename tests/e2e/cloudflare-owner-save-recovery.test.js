@@ -275,3 +275,66 @@ test("admin: pubblicazione e ritiro con ACK perso richiedono stato e versione es
     assert.equal(row.version,5);
   }finally{await page.close();}
 });
+
+test("admin: cultivar con ACK perso richiede il taxon giusto e tutti i mesi; un 409 ordinario resta conflitto",async()=>{
+  const page=await browser.newPage();
+  let writes=0,reads=0,wrongParent=false,wrongMonths=false,mode="conflict";
+  let row={id:"c1",taxon_id:"t1",name:"Bacon",fruit_notes:null,pollination:null,cold_min_c:null,
+    cold_notes:null,cold_source_url:null,pot_suitability:null,pot_notes:null,harvest_months:[1],version:1};
+  try{
+    await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
+    await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:[],nextCursor:null})));
+    await page.route("**/api/v1/admin/taxa?*",route=>route.fulfill(json({items:[{id:"t1",name:"Avocado",kind:"species",version:1}],nextCursor:null})));
+    await page.route("**/api/v1/admin/taxa/t1",route=>route.fulfill(json({id:"t1",name:"Avocado",kind:"species",version:1,harvest_months:[],aliases:[],catalog_class:null,pot_suitability:null})));
+    await page.route("**/api/v1/admin/cultivars?*",route=>{
+      assert.equal(new URL(route.request().url()).searchParams.get("taxon_id"),"t1");
+      reads++;
+      return route.fulfill(json({items:[{...row,taxon_id:wrongParent?"t2":row.taxon_id,
+        harvest_months:wrongMonths?[]:row.harvest_months}]}));
+    });
+    await page.route("**/api/v1/admin/cultivars/c1",route=>{
+      assert.equal(route.request().method(),"PATCH");writes++;
+      const body=route.request().postDataJSON();
+      if(body.version!==row.version)return route.fulfill(json({error:{code:"conflict"}},409));
+      row={...row,...body,version:row.version+1};
+      if(mode==="conflict")return route.fulfill(json({error:{code:"conflict"}},409));
+      if(mode==="lost")return route.abort("failed");
+      return route.fulfill(json({id:row.id,version:row.version,harvest_months:row.harvest_months}));
+    });
+    await page.goto(url+"/admin.html");
+    await page.getByRole("button",{name:"Specie e cultivar",exact:true}).click();
+    await page.getByRole("button",{name:"Avocado",exact:true}).click();
+    await page.getByRole("button",{name:"Carica cultivar"}).click();
+    const notes=page.locator("#cultivar-c1-fruit_notes"),save=page.getByRole("button",{name:"Salva cultivar esistente"});
+    await notes.fill("Nota concorrente");
+    const initialReads=reads;
+    await save.click();
+    await page.getByText(/Conflitto: il record/).waitFor();
+    assert.equal(reads,initialReads,"un 409 ordinario non attiva la riconciliazione");
+    assert.equal(await notes.inputValue(),"Nota concorrente");
+    page.once("dialog",dialog=>dialog.accept());
+    await page.getByRole("button",{name:"Aggiorna cultivar"}).click();
+    await page.getByText("1 cultivar registrate.").waitFor();
+    // Wait for the reload to replace the old form before starting the next edit.
+    await page.waitForFunction(()=>!Array.from(document.querySelectorAll("button")).find(b=>b.textContent==="Aggiorna cultivar")?.disabled);
+    await notes.fill("Nota dopo ACK perso");
+    mode="lost";wrongParent=true;
+    await save.click();
+    await page.getByText(/Esito del salvataggio non confermato/).waitFor();
+    assert.equal(await notes.inputValue(),"Nota dopo ACK perso");
+    wrongParent=false;wrongMonths=true;
+    await save.click();
+    await page.getByText(/Conflitto: il record/).waitFor();
+    assert.equal(await notes.inputValue(),"Nota dopo ACK perso");
+    wrongMonths=false;
+    await save.click();
+    await page.getByText(/Stato registrato verificato/).waitFor();
+    assert.equal(row.version,3);
+    await notes.fill("Nota successiva");
+    mode="normal";
+    await save.click();
+    await page.getByText("Salvato correttamente.").waitFor();
+    assert.equal(row.version,4);
+    assert.equal(writes,5);
+  }finally{await page.close();}
+});
