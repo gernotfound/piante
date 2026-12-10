@@ -8,17 +8,16 @@
 | [Architettura](architecture/overview.md) | Worker, frontend e flussi dati |
 | [Schema D1](architecture/cloudflare-data-model.md) | Relazioni botaniche, vincoli e integrità |
 | [API](architecture/cloudflare-api.md) | Endpoint e autorizzazioni |
-| [Registro servizi](operations/external-services-register.md) | Stato provider verificato e blocchi |
-| [Sicurezza GitHub](operations/github-security-runbook.md) | CI, CodeQL, revisione e rilascio |
+| [Registro servizi](operations/external-services-register.md) | Evidenze provider datate e limiti |
 | [Template PR](../.github/pull_request_template.md) | Checklist per diff, rischio, CI e post-merge |
 | [Template issue](../.github/ISSUE_TEMPLATE/attivita.md) | Obiettivo, lavoro residuo, responsabilità e accettazione |
-| [Deployment automatico](operations/automatic-deploy.md) | Prerequisiti, condizioni e controlli della pubblicazione |
+| [Deployment automatico](operations/automatic-deploy.md) | CI, condizioni di pubblicazione e recupero autorizzato |
 | [Mobile First](design/mobile-first.md) | Linee guida di layout e accessibilità |
 | [Ricerca fruttifere](design/ricerca-fruttifere.md) | Regole agronomiche e dei filtri |
 
 ## Responsabilità delle fonti
 
-- **Regole del lavoro:** `AGENTS.md` e `.agents/rules/` definiscono vincoli permanenti; il runbook GitHub e la procedura di deployment dettagliano i passaggi operativi.
+- **Regole del lavoro:** `AGENTS.md` e `.agents/rules/` definiscono vincoli permanenti; la procedura di deployment dettaglia i passaggi di pubblicazione e recupero. Leggere i documenti pertinenti al task, non l'intero storico.
 - **Contratti applicativi:** `cloudflare/worker/`, `cloudflare/site/`, migrazioni SQL, configurazioni e test sono le evidenze del comportamento del codice sullo SHA esaminato. I documenti di architettura e design ne spiegano invarianti e requisiti, ma non sostituiscono il codice.
 - **Stato live:** interrogare il provider competente. Il registro dei servizi esterni conserva **prove datate**, non certifica lo stato futuro e non va usato per dedurre che una PR sia già in produzione.
 - **Attività aperte:** l'[EPIC #32](https://github.com/gernotfound/piante/issues/32) indirizza alle issue operative, che custodiscono una sola checklist corrente per attività e i criteri di chiusura. I commenti delle issue sono evidenze storiche, non mandati correnti; PR e commit conservano lo sviluppo. Le motivazioni tecniche ancora valide sono nei documenti di contratto e nei commenti prossimi al codice. Regole redazionali in `AGENTS.md`.
