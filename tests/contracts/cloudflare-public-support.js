@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../../cloudflare/worker/index.js";
 
-const schema = readFileSync(new URL("../../cloudflare/migrations/0001_initial.sql", import.meta.url), "utf8");
+const schema = readFileSync(new URL("../../cloudflare/migrations/0001_initial.sql", import.meta.url), "utf8") + "\n" +
+  readFileSync(new URL("../../cloudflare/migrations/0008_public_botanical_profiles.sql", import.meta.url), "utf8");
 export const NOW = "2026-11-13T10:00:00.000Z";
 
 // Real SQLite parser/constraints with an adapter for D1 prepare/bind/all/first.

@@ -2,18 +2,20 @@ import { ID, Invalid, Conflict, NotFound, respond, checkKeys, ident, version, te
   parseDate, parseBody, safeError, changed, versionAfterMiss, createInput, insertCreate } from "./admin-write-common.js";
 
 import { batchQuantity,commitCultivationBatch } from "./admin-batch.js";
+import { harvestMonthsProjection, storedHarvestMonths, normalizeHarvestMonths, normalizeAliases, patchProfileLists } from "./harvest-months.js";
+import { CATALOG_CLASSES, POT_SUITABILITY } from "./catalog-traits.js";
 
 // Trusted owner-only writes; Kinde subject verification occurs in the Worker router.
 const ROOT = "/api/v1/admin/";
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const TAXON = { name:120, scientific_name:180, category:120,
   description:3000, growth_habit:300, light:300, water:300,
-  pollination:1000, cold_notes:2000, cold_source_url:2048 };
+  pollination:1000, cold_notes:2000, cold_source_url:2048, catalog_class:40, pot_suitability:40, pot_notes:2000 };
 const PLANT = { display_label:180, life_stage:80, propagation_method:120,
   source_details:1500, private_location:500, internal_notes:10000,
   image_url:2048, sown_on:10 };
 const CULTIVAR = { name:120, fruit_notes:3000, cold_notes:2000,
-  cold_source_url:2048, pollination:1000 };
+  cold_source_url:2048, pollination:1000, pot_suitability:40, pot_notes:2000 };
 function uri(value) {
   if(value===null||value==="")return null;
   const raw=text(value,2048);
@@ -26,6 +28,11 @@ function uri(value) {
 function normalized(key,value,group) {
   if(key==="kind") {
     if(!["unverified","species","hybrid"].includes(value))throw new Invalid();
+    return value;
+  }
+  if(key==="catalog_class"||key==="pot_suitability") {
+    if(value===null)return null;
+    if(!(key==="catalog_class"?CATALOG_CLASSES:POT_SUITABILITY).includes(value))throw new Invalid();
     return value;
   }
   if(key==="cold_min_c") {
@@ -120,16 +127,21 @@ async function addPlant(db,data,now){
 async function patch(db,table,id,data,now) {
   const extra=table==="taxa"?["kind","cold_min_c"]:
     table==="cultivars"?["cold_min_c"]:["taxon_id","cultivar_id","seed_lot_id"];
-  checkKeys(data,["version",...Object.keys(selectorFields[table]),...extra],["version"]);
+  const supportsHarvest=table==="taxa"||table==="cultivars";
+  checkKeys(data,["version",...Object.keys(selectorFields[table]),...extra,...(supportsHarvest?["harvest_months"]:[]),...(table==="taxa"?["aliases"]:[])],["version"]);
   const expected=version(data.version);
-  const copy=Object.fromEntries(Object.entries(data).filter(([k])=>k!=="version"));
-  if(!Object.keys(copy).length)throw new Invalid();
+  const months=Object.hasOwn(data,"harvest_months")?normalizeHarvestMonths(data.harvest_months):undefined;
+  const aliases=Object.hasOwn(data,"aliases")?normalizeAliases(data.aliases):undefined;
+  const copy=Object.fromEntries(Object.entries(data).filter(([k])=>!["version","harvest_months","aliases"].includes(k)));
+  if(!Object.keys(copy).length&&months===undefined&&aliases===undefined)throw new Invalid();
   const v=fields(copy,selectorFields[table],extra);
   if(Object.hasOwn(v,"name"))v.name_key=nameKey(v.name);
   const pairs=Object.entries(v);
-  const sql="UPDATE "+table+" SET "+pairs.map(([key])=>key+"=?").join(",")+
-    ",updated_at=?,version=version+1 WHERE id=? AND version=?";
-  const rows=await changed(db,sql,[...pairs.map(([,val])=>val),now,id,expected]);
+  const assignments=[...pairs.map(([key])=>key+"=?"),"updated_at=?","version=version+1"];
+  const sql="UPDATE "+table+" SET "+assignments.join(",")+" WHERE id=? AND version=?";
+  const args=[...pairs.map(([,val])=>val),now,id,expected];
+  if(months!==undefined||aliases!==undefined)return patchProfileLists(db,{parent:table,id,expected,months,aliases,updateSql:sql,updateArgs:args});
+  const rows=await changed(db,sql,args);
   if(rows!==1)await versionAfterMiss(db,table,id,expected);
   return respond({id,version:expected+1});
 }
@@ -196,12 +208,12 @@ async function cultivars(db,search){
   const keys=[...search.keys()];
   if(keys.length>1||(keys.length===1&&keys[0]!=="taxon_id"))throw new Invalid();
   const filter=search.has("taxon_id")?ident(search.get("taxon_id")):null;
-  const sql="SELECT id,taxon_id,name,fruit_notes,pollination,cold_min_c,cold_notes,cold_source_url,version FROM cultivars "+
+  const sql="SELECT id,taxon_id,name,fruit_notes,pollination,cold_min_c,cold_notes,cold_source_url,pot_suitability,pot_notes,version, "+harvestMonthsProjection("cultivars")+" FROM cultivars "+
     (filter?"WHERE taxon_id=? ":"")+"ORDER BY name COLLATE NOCASE,id LIMIT 201";
   const result=await db.prepare(sql).bind(...(filter?[filter]:[])).all();
   if(result?.success!==true||!Array.isArray(result.results)||result.results.length>200)
     throw Error("Unexpected result");
-  return respond({items:result.results});
+  return respond({items:result.results.map(row=>({...row,harvest_months:storedHarvestMonths(row.harvest_months)}))});
 }
 export async function adminMutation(request,db,url,now=new Date().toISOString()){
   const path=url.pathname;

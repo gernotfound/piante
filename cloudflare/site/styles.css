@@ -75,7 +75,7 @@ h3 { font-size: 1.38rem; line-height: 1.22; margin: 0; }
   .filter-actions .button { flex: 0 0 auto; }
 }
 @media (min-width: 1024px) {
-  .filter-form { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .filter-form { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 .feedback { color: #3e5b4b; line-height: 1.65; padding: 12px 0 20px; }
 .feedback:empty { display: none; }

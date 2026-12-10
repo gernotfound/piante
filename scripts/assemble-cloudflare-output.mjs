@@ -43,11 +43,13 @@ assert.ok(assetFiles.some(file => /^assets\/admin-[A-Za-z0-9_-]+\.js$/.test(file
   "Bundle JS admin mancante.");
 assert.ok(assetFiles.some(file => /^assets\/index-[A-Za-z0-9_-]+\.js$/.test(file)),
   "Bundle JavaScript client mancante.");
-assert.ok(assetFiles.some(file => /^assets\/styles-[A-Za-z0-9_-]+\.css$/.test(file)),
+assert.ok(assetFiles.some(file => /^assets\/(?:styles|catalog-view)-[A-Za-z0-9_-]+\.css$/.test(file)),
   "Bundle CSS client mancante.");
+assert.ok(assetFiles.some(file => /^assets\/admin-[A-Za-z0-9_-]+\.css$/.test(file)),
+  "Bundle CSS admin mancante.");
 for (const file of assetFiles) {
   if (!["favicon.svg", "index.html", "admin.html", "robots.txt", "sitemap.xml"].includes(file) &&
-      !/^assets\/(?:index|admin|styles)-[A-Za-z0-9_-]+\.(?:js|css)$/.test(file)) {
+      !/^assets\/(?:index|admin|styles|catalog-view)-[A-Za-z0-9_-]+\.(?:js|css)$/.test(file)) {
     throw new Error("Asset inatteso nell'output pubblico: " + file);
   }
 }

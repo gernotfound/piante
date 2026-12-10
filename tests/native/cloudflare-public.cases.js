@@ -87,3 +87,19 @@ test("workerd: un binding D1 mancante restituisce 503 e non catalogo vuoto", asy
   assert.equal((await get(worker, "/api/v1/admin")).status, 403);
 });
 
+
+test("workerd + D1: priorità fruttifere prima della paginazione, anche se pubblicate prima", async t => {
+  const { worker, db } = await setup(t);
+  await seed(db);
+  await db.prepare("UPDATE taxa SET category='Piante da frutto' WHERE id='taxon-1'").run();
+  await db.prepare("UPDATE taxa SET category=NULL WHERE id='taxon-3'").run();
+  const first = await get(worker, "/api/v1/catalog?limit=1");
+  assert.equal(first.status, 200);
+  assert.deepEqual(first.body.items.map(row => row.id), ["plant-1"]);
+  assert.ok(first.body.nextCursor);
+  assert.equal(Object.hasOwn(first.body.items[0], "fruit_priority"), false);
+  const second = await get(worker, "/api/v1/catalog?limit=1&cursor=" + first.body.nextCursor);
+  assert.equal(second.status, 200);
+  assert.deepEqual(second.body.items.map(row => row.id), ["plant-3"]);
+  assert.equal(second.body.nextCursor, null);
+});

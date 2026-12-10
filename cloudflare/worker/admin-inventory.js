@@ -6,6 +6,8 @@ const MAX_LIMIT = 40;
 const DEFAULT_LIMIT = 20;
 
 import { InvalidAdminQuery, readSpecimenPage } from "./admin-specimen-search.js";
+import { harvestMonthsProjection, storedHarvestMonths, aliasesProjection } from "./harvest-months.js";
+import { readAliases } from "./catalog-traits.js";
 export { InvalidAdminQuery };
 
 const SPECIMEN_LIST_FIELDS = [
@@ -25,7 +27,7 @@ const TAXON_LIST_FIELDS = [
 ];
 const TAXON_DETAIL_FIELDS = [
   ...TAXON_LIST_FIELDS, "name_key", "description", "growth_habit", "light",
-  "water", "pollination", "cold_min_c", "cold_source_url", "cold_notes", "created_at"
+  "water", "pollination", "cold_min_c", "cold_source_url", "cold_notes", "created_at", "harvest_months", "catalog_class", "pot_suitability", "pot_notes", "aliases"
 ];
 
 const SPECIMEN_FROM = `FROM specimens AS s
@@ -63,7 +65,7 @@ const TAXON_LIST_SQL = `SELECT id, kind, name, scientific_name, category,
   updated_at, version FROM taxa`;
 const TAXON_DETAIL_SQL = `SELECT id, kind, name, scientific_name, category,
   updated_at, version, name_key, description, growth_habit, light, water,
-  pollination, cold_min_c, cold_source_url, cold_notes, created_at
+  pollination, cold_min_c, cold_source_url, cold_notes, created_at, catalog_class, pot_suitability, pot_notes, ${harvestMonthsProjection("taxa")}, ${aliasesProjection}
   FROM taxa WHERE id = ? LIMIT 1`;
 
 function safeRow(row, fields) {
@@ -167,9 +169,9 @@ export async function readAdminInventory(db, path, searchParams) {
 
   if (specimenId || taxonId) {
     if (searchParams.size !== 0) throw new InvalidAdminQuery("Unexpected query");
-    return specimenId
-      ? getDetail(db, SPECIMEN_DETAIL_SQL, specimenId, SPECIMEN_DETAIL_FIELDS)
-      : getDetail(db, TAXON_DETAIL_SQL, taxonId, TAXON_DETAIL_FIELDS);
+    if (specimenId) return getDetail(db, SPECIMEN_DETAIL_SQL, specimenId, SPECIMEN_DETAIL_FIELDS);
+    const taxon = await getDetail(db, TAXON_DETAIL_SQL, taxonId, TAXON_DETAIL_FIELDS);
+    return taxon ? { ...taxon, harvest_months: storedHarvestMonths(taxon.harvest_months), aliases:readAliases(taxon.aliases) } : null;
   }
   if (path === PATHS.specimens) {
     return readSpecimenPage(db,SPECIMEN_LIST_SQL,searchParams,row=>safeRow(row,SPECIMEN_LIST_FIELDS));

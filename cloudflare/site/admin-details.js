@@ -1,10 +1,17 @@
+import { CLASS_LABELS, POT_LABELS, MONTH_LABELS } from "./catalog-view.js";
+
 // Detail forms and journal share the owner-only API and draft guards from the controller.
 export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
   mayReplaceDetail, sendWrite, formSnapshot, clearDetails, selectType, writeMessage }) {
   function field(form, key, value, labelText, multiline = false) {
     const lbl = document.createElement("label");
     lbl.textContent = labelText;
-    const control = document.createElement(key === "kind" && form.dataset.editType === "taxa" ? "select" : multiline ? "textarea" : "input");
+    const choices=key==="catalog_class"?CLASS_LABELS:key==="pot_suitability"?POT_LABELS:null;
+    const control = document.createElement(choices || key === "kind" && form.dataset.editType === "taxa" ? "select" : multiline ? "textarea" : "input");
+    if(choices) {
+      if(value!==null && !Object.hasOwn(choices,value))throw new Error("invalid_response");
+      for(const [code,name] of [["","Non documentata"],...Object.entries(choices)])control.append(new Option(name,code));
+    }
     if (key === "kind" && form.dataset.editType === "taxa") {
       for (const [value,name] of [["unverified","Non verificato"],["species","Specie"],["hybrid","Ibrido"]]) {
         const option=document.createElement("option");option.value=value;option.textContent=name;control.append(option);
@@ -17,7 +24,7 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
       source_cultivar_label:200,private_notes:10000,internal_notes:10000,fruit_notes:3000,
       display_label:180,private_location:500,note:10000,scientific_name:180,
       category:120,description:3000,light:300,water:300,pollination:1000,
-      life_stage:80,image_url:2048,summary:2500,photo_url:2048};
+      life_stage:80,image_url:2048,summary:2500,photo_url:2048,pot_notes:2000,aliases:2419};
     if(maxLengths[key])control.maxLength=key==="source_details" && form.dataset.editType==="specimens" ? 1500 : maxLengths[key];
     if(key==="kind" && form.dataset.editType!=="taxa")control.maxLength=100;
     if(["name","label","kind","event_on"].includes(key))control.required=true;
@@ -34,7 +41,44 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
       hint.textContent = "Solo 'Autofertile' o 'Impollinazione incrociata' sono filtrabili nel catalogo quando dichiarati esattamente; inseriscili soltanto se verificati. Altri testi rimangono descrittivi.";
       control.setAttribute("aria-describedby", hint.id);
       form.append(lbl, control, hint);
+    } else if (key==="pot_suitability"||key==="aliases") {
+      const hint=document.createElement("small");hint.id=control.id+"-hint";hint.className="filter-hint";
+      hint.textContent=key==="aliases"?"Un nome pubblico verificato per riga (massimo 20). Non inserire dati privati.":"Indicazione per questo profilo, non garanzia: considerare portainnesto, età, contenitore, substrato, potatura e clima.";
+      control.setAttribute("aria-describedby",hint.id);form.append(lbl,control,hint);
     } else form.append(lbl, control);
+  }
+  function harvestField(form, months) {
+    if (!Array.isArray(months) || months.some((month,index) =>
+      !Number.isInteger(month) || month<1 || month>12 || (index>0 && month<=months[index-1]))) {
+      throw new Error("invalid_response");
+    }
+    const group=document.createElement("fieldset");
+    group.className="harvest-months";
+    const legend=document.createElement("legend");
+    legend.textContent="Mesi indicativi di raccolta";
+    const hint=document.createElement("p");
+    hint.className="filter-hint";
+    hint.textContent="Seleziona solo mesi documentati per questo profilo. Nessuna selezione significa dato sconosciuto. Le raccolte effettive restano nel diario.";
+    const grid=document.createElement("div");
+    grid.className="harvest-month-grid";
+    const labels=["Gen","Feb","Mar","Apr","Mag","Giu","Lug","Ago","Set","Ott","Nov","Dic"];
+    const full=MONTH_LABELS;
+    labels.forEach((label,index)=>{
+      const wrapper=document.createElement("label");
+      const control=document.createElement("input");
+      control.type="checkbox";
+      control.name="harvest_months";
+      control.value=String(index+1);
+      control.checked=months.includes(index+1);
+      control.setAttribute("aria-label",full[index]);
+      wrapper.append(control,document.createTextNode(label));
+      grid.append(wrapper);
+    });
+    group.append(legend,hint,grid);
+    form.append(group);
+  }
+  function harvestValues(data) {
+    return data.getAll("harvest_months").map(Number);
   }
   function formAction(form, text) {
     const btn = document.createElement("button");
@@ -71,18 +115,24 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
           field(form,"cold_min_c",item.cold_min_c,"Temperatura minima documentata (°C)");
           field(form,"cold_notes",item.cold_notes,"Note sulla resistenza al freddo",true);
           field(form,"cold_source_url",item.cold_source_url,"Fonte temperatura HTTPS");
+          field(form,"pot_suitability",item.pot_suitability,"Idoneità al vaso");
+          field(form,"pot_notes",item.pot_notes,"Accorgimenti pubblici per il vaso",true);
+          harvestField(form,item.harvest_months);
           formAction(form,"Salva cultivar esistente");
           form.addEventListener("submit",async event=>{
             event.preventDefault();
             if(isBusy())return;
             editsRevision++;
-            const fields=Object.fromEntries(new FormData(form));
+            const formData=new FormData(form);
+            const fields=Object.fromEntries(formData);
             const saved=await sendWrite(form,"/api/v1/admin/cultivars/"+encodeURIComponent(item.id),
               {version:item.version,name:String(fields.name).trim(),fruit_notes:String(fields.fruit_notes).trim()||null,
                  pollination:String(fields.pollination).trim()||null,
                  cold_min_c:fields.cold_min_c===""?null:Number(fields.cold_min_c),
                  cold_notes:String(fields.cold_notes).trim()||null,
-                 cold_source_url:String(fields.cold_source_url).trim()||null},"PATCH");
+                 cold_source_url:String(fields.cold_source_url).trim()||null,
+                 pot_suitability:fields.pot_suitability||null,pot_notes:String(fields.pot_notes).trim()||null,
+                 harvest_months:harvestValues(formData)},"PATCH");
             if(!saved)return;
             item.version=saved.version;
             heading.textContent=String(fields.name).trim();
@@ -119,10 +169,11 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
       ["sown_on","Data semina"]
     ] : type === "taxa" ? [
       ["name","Nome comune"], ["kind","Tipo botanico"], ["scientific_name","Nome scientifico"],
-      ["category","Categoria"], ["description","Descrizione",true],
+      ["catalog_class","Gruppo del catalogo"], ["category","Categoria specifica"], ["description","Descrizione",true],
       ["growth_habit","Portamento"], ["light","Esposizione"], ["water","Acqua"],
       ["pollination","Impollinazione",true], ["cold_min_c","Minima documentata (°C)"],
-      ["cold_notes","Note sulla resistenza al freddo",true], ["cold_source_url","Fonte temperatura HTTPS"]
+      ["cold_notes","Note sulla resistenza al freddo",true], ["cold_source_url","Fonte temperatura HTTPS"],
+      ["pot_suitability","Idoneità al vaso"],["pot_notes","Accorgimenti pubblici per il vaso",true]
     ] : [
       ["display_label","Etichetta"],["life_stage","Stato della pianta"],
       ["propagation_method","Metodo di propagazione"],["source_details","Provenienza",true],
@@ -130,14 +181,26 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
       ["sown_on","Data semina"],["image_url","Foto HTTPS"]
     ];
     for (const [key,labelText,multi] of config) field(form,key,data[key],labelText,multi);
+    if(type==="taxa") {
+      if(!Array.isArray(data.aliases)||data.aliases.some(alias=>typeof alias!=="string"))throw new Error("invalid_response");
+      field(form,"aliases",data.aliases.join("\n"),"Nomi alternativi pubblici",true);
+      harvestField(form,data.harvest_months);
+    }
     formAction(form,"Salva modifiche");
     form.addEventListener("submit", async event => {
       event.preventDefault();
       if (!mayReplaceDetail(form)) return;
-      const fields = Object.fromEntries(new FormData(form));
+      const formData = new FormData(form);
+      const fields = Object.fromEntries(formData);
+      delete fields.harvest_months;
+      delete fields.aliases;
       for (const [key,value] of Object.entries(fields)) {
         if (key === "cold_min_c") fields[key] = value === "" ? null : Number(value);
         else fields[key] = String(value).trim() || null;
+      }
+      if(type==="taxa") {
+        fields.harvest_months=harvestValues(formData);
+        fields.aliases=String(formData.get("aliases")).split(/\r?\n/u).map(alias=>alias.trim()).filter(Boolean).sort();
       }
       const saved = await sendWrite(form, "/api/v1/admin/" + type + "/" + data.id,
         { version:data.version, ...fields }, "PATCH");

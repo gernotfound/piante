@@ -249,7 +249,14 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
         ["height_cm","stem_diameter_mm","crown_width_cm"].every(key=>Object.hasOwn(saved,key)&&saved[key]===body[key]);
     }
     if (saved.id !== id || !Number.isSafeInteger(saved.version) || saved.version !== body.version + 1) return false;
-    if (method === "PATCH") return !operation;
+    if (method === "PATCH") {
+      if(operation)return false;
+      for(const key of ["harvest_months","aliases"]) {
+        if(Object.hasOwn(body,key) && (!Array.isArray(saved[key]) || saved[key].length!==body[key].length ||
+          !saved[key].every((value,index)=>value===body[key][index])))return false;
+      }
+      return true;
+    }
     return table === "specimens" && operation === "publication" &&
       (method === "PUT" || method === "DELETE") && saved.published === (method === "PUT");
   }
@@ -307,7 +314,8 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
       name: String(data.get("name")).trim(),
       kind: String(data.get("kind")),
       scientific_name: String(data.get("scientific_name")).trim() || null,
-      category: String(data.get("category")).trim() || null
+      category: String(data.get("category")).trim() || null,
+      ...(data.get("catalog_class")?{catalog_class:String(data.get("catalog_class"))}:{})
     });
     if (!saved) return;
     formTaxon.reset();

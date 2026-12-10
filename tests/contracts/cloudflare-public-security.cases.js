@@ -87,7 +87,7 @@ test("query pubbliche parametrizzate e nessun SELECT da tabelle private", () => 
   assert.doesNotMatch(source, /SELECT\s+\*/i);
   assert.match(source, /\.prepare\(DETAIL_SQL\)\.bind\(id\)/);
   assert.match(source, /\.bind\(\.\.\.binds, limit \+ 1\)/);
-  assert.match(source, /binds\.push\(cursor\[0\], cursor\[0\], cursor\[1\]\)/);
+  assert.match(source, /binds\.push\(cursor\[0\], cursor\[0\], cursor\[1\], cursor\[1\], cursor\[2\]\)/);
   assert.match(source, /FROM public_catalog/);
 });
 

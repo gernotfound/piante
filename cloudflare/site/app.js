@@ -1,4 +1,4 @@
-import { node, text, plantImage, plantCard, temperature, detailField } from "./catalog-view.js";
+import { node, text, plantImage, plantCard, temperature, detailField, CLASS_LABELS, POT_LABELS, classLabel, potLabel, harvestLabel } from "./catalog-view.js";
 
 "use strict";
 
@@ -14,6 +14,11 @@ const searchQuery = document.getElementById("search-query");
 const categoryFilter = document.getElementById("category-filter");
 const pollinationFilter = document.getElementById("pollination-filter");
 const coldFilterInput = document.getElementById("cold-filter");
+const classFilter = document.getElementById("class-filter");
+const harvestFilter = document.getElementById("harvest-filter");
+const potFilter = document.getElementById("pot-filter");
+const FILTER_KEYS = ["q","category","pollination","cold_at_c","catalog_class","harvest_month","pot_suitability"];
+const emptyFilters = () => Object.fromEntries(FILTER_KEYS.map(key=>[key,""]));
 const POLLINATION_FILTERS = new Set(["autofertile", "incrociata"]);
 const COLD_FILTER_PATTERN = /^-?\d{1,2}(?:\.\d{1,2})?$/;
 function normalizeCold(value) {
@@ -27,8 +32,8 @@ const categoryHint = document.getElementById("category-hint");
 
 const state = {
   loading: false, items: [], nextCursor: null, hasLoaded: false,
-  error: false, seenIds: new Set(), seenCursors: new Set(),
-  applied: { q: "", category: "", pollination: "", cold_at_c: "" }, revision: 0
+  error: false, restartRequired: false, seenIds: new Set(), seenCursors: new Set(),
+  applied: emptyFilters(), revision: 0
 };
 let detailRequest = null;
 let catalogRequest = null;
@@ -41,12 +46,14 @@ function updateUi() {
   moreButton.disabled = state.loading;
   retryButton.hidden = !state.error;
   retryButton.disabled = state.loading;
+  retryButton.textContent = state.restartRequired ? "Ricarica risultati" : "Riprova";
   if (state.loading) status.textContent = state.items.length ? "Caricamento di altre piante…" : "Caricamento del catalogo…";
+  else if (state.restartRequired) status.textContent = "La pagina successiva non è più disponibile. Ricarica i risultati per continuare; i filtri in modifica verranno conservati.";
   else if (state.error) status.textContent = state.items.length
     ? "Non è stato possibile caricare altre piante. Puoi riprovare; quelle già caricate sono conservate."
     : "Il catalogo non è disponibile al momento. Riprova.";
   else if (!state.items.length && state.hasLoaded) status.textContent =
-    state.applied.q || state.applied.category || state.applied.pollination || state.applied.cold_at_c
+    Object.values(state.applied).some(Boolean)
       ? "Nessuna pianta corrisponde ai filtri applicati."
       : "Non ci sono ancora piante pubblicate.";
   else status.textContent = "";
@@ -70,13 +77,17 @@ async function loadPage() {
     const url = new URL("/api/v1/catalog", location.origin);
     url.searchParams.set("limit", "20");
     if (cursor) url.searchParams.set("cursor", cursor);
-    if (state.applied.q) url.searchParams.set("q", state.applied.q);
-    if (state.applied.category) url.searchParams.set("category", state.applied.category);
-    if (state.applied.pollination) url.searchParams.set("pollination", state.applied.pollination);
-    if (state.applied.cold_at_c) url.searchParams.set("cold_at_c", state.applied.cold_at_c);
+    for (const key of FILTER_KEYS) if (state.applied[key]) url.searchParams.set(key,state.applied[key]);
     const response = await fetch(url.href, {
       headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal
     });
+    // A deployment may change the opaque cursor format while this tab is open.
+    // Keep the current cards until the visitor explicitly reloads from page one.
+    if (response.status === 400 && cursor && revision === state.revision && !controller.signal.aborted) {
+      state.restartRequired = true;
+      state.error = true;
+      return;
+    }
     if (!response.ok) throw new Error("Catalog HTTP error");
     const body = await response.json();
     if (revision !== state.revision || controller.signal.aborted) return;
@@ -129,7 +140,10 @@ function filtersFromUrl() {
     q: (params.get("q") || "").trim().slice(0, 80),
     category: (params.get("category") || "").trim().slice(0, 120),
     pollination: POLLINATION_FILTERS.has(params.get("pollination")) ? params.get("pollination") : "",
-    cold_at_c: normalizeCold(params.get("cold_at_c") || "")
+    cold_at_c: normalizeCold(params.get("cold_at_c") || ""),
+    catalog_class: Object.hasOwn(CLASS_LABELS,params.get("catalog_class")) ? params.get("catalog_class") : "",
+    harvest_month: /^(?:[1-9]|1[0-2])$/.test(params.get("harvest_month")||"") ? params.get("harvest_month") : "",
+    pot_suitability: Object.hasOwn(POT_LABELS,params.get("pot_suitability")) ? params.get("pot_suitability") : ""
   };
 }
 
@@ -138,23 +152,27 @@ function applyFilters(filters, { writeHistory = false, syncControls = false } = 
   state.revision++;
   state.loading = false;
   state.error = false;
+  state.restartRequired = false;
   state.items = [];
   state.nextCursor = null;
   state.hasLoaded = false;
   state.seenIds.clear();
   state.seenCursors.clear();
-  state.applied = { q: filters.q, category: filters.category, pollination: filters.pollination,
-    cold_at_c: filters.cold_at_c };
+  state.applied = { ...emptyFilters(), ...filters };
   grid.replaceChildren();
   if (syncControls) {
     searchQuery.value = filters.q;
+    searchQuery.setCustomValidity("");
     selectedCategory(filters.category);
     pollinationFilter.value = filters.pollination;
     coldFilterInput.value = filters.cold_at_c;
+    classFilter.value = filters.catalog_class;
+    harvestFilter.value = filters.harvest_month;
+    potFilter.value = filters.pot_suitability;
   }
   if (writeHistory) {
     const next = new URL(location.href);
-    for (const key of ["q", "category", "pollination", "cold_at_c"]) {
+    for (const key of FILTER_KEYS) {
       if (filters[key]) next.searchParams.set(key, filters[key]);
       else next.searchParams.delete(key);
     }
@@ -209,7 +227,12 @@ async function showDetails(id) {
     for (const [label, value] of [
       ["Nome scientifico", item.scientific_name],
       ["Cultivar", item.cultivar_name],
+      ["Gruppo del catalogo", classLabel(item.catalog_class)],
       ["Categoria", item.category],
+      ["Nomi alternativi", Array.isArray(item.taxon_aliases) ? item.taxon_aliases.join(", ") : ""],
+      ["Mesi indicativi di raccolta", harvestLabel(item.harvest_months)],
+      ["Coltivazione in vaso", potLabel(item.pot_suitability)],
+      ["Accorgimenti per la coltivazione in vaso", item.pot_notes],
       ["Descrizione", item.summary || item.taxon_description],
       ["Caratteristiche del frutto", item.cultivar_fruit_notes],
       ["Crescita", item.growth_habit],
@@ -231,18 +254,29 @@ async function showDetails(id) {
 }
 
 moreButton.addEventListener("click", loadPage);
-retryButton.addEventListener("click", loadPage);
+retryButton.addEventListener("click", () => {
+  if (state.restartRequired) applyFilters(state.applied);
+  else loadPage();
+});
+searchQuery.addEventListener("input",()=>searchQuery.setCustomValidity(""));
 filterForm.addEventListener("submit", event => {
   event.preventDefault();
+  const term=searchQuery.value.trim();
+  if(!term.startsWith("#")&&term.split(/\s+/u).length>12) {
+    searchQuery.setCustomValidity("Inserisci al massimo 12 parole.");
+    searchQuery.reportValidity();
+    return;
+  }
   applyFilters({
     q: searchQuery.value.trim(),
     category: categoryFilter.value.trim(),
     pollination: pollinationFilter.value,
-    cold_at_c: coldFilterInput.value === "" ? "" : normalizeCold(String(coldFilterInput.valueAsNumber))
+    cold_at_c: coldFilterInput.value === "" ? "" : normalizeCold(String(coldFilterInput.valueAsNumber)),
+    catalog_class: classFilter.value, harvest_month: harvestFilter.value, pot_suitability: potFilter.value
   }, { writeHistory: true });
 });
 clearFilters.addEventListener("click", () => {
-  applyFilters({ q: "", category: "", pollination: "", cold_at_c: "" }, { writeHistory: true, syncControls: true });
+  applyFilters(emptyFilters(), { writeHistory: true, syncControls: true });
 });
 window.addEventListener("popstate", () => {
   applyFilters(filtersFromUrl(), { syncControls: true });

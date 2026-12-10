@@ -342,7 +342,7 @@ $("bulk-interventions").addEventListener("click",startBulk);
 function formSnapshot(form) {
   // A disabled control can still contain unsaved information during asynchronous refresh.
   return JSON.stringify([...form.elements].filter(control=>control.name)
-    .map(control=>[control.name,control.value]));
+    .map(control=>[control.name,control.value,...(["checkbox","radio"].includes(control.type)?[control.checked]:[])]));
 }
 function trackDetailForms() {
   for (const form of details.querySelectorAll("form")) detailBaselines.set(form, formSnapshot(form));

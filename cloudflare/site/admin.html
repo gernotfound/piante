@@ -117,7 +117,19 @@
             </select>
             <label for="new-taxon-scientific">Nome scientifico (facoltativo)</label>
             <input id="new-taxon-scientific" name="scientific_name" maxlength="180">
-            <label for="new-taxon-category">Categoria (facoltativa)</label>
+            <label for="new-taxon-class">Gruppo del catalogo (facoltativo)</label>
+            <select id="new-taxon-class" name="catalog_class">
+              <option value="">Non documentato</option>
+              <option value="fruit">Piante da frutto</option>
+            <option value="fruit_citrus">Agrumi</option>
+            <option value="fruit_tropical">Tropicali e subtropicali</option>
+            <option value="fruit_mediterranean">Mediterranee</option>
+            <option value="fruit_temperate">Temperate</option>
+            <option value="fruit_berries">Piccoli frutti</option>
+            <option value="vegetable">Orto e tuberi</option>
+            <option value="other">Altre piante</option>
+            </select>
+            <label for="new-taxon-category">Categoria specifica (facoltativa)</label>
             <input id="new-taxon-category" name="category" maxlength="120" placeholder="Es. Fruttifere">
             <button class="button button-primary" type="submit">Salva specie</button>
           </form>
