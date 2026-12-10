@@ -25,7 +25,7 @@ function version(value) {
 function text(value,max,required=false) {
   if(value===null&&!required)return null;
   if(typeof value!=="string"||value.length>max||
-      /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)) throw new Invalid();
+      /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\uD800-\uDFFF]/u.test(value)) throw new Invalid();
   const v=value.trim();
   if(required&&!v)throw new Invalid();
   return v||null;

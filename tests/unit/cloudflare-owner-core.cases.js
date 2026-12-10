@@ -252,3 +252,17 @@ test("profili botanici validi oltre 16 KiB, limite streaming e categoria monorig
   assert.equal((await f.call("PATCH",path,{version:2,description:" ".repeat(96*1024)})).status,400);
   assert.equal((await f.call("GET",path)).body.version,2);
 });
+
+test("Unicode malformato non viene persistito come carattere sostitutivo",async t=>{
+  const f=await fixture(t),base="/api/v1/admin/";
+  const taxon=await f.call("POST",base+"taxa",{name:"Mango 🥭"});
+  assert.equal(taxon.status,201);
+  const path=base+"taxa/"+taxon.body.id;
+  for(const payload of [{aliases:["\ud800"]},{pot_notes:"Test\udfff"},{name:"Test\ud800"},{category:"\udc00"}]){
+    assert.equal((await f.call("PATCH",path,{version:1,...payload})).status,400);
+  }
+  const saved=await f.call("PATCH",path,{version:1,aliases:["Mango 🥭"],pot_notes:"🌱"});
+  assert.equal(saved.status,200);
+  assert.deepEqual(saved.body.aliases,["Mango 🥭"]);
+  assert.equal((await f.call("GET",path)).body.pot_notes,"🌱");
+});

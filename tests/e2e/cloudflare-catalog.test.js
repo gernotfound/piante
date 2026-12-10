@@ -488,3 +488,27 @@ test("catalogo e filtri a sette viewport, dettaglio con tastiera e testo lungo",
     assert.equal(await details.evaluate(x=>document.activeElement===x),true);
   }finally{await page.close();}
 });
+
+test("link con filtri botanici non validi non mostra risultati più ampi del richiesto",async()=>{
+  const page=await browser.newPage();
+  const calls=[];
+  try {
+    await page.route("**/api/v1/catalog?*",route=>{
+      calls.push(new URL(route.request().url()).searchParams);
+      return route.fulfill(json({items:[specimen(0)],nextCursor:null}));
+    });
+    await page.route("**/api/v1/catalog/categories",route=>route.fulfill(json({categories:[]})));
+    for(const query of ["harvest_month=13","catalog_class=unknown","pot_suitability=unknown","cold_at_c=90","pollination=unknown","harvest_month=1&harvest_month=12"]){
+      await page.goto(url+"/?"+query);
+      await page.getByText("Il link contiene filtri non validi o duplicati. Correggili e applicali, oppure azzerali.").waitFor();
+      assert.equal(calls.length,0,query);
+      assert.equal(await page.locator("#retry-button").isVisible(),false);
+    }
+    await page.locator("#harvest-filter").selectOption("11");
+    await page.getByRole("button",{name:"Applica filtri"}).click();
+    await page.locator(".plant-card").first().waitFor();
+    assert.equal(calls.length,1);
+    assert.deepEqual(new URL(page.url()).searchParams.getAll("harvest_month"),["11"]);
+    assert.equal(calls[0].get("harvest_month"),"11");
+  }finally{await page.close();}
+});

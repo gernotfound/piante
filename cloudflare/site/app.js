@@ -153,7 +153,7 @@ function categoryProblem(value) {
 }
 function filtersFromUrl() {
   const params = new URL(location.href).searchParams;
-  return {
+  const filters = {
     q: (params.get("q") || "").trim(),
     category: (params.get("category") || "").trim(),
     pollination: POLLINATION_FILTERS.has(params.get("pollination")) ? params.get("pollination") : "",
@@ -162,15 +162,26 @@ function filtersFromUrl() {
     harvest_month: /^(?:[1-9]|1[0-2])$/.test(params.get("harvest_month")||"") ? params.get("harvest_month") : "",
     pot_suitability: Object.hasOwn(POT_LABELS,params.get("pot_suitability")) ? params.get("pot_suitability") : ""
   };
+  // Do not turn a malformed shared link into a broader catalog search.
+  // Empty fields are equivalent to no filter in a browser URL.
+  const duplicated=FILTER_KEYS.some(key=>params.getAll(key).length>1);
+  const invalid=["pollination","cold_at_c","catalog_class","harvest_month","pot_suitability"]
+    .some(key=>Boolean(params.get(key))&&!filters[key]);
+  return {filters,problem:duplicated||invalid?"Il link contiene filtri non validi o duplicati. Correggili e applicali, oppure azzerali.":""};
 }
 
-function applyFilters(filters, { writeHistory = false, syncControls = false } = {}) {
+function applyUrlFilters() {
+  const {filters,problem}=filtersFromUrl();
+  applyFilters(filters,{syncControls:true,urlProblem:problem});
+}
+
+function applyFilters(filters, { writeHistory = false, syncControls = false, urlProblem = "" } = {}) {
   if (catalogRequest) catalogRequest.abort();
   state.revision++;
   state.loading = false;
   state.error = false;
   state.restartRequired = false;
-  state.filterError = searchProblem(filters.q) || categoryProblem(filters.category);
+  state.filterError = urlProblem || searchProblem(filters.q) || categoryProblem(filters.category);
   state.items = [];
   state.nextCursor = null;
   state.hasLoaded = false;
@@ -181,7 +192,7 @@ function applyFilters(filters, { writeHistory = false, syncControls = false } = 
   if (syncControls) {
     searchQuery.value = filters.q;
     searchQuery.setCustomValidity("");
-    selectedCategory(filters.category);
+    selectedCategory(categoryProblem(filters.category) ? "" : filters.category);
     pollinationFilter.value = filters.pollination;
     coldFilterInput.value = filters.cold_at_c;
     classFilter.value = filters.catalog_class;
@@ -297,9 +308,7 @@ filterForm.addEventListener("submit", event => {
 clearFilters.addEventListener("click", () => {
   applyFilters(emptyFilters(), { writeHistory: true, syncControls: true });
 });
-window.addEventListener("popstate", () => {
-  applyFilters(filtersFromUrl(), { syncControls: true });
-});
+window.addEventListener("popstate", applyUrlFilters);
 closeDialog.addEventListener("click", () => dialog.close());
 dialog.addEventListener("close", () => {
   if (detailRequest) detailRequest.abort();
@@ -307,5 +316,5 @@ dialog.addEventListener("close", () => {
   dialogBody.replaceChildren();
 });
 
-applyFilters(filtersFromUrl(), { syncControls: true });
+applyUrlFilters();
 loadCategories();
