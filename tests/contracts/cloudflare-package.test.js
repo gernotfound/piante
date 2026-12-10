@@ -51,7 +51,8 @@ function buildFixture() {
     ["workers/default/assets/robots.txt", "User-agent: *"],
     ["workers/default/assets/sitemap.xml", "<urlset/>"],
     ["workers/default/assets/assets/index-123abc.js", "export {};"],
-    ["workers/default/assets/assets/styles-123abc.css", "body {}"]
+    ["workers/default/assets/assets/styles-123abc.css", "body {}"],
+    ["workers/default/assets/assets/admin-123abc.css", "body {}"]
   ];
   for (const [path, content] of files) {
     const target = join(base, path);
@@ -121,4 +122,19 @@ test("Build Output: non riscrive una directory di destinazione collegata altrove
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }
+});
+
+test("Build Output: consente il chunk condiviso del modulo pubblico revisionato", () => {
+  const f=buildFixture();
+  try {
+    rmSync(join(f.publicDir,"assets/styles-123abc.css"));
+    writeFileSync(join(f.publicDir,"assets/catalog-view-abc123.css"),"body {}");
+    writeFileSync(join(f.publicDir,"assets/catalog-view-abc123.js"),"export {};");
+    f.run();
+    writeFileSync(join(f.publicDir,"assets/unreviewed-abc123.js"),"export {};");
+    assert.throws(f.run);
+    rmSync(join(f.publicDir,"assets/unreviewed-abc123.js"));
+    rmSync(join(f.publicDir,"assets/catalog-view-abc123.css"));
+    assert.throws(f.run);
+  } finally { rmSync(f.root,{recursive:true,force:true}); }
 });

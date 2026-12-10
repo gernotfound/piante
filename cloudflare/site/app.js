@@ -227,7 +227,7 @@ async function showDetails(id) {
     for (const [label, value] of [
       ["Nome scientifico", item.scientific_name],
       ["Cultivar", item.cultivar_name],
-      ["Gruppo botanico", classLabel(item.catalog_class)],
+      ["Gruppo del catalogo", classLabel(item.catalog_class)],
       ["Categoria", item.category],
       ["Nomi alternativi", Array.isArray(item.taxon_aliases) ? item.taxon_aliases.join(", ") : ""],
       ["Mesi indicativi di raccolta", harvestLabel(item.harvest_months)],

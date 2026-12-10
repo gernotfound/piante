@@ -182,7 +182,9 @@ export async function listCatalog(db, { limit, cursor, q, category, pollination,
   }
   if (harvestMonth !== null) {
     clauses.push("instr(',' || harvest_months || ',', ',' || ? || ',') > 0");
-    binds.push(harvestMonth);
+    // D1 and node:sqlite may bind JS numbers as REAL; concatenating 1.0
+    // would not match the stored integer month token "1".
+    binds.push(String(harvestMonth));
   }
   if (potSuitability !== null) {
     clauses.push("pot_suitability = ?");

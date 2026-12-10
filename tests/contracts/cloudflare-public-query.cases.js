@@ -225,3 +225,25 @@ test("priorità globale alle fruttifere dichiarate, cursore su tutti i gruppi e 
     }
   } finally { close(); }
 });
+
+test("mesi esatti e filtri combinati: 1 non equivale a 11, e classe esplicita prevale",async()=>{
+  const {db,sql,close}=syntheticDatabase();
+  try {
+    seed(sql,3);
+    sql.prepare("UPDATE taxa SET catalog_class='fruit_tropical',pot_suitability='conditional' WHERE id='taxon-1'").run();
+    sql.prepare("INSERT INTO taxon_harvest_months (taxon_id,month) VALUES ('taxon-1',11)").run();
+    const ids=async query=>{
+      const response=await request("/api/v1/catalog?"+query,{DB:db});
+      assert.equal(response.status,200);
+      return response.body.items.map(x=>x.id);
+    };
+    assert.deepEqual(await ids("harvest_month=1"),[]);
+    assert.equal((await ids("harvest_month=11&pot_suitability=conditional&catalog_class=fruit")).length,3);
+    sql.prepare("UPDATE taxa SET catalog_class='other',category='Fruttifere' WHERE id='taxon-1'").run();
+    assert.deepEqual(await ids("catalog_class=fruit"),[]);
+    assert.equal((await ids("catalog_class=other")).length,3);
+    for(const query of ["harvest_month=0","harvest_month=13","harvest_month=1.0","harvest_month=1&harvest_month=11","pot_suitability=unknown","catalog_class=unknown"]){
+      assert.equal((await request("/api/v1/catalog?"+query,{DB:db})).status,400);
+    }
+  }finally{close();}
+});

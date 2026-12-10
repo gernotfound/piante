@@ -116,7 +116,7 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
           field(form,"cold_notes",item.cold_notes,"Note sulla resistenza al freddo",true);
           field(form,"cold_source_url",item.cold_source_url,"Fonte temperatura HTTPS");
           field(form,"pot_suitability",item.pot_suitability,"Idoneità al vaso");
-          field(form,"pot_notes",item.pot_notes,"Accorgimenti per il vaso",true);
+          field(form,"pot_notes",item.pot_notes,"Accorgimenti pubblici per il vaso",true);
           harvestField(form,item.harvest_months);
           formAction(form,"Salva cultivar esistente");
           form.addEventListener("submit",async event=>{
@@ -169,11 +169,11 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
       ["sown_on","Data semina"]
     ] : type === "taxa" ? [
       ["name","Nome comune"], ["kind","Tipo botanico"], ["scientific_name","Nome scientifico"],
-      ["catalog_class","Gruppo botanico"], ["category","Categoria specifica"], ["description","Descrizione",true],
+      ["catalog_class","Gruppo del catalogo"], ["category","Categoria specifica"], ["description","Descrizione",true],
       ["growth_habit","Portamento"], ["light","Esposizione"], ["water","Acqua"],
       ["pollination","Impollinazione",true], ["cold_min_c","Minima documentata (°C)"],
       ["cold_notes","Note sulla resistenza al freddo",true], ["cold_source_url","Fonte temperatura HTTPS"],
-      ["pot_suitability","Idoneità al vaso"],["pot_notes","Accorgimenti per il vaso",true]
+      ["pot_suitability","Idoneità al vaso"],["pot_notes","Accorgimenti pubblici per il vaso",true]
     ] : [
       ["display_label","Etichetta"],["life_stage","Stato della pianta"],
       ["propagation_method","Metodo di propagazione"],["source_details","Provenienza",true],
