@@ -5,7 +5,12 @@ import { Miniflare } from "miniflare";
 
 const workerPath = fileURLToPath(new URL("../../cloudflare/worker/index.js", import.meta.url));
 const schema = readFileSync(new URL("../../cloudflare/migrations/0001_initial.sql", import.meta.url), "utf8") + "\n" +
-  readFileSync(new URL("../../cloudflare/migrations/0002_publication_version.sql", import.meta.url), "utf8");
+  readFileSync(new URL("../../cloudflare/migrations/0002_publication_version.sql", import.meta.url), "utf8") + "\n" +
+  readFileSync(new URL("../../cloudflare/migrations/0003_specimen_measurements.sql", import.meta.url), "utf8") + "\n" +
+  readFileSync(new URL("../../cloudflare/migrations/0004_cultivation_places.sql", import.meta.url), "utf8") + "\n" +
+  readFileSync(new URL("../../cloudflare/migrations/0005_cultivation_events.sql", import.meta.url), "utf8") + "\n" +
+  readFileSync(new URL("../../cloudflare/migrations/0006_specimen_inventory_state.sql", import.meta.url), "utf8") + "\n" +
+  readFileSync(new URL("../../cloudflare/migrations/0007_cultivation_batches.sql", import.meta.url), "utf8");
 const NOW = "2026-11-13T10:00:00.000Z";
 
 function simulator({ withDb = true, owner = false, fetchMock } = {}) {
@@ -38,10 +43,10 @@ export async function setup(t, { withDb = true, owner = false, fetchMock } = {})
   // Prepare each complete statement without modifying the source migration.
   const executable = schema.split(/\r?\n/)
     .filter(line => !line.trimStart().startsWith("--")).join("\n");
-  const statements = executable.split(/(?=^CREATE (?:TABLE|INDEX|TRIGGER|VIEW)\b)/gm)
+  const statements = executable.split(/(?=^CREATE (?:TABLE|(?:UNIQUE )?INDEX|TRIGGER|VIEW)\b)/gm)
     .map(statement => statement.trim()).filter(Boolean);
-  assert.equal(statements.length, 27, "Review the loader when migration v1 changes");
-  assert.ok(statements.every(statement => /^CREATE (?:TABLE|INDEX|TRIGGER|VIEW)\b/.test(statement)
+  assert.equal(statements.length, 56, "Review the loader when the migration set changes");
+  assert.ok(statements.every(statement => /^CREATE (?:TABLE|(?:UNIQUE )?INDEX|TRIGGER|VIEW)\b/.test(statement)
     && statement.endsWith(";")), "Unexpected SQL in initial migration");
   const applied = await db.batch(statements.map(statement =>
     db.prepare(statement.replace(/\r?\n/g, " "))));

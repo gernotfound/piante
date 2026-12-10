@@ -93,7 +93,7 @@
           <div>
             <p class="eyebrow">Nuova registrazione</p>
             <h2 id="admin-create-title" tabindex="-1">Aggiungi</h2>
-            <p class="admin-panel-description">Registra una pianta, una specie, una cultivar o un lotto. Le bozze degli altri moduli rimangono in questa scheda.</p>
+            <p class="admin-panel-description">Registra piante, profili botanici, lotti, ubicazioni e contenitori. Le bozze degli altri moduli rimangono in questa scheda.</p>
           </div>
         </div>
         <div class="admin-tabs" role="group" aria-label="Tipo di registrazione">
@@ -101,6 +101,8 @@
           <button type="button" data-create="taxon-create" aria-pressed="false" class="button button-secondary">Specie</button>
           <button type="button" data-create="cultivar-create" aria-pressed="false" class="button button-secondary">Cultivar</button>
           <button type="button" data-create="lot-create" aria-pressed="false" class="button button-secondary">Lotto</button>
+          <button type="button" data-create="location-create" aria-pressed="false" class="button button-secondary">Ubicazione</button>
+          <button type="button" data-create="container-create" aria-pressed="false" class="button button-secondary">Vaso</button>
         </div>
         <div class="admin-forms">
           <form id="taxon-create" hidden class="admin-form" autocomplete="off">
@@ -147,6 +149,32 @@
             <textarea id="new-lot-notes" name="private_notes" rows="2" maxlength="10000"></textarea>
             <button class="button button-primary" type="submit">Salva lotto</button>
           </form>
+          <form id="location-create" hidden class="admin-form" autocomplete="off">
+            <h3>Nuova ubicazione</h3>
+            <label for="new-location-name">Nome ubicazione</label>
+            <input id="new-location-name" name="name" maxlength="120" required>
+            <label for="new-location-parent">Ubicazione superiore (facoltativa)</label>
+            <select id="new-location-parent" name="parent_id"><option value="">Nessuna (principale)</option></select>
+            <p id="location-choices-status" role="status"></p>
+            <button type="button" id="location-choices-retry" class="button button-secondary" hidden>Riprova ubicazioni</button>
+            <button class="button button-primary" type="submit">Salva ubicazione</button>
+          </form>
+          <form id="container-create" hidden class="admin-form" autocomplete="off">
+            <h3>Nuovo vaso o contenitore</h3>
+            <label for="new-container-name">Nome contenitore</label>
+            <input id="new-container-name" name="name" maxlength="120" required placeholder="Es. Vaso 001">
+            <label for="new-container-capacity">Capacità (L)</label>
+            <input id="new-container-capacity" name="capacity_l" type="number" min="0.001" max="100000" step="any">
+            <label for="new-container-diameter">Diametro (cm)</label>
+            <input id="new-container-diameter" name="diameter_cm" type="number" min="0.001" max="100000" step="any">
+            <label for="new-container-height">Altezza contenitore (cm)</label>
+            <input id="new-container-height" name="height_cm" type="number" min="0.001" max="100000" step="any">
+            <label for="new-container-material">Materiale</label>
+            <input id="new-container-material" name="material" maxlength="120">
+            <label for="new-container-substrate">Substrato</label>
+            <textarea id="new-container-substrate" name="substrate" maxlength="2000" rows="2"></textarea>
+            <button class="button button-primary" type="submit">Salva contenitore</button>
+          </form>
           <form id="specimen-create" class="admin-form" autocomplete="off">
             <h3>Pianta</h3>
             <label for="new-specimen-taxon">Specie</label>
@@ -163,6 +191,9 @@
             </select>
             <p id="specimen-association-status" role="status" aria-live="polite"></p>
             <button type="button" id="specimen-associations-retry" class="button button-secondary" hidden>Riprova associazioni</button>
+            <label for="new-specimen-quantity">Numero di esemplari</label>
+            <input id="new-specimen-quantity" name="quantity" type="number" min="1" max="20" step="1" value="1" required>
+            <p>Per più esemplari con le stesse caratteristiche verranno creati codici individuali. L'etichetta, se compilata, avrà un numero progressivo.</p>
             <label for="new-specimen-label">Etichetta (facoltativa)</label>
             <input id="new-specimen-label" name="display_label" maxlength="180" placeholder="Es. Avocado vaso 60 L">
             <label for="new-specimen-location">Posizione privata (facoltativa)</label>
@@ -180,27 +211,94 @@
           <h2 id="admin-list-title" tabindex="-1">Le mie piante</h2>
           <p class="admin-panel-description">Consulta e aggiorna le schede del tuo vivaio.</p>
         </div>
-        <button type="button" id="inventory-new" class="button button-primary">Nuova pianta</button>
+        <div class="inventory-heading-actions">
+          <button type="button" id="inventory-new" class="button button-primary">Nuova pianta</button>
+          <button type="button" id="bulk-interventions" class="button button-secondary" aria-pressed="false">Interventi multipli</button>
+        </div>
       </div>
       <div class="admin-tabs" role="group" aria-label="Archivio del vivaio">
         <button type="button" id="show-specimens" aria-pressed="true" class="button button-primary">Le mie piante</button>
         <button type="button" id="show-taxa" aria-pressed="false" class="button button-secondary">Specie e cultivar</button>
         <button type="button" id="show-lots" aria-pressed="false" class="button button-secondary">Lotti di semina</button>
+        <button type="button" id="show-locations" aria-pressed="false" class="button button-secondary">Ubicazioni</button>
+        <button type="button" id="show-containers" aria-pressed="false" class="button button-secondary">Vasi</button>
       </div>
-      <div class="inventory-tools">
+      <form class="inventory-tools" id="inventory-filters">
         <div class="inventory-field">
-          <label for="inventory-query">Cerca nei risultati caricati</label>
-          <input id="inventory-query" type="search" placeholder="Nome, codice o cultivar">
+          <label id="inventory-query-label" for="inventory-query">Cerca nell'inventario</label>
+          <input id="inventory-query" type="search" maxlength="120" placeholder="Nome, codice o cultivar">
         </div>
         <div class="inventory-field">
-          <label for="inventory-sort">Ordina risultati caricati</label>
+          <label id="inventory-sort-label" for="inventory-sort">Ordina piante</label>
           <select id="inventory-sort"><option value="recent">Ultimi aggiornati</option><option value="name">Nome A–Z</option></select>
         </div>
         <div class="inventory-field" id="inventory-publication-field">
           <label id="inventory-publication-label" for="inventory-publication">Visibilità</label>
           <select id="inventory-publication"><option value="">Tutte</option><option value="public">Pubblicate</option><option value="private">Private</option></select>
         </div>
-      </div>
+        <details id="inventory-advanced" class="inventory-advanced">
+          <summary>Filtri di coltivazione</summary>
+          <div class="inventory-advanced-fields">
+            <div class="inventory-field">
+              <label for="filter-mode">Modalità</label>
+              <select id="filter-mode"><option value="">Tutte</option><option value="ground">Piena terra</option><option value="container">Vaso</option><option value="unknown">Non conosciuta</option><option value="unrecorded">Non registrata</option></select>
+            </div>
+            <div class="inventory-field">
+              <label for="filter-health">Stato sanitario</label>
+              <select id="filter-health"><option value="">Tutti</option><option value="healthy">Sana</option><option value="stressed">Stressata</option><option value="diseased">Malata</option><option value="pest_damage">Danni da parassiti</option><option value="unknown">Non conosciuto</option><option value="unrecorded">Non registrato</option></select>
+            </div>
+            <div class="inventory-field">
+              <label for="filter-death">Mortalità registrata</label>
+              <select id="filter-death"><option value="">Tutte</option><option value="recorded">Morte registrata</option><option value="unrecorded">Morte non registrata</option></select>
+            </div>
+            <div class="inventory-field">
+              <label for="filter-location">Ubicazione (incluse sottozone)</label>
+              <select id="filter-location"><option value="">Tutte</option></select>
+            </div>
+            <div class="inventory-field">
+              <label for="filter-container">Contenitore</label>
+              <select id="filter-container"><option value="">Tutti</option></select>
+            </div>
+            <div class="inventory-field inventory-choice-actions">
+              <button type="button" class="button button-secondary" id="inventory-place-choices">Carica ubicazioni e vasi</button>
+              <p id="inventory-place-status" role="status"></p>
+            </div>
+            <div class="inventory-field">
+              <label for="filter-min-capacity">Capacità minima (L)</label>
+              <input id="filter-min-capacity" type="number" min="0" max="100000" step="any">
+            </div>
+            <div class="inventory-field">
+              <label for="filter-max-capacity">Capacità massima (L)</label>
+              <input id="filter-max-capacity" type="number" min="0" max="100000" step="any">
+            </div>
+            <div class="inventory-field">
+              <label for="filter-min-height">Altezza minima (cm)</label>
+              <input id="filter-min-height" type="number" min="0" max="100000" step="any">
+            </div>
+            <div class="inventory-field">
+              <label for="filter-max-height">Altezza massima (cm)</label>
+              <input id="filter-max-height" type="number" min="0" max="100000" step="any">
+            </div>
+            <div class="inventory-field">
+              <label for="filter-propagation">Metodo di propagazione</label>
+              <input id="filter-propagation" type="search" maxlength="120">
+            </div>
+            <div class="inventory-field">
+              <label for="filter-germinated-from">Germinazione dal</label>
+              <input id="filter-germinated-from" type="date">
+            </div>
+            <div class="inventory-field">
+              <label for="filter-germinated-to">Germinazione al</label>
+              <input id="filter-germinated-to" type="date">
+            </div>
+          </div>
+          <p>Le misure e le condizioni sono quelle delle ultime osservazioni registrate; i valori non conosciuti non corrispondono ai filtri numerici.</p>
+        </details>
+        <div id="inventory-apply-actions" class="inventory-apply-actions">
+          <button type="submit" class="button button-primary" id="inventory-filter-apply">Applica filtri</button>
+          <button type="button" class="button button-secondary" id="inventory-filter-reset">Azzera filtri</button>
+        </div>
+      </form>
       <p id="inventory-filter-status" role="status" class="inventory-filter-status"></p>
       <p id="inventory-detail-status" role="status" class="admin-status"></p>
       <div class="inventory-browser" id="inventory-browser">

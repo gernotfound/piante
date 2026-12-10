@@ -198,3 +198,28 @@
   .inventory-browser.has-detail .admin-row { padding: 13px 14px; }
 }
 @media (prefers-reduced-motion: reduce) { .admin-row { transition: none; } }
+
+.measurement-charts figure { margin: 12px 0; padding: 12px; border: 1px solid var(--sage); border-radius: 12px; color: var(--forest); min-width: 0; }
+.measurement-charts figcaption { font-weight: 700; }
+.measurement-charts svg { display: block; width: 100%; max-height: 180px; }
+.measurement-charts p { font-size: .85rem; margin: 4px 0; }
+.admin-measurements li .button { margin-top: 8px; min-height: 44px; }
+
+.cultivation-event-fields { display: grid; gap: 10px; min-width: 0; }
+.cultivation-event-fields:empty { display: none; }
+.admin-cultivation-events .admin-form { margin-top: 12px; }
+
+.inventory-advanced,.inventory-apply-actions { grid-column: 1 / -1; min-width: 0; }
+.inventory-advanced { padding: 12px; border: 1px solid var(--sage); border-radius: 12px; background: white; }
+.inventory-advanced summary { min-height: 44px; padding: 10px 0; cursor: pointer; color: var(--forest); font-weight: 750; }
+.inventory-advanced-fields { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; }
+.inventory-advanced p { font-size: .85rem; margin-bottom: 0; }
+.inventory-apply-actions,.inventory-heading-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.inventory-heading-actions .button { min-height: 44px; max-width: 100%; }
+.admin-row[aria-pressed="true"] { border-color: var(--leaf); box-shadow: inset 0 0 0 2px var(--leaf); }
+.bulk-selection-list { display: grid; gap: 6px; padding-left: 20px; overflow-wrap: anywhere; }
+.bulk-selection-list li { margin: 0; }
+.bulk-selection-list button { min-height: 44px; margin: 4px; }
+.inventory-apply-actions .button,.inventory-choice-actions .button { min-height: 44px; max-width: 100%; }
+@media (min-width:560px) { .inventory-advanced-fields { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (min-width:1000px) { .inventory-advanced-fields { grid-template-columns: repeat(3,minmax(0,1fr)); } }

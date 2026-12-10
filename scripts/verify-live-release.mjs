@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { createHash } from "node:crypto";
-import { awaitPublishedVersion } from "./live-release-identity.mjs";
+import { createHash, randomUUID } from "node:crypto";
+import { awaitPublishedVersion, verifyPublishedSmoke } from "./live-release-identity.mjs";
 
 const origin = "https://piantee.califano-ger.workers.dev";
 const database = "f85671bc-a83c-4319-aa0f-503d0a81f042";
@@ -52,29 +52,33 @@ async function liveVersion() {
   assert.equal(route.previews_enabled, false);
   return version;
 }
-async function publicFetch(path) {
+async function publicFetch(path, probe) {
   const url = new URL(path, origin);
   url.searchParams.set("release", sha);
+  url.searchParams.set("probe", probe);
   // Only public static assets accept arbitrary query parameters; API callers use their own URLs.
   const response = await fetch(url, { cache: "no-store", redirect: "follow", signal: AbortSignal.timeout(20000) });
   assert.equal(new URL(response.url).origin, origin);
   return response;
 }
-async function compareAssets(directory, prefix = "") {
+async function compareAssets(directory, probe, prefix = "") {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const relative = prefix + entry.name;
-    if (entry.isDirectory()) { await compareAssets(join(directory, entry.name), relative + "/"); continue; }
+    if (entry.isDirectory()) { await compareAssets(join(directory, entry.name), probe, relative + "/"); continue; }
     assert.ok(entry.isFile());
     const route = relative === "index.html" ? "/" : relative === "admin.html" ? "/admin" : "/" + relative;
-    const response = await publicFetch(route);
+    const response = await publicFetch(route, probe);
     assert.equal(response.status, 200, "Asset non servito: " + relative);
     const digest = value => createHash("sha256").update(value).digest("hex");
-    assert.equal(digest(Buffer.from(await response.arrayBuffer())), digest(await readFile(join(directory, entry.name))),
-      "Asset live diverso dal pacchetto verificato: " + relative);
+    const actual=digest(Buffer.from(await response.arrayBuffer()));
+    const expected=digest(await readFile(join(directory, entry.name)));
+    const evidence=["etag","cf-ray","content-type","age"].map(name=>name+"="+(response.headers.get(name)||"assente")).join("; ");
+    assert.equal(actual,expected,"Asset live diverso dal pacchetto verificato: "+relative+
+      " ("+new URL(response.url).pathname+"; "+evidence+")");
   }
 }
 async function smoke() {
-  await compareAssets(".cloudflare/output/v1/workers/default/assets");
+  await compareAssets(".cloudflare/output/v1/workers/default/assets", randomUUID());
   const catalog = await fetch(origin + "/api/v1/catalog?limit=1", { redirect: "error", cache: "no-store", signal: AbortSignal.timeout(20000) });
   assert.equal(catalog.status, 200);
   const body = await catalog.json();
@@ -88,14 +92,7 @@ try {
     ? await awaitPublishedVersion(liveVersion, sha)
     : await liveVersion();
   if (mode === "postdeploy") {
-    // Cloudflare can briefly serve the previous asset version after a deployment.
-    for (let attempt = 0; ; attempt++) {
-      try { await smoke(); break; }
-      catch (error) {
-        if (attempt === 3) throw error;
-        await new Promise(resolve => setTimeout(resolve, 5000));
-      }
-    }
+    await verifyPublishedSmoke(liveVersion,version.id,sha,smoke);
   }
   if (mode === "preflight") {
     const annotation = version.annotations || {};

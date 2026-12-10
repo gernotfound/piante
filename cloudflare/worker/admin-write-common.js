@@ -63,7 +63,7 @@ async function parseBody(request) {
 }
 function safeError(err){
   if(err instanceof Invalid)return respond({error:{code:"invalid_request"}},400);
-  if(err instanceof Conflict)return respond({error:{code:"conflict"}},409);
+  if(err instanceof Conflict||/Historical registration conflict|Cultivation batch conflict/.test(String(err?.message)))return respond({error:{code:"conflict"}},409);
   if(err instanceof NotFound)return respond({error:{code:"not_found"}},404);
   if(/\b(?:UNIQUE|FOREIGN KEY|CHECK) constraint failed\b/i.test(String(err?.message)))
     return respond({error:{code:"conflict"}},409);
@@ -81,6 +81,19 @@ async function versionAfterMiss(db,table,key,expected) {
   throw Error("D1 unexpected write count");
 }
 
+// Supersession inserts preserve the original; a void marker has no independent meaning.
+async function correctionFields(db,table,target,owner,content) {
+  const supersedes=Object.hasOwn(content,"supersedes_id")?ident(content.supersedes_id):null;
+  const voided=Object.hasOwn(content,"voided")?content.voided:0;
+  if(![0,1].includes(voided)||voided&&!supersedes)throw new Invalid();
+  if(!supersedes)return {supersedes_id:null,voided,sequence_at:null,sequence_id:null};
+  // The predecessor is immutable. Its original insertion order survives every correction.
+  const previous=await db.prepare("SELECT COALESCE(sequence_at,created_at) AS sequence_at,COALESCE(sequence_id,id) AS sequence_id FROM "+
+    table+" WHERE id=? AND "+target+"=?").bind(supersedes,owner).first();
+  if(!previous)throw new Conflict();
+  return {supersedes_id:supersedes,voided,sequence_at:previous.sequence_at,sequence_id:previous.sequence_id};
+}
+ 
 // A caller-supplied UUID binds retries to one creation without new D1 tables.
 function createInput(data,allowed,required) {
   checkKeys(data,["id",...allowed],required);
@@ -96,17 +109,17 @@ async function insertCreate(db,identity,table,expected,receipt,write) {
   } catch(error) {
     if(!identity.clientId)throw error;
     const columns=[...Object.keys(expected),...(table==="specimens"?["code"]:[]),
-      ...(table==="journal_entries"?[]:["version"])];
+      ...(Object.hasOwn(receipt,"version")?["version"]:[])];
     const stored=await db.prepare("SELECT "+columns.join(",")+" FROM "+table+
       " WHERE id=? LIMIT 1").bind(identity.id).first();
     if(!stored)throw error;
     // A conflicting UUID or a later edit must not be acknowledged as this create.
     if(Object.entries(expected).some(([key,value])=>stored[key]!==value)||
-        (table!=="journal_entries"&&stored.version!==1))throw new Conflict();
+        (Object.hasOwn(receipt,"version")&&stored.version!==receipt.version))throw new Conflict();
     return respond(table==="specimens"?{...receipt,code:stored.code}:receipt,201);
   }
 }
 
 // A shared contract keeps owner CRUD and cultivation errors, validation and retries equivalent.
 export { ID, Invalid, Conflict, NotFound, respond, checkKeys, ident, version, text,
-  parseDate, parseBody, safeError, changed, versionAfterMiss, createInput, insertCreate };
+  parseDate, parseBody, safeError, changed, versionAfterMiss, createInput, insertCreate, correctionFields };

@@ -1,6 +1,8 @@
 import { ID, Invalid, Conflict, NotFound, respond, checkKeys, ident, version, text,
   parseDate, parseBody, safeError, changed, versionAfterMiss, createInput, insertCreate } from "./admin-write-common.js";
 
+import { batchQuantity,commitCultivationBatch } from "./admin-batch.js";
+
 // Trusted owner-only writes; Kinde subject verification occurs in the Worker router.
 const ROOT = "/api/v1/admin/";
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -72,31 +74,49 @@ async function addCultivar(db,data,now) {
       cols.map(()=>"?").join(",")+")",vals)!==1)throw Error("Unexpected insert");
   });
 }
-async function addPlant(db,data,now) {
-  const identity=createInput(data,["taxon_id","cultivar_id","seed_lot_id",...Object.keys(PLANT)],["taxon_id"]);
-  const {id,content}=identity;
+function plantFields(content){
   const v=fields(content,PLANT,["taxon_id","cultivar_id","seed_lot_id"]);
+  return {taxon_id:v.taxon_id,cultivar_id:v.cultivar_id??null,seed_lot_id:v.seed_lot_id??null,
+    ...Object.fromEntries(Object.keys(PLANT).map(key=>[key,v[key]??null]))};
+}
+function plantStatements(db,id,expected,now){
   const code=Array.from(crypto.getRandomValues(new Uint8Array(6)),
     byte=>CODE_ALPHABET[byte%CODE_ALPHABET.length]).join("");
-  const keys=Object.keys(PLANT);
-  const cols=["id","taxon_id","cultivar_id","seed_lot_id","code",...keys,"created_at","updated_at"];
-  const vals=[id,v.taxon_id,v.cultivar_id??null,v.seed_lot_id??null,code,
-    ...keys.map(k=>v[k]??null),now,now];
-  const insert="INSERT INTO specimens ("+cols.join(",")+") VALUES ("+
-    cols.map(()=>"?").join(",")+")";
-  const expected={taxon_id:v.taxon_id,cultivar_id:v.cultivar_id??null,
-    seed_lot_id:v.seed_lot_id??null,...Object.fromEntries(keys.map(key=>[key,v[key]??null]))};
-  return insertCreate(db,identity,"specimens",expected,{id,code,version:1},async()=>{
-    const results=await db.batch([
-      db.prepare("INSERT INTO specimen_code_reservations (code,specimen_id,reserved_at) VALUES (?,?,?)")
-        .bind(code,id,now),
-      db.prepare(insert).bind(...vals)
-    ]);
+  const cols=["id","code",...Object.keys(expected),"created_at","updated_at"];
+  return {item:{id,code,version:1},statements:[
+    db.prepare("INSERT INTO specimen_code_reservations (code,specimen_id,reserved_at) VALUES (?,?,?)").bind(code,id,now),
+    db.prepare("INSERT INTO specimens ("+cols.join(",")+") VALUES ("+cols.map(()=>"?").join(",")+")")
+      .bind(id,code,...Object.values(expected),now,now)
+  ]};
+}
+async function addPlant(db,data,now){
+  const allowed=["taxon_id","cultivar_id","seed_lot_id",...Object.keys(PLANT)];
+  if(data&&typeof data==="object"&&Object.hasOwn(data,"quantity")){
+    const identity=createInput(data,[...allowed,"quantity"],["id","taxon_id","quantity"]);
+    const quantity=batchQuantity(identity.content.quantity);
+    const expected=plantFields(Object.fromEntries(Object.entries(identity.content).filter(([key])=>key!=="quantity")));
+    if(expected.display_label!==null&&expected.display_label.length+(" "+quantity+"/"+quantity).length>180)throw new Invalid();
+    return commitCultivationBatch(db,{id:identity.id,kind:"specimens",canonical:{quantity,...expected},quantity,now,build:()=>{
+      const items=[],statements=[];
+      for(let index=0;index<quantity;index++){
+        const display_label=expected.display_label===null?null:expected.display_label+" "+(index+1)+"/"+quantity;
+        const built=plantStatements(db,crypto.randomUUID(),{...expected,display_label},now);
+        items.push(built.item);statements.push(...built.statements);
+      }
+      return {items,statements};
+    }});
+  }
+  const identity=createInput(data,allowed,["taxon_id"]);
+  const expected=plantFields(identity.content);
+  const {item,statements}=plantStatements(db,identity.id,expected,now);
+  return insertCreate(db,identity,"specimens",expected,item,async()=>{
+    const results=await db.batch(statements);
     if(!Array.isArray(results)||results.length!==2||
         results.some(r=>r.success!==true||r.meta?.changes!==1))
       throw Error("Unexpected transaction");
   });
 }
+
 async function patch(db,table,id,data,now) {
   const extra=table==="taxa"?["kind","cold_min_c"]:
     table==="cultivars"?["cold_min_c"]:["taxon_id","cultivar_id","seed_lot_id"];

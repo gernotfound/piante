@@ -148,3 +148,59 @@ test("workerd + D1: il ritiro aggiorna il timestamp senza rompere CAS o paginazi
   assert.deepEqual(await db.prepare("SELECT version,updated_at FROM specimens WHERE id=?").bind(id).first(),after);
 });
 
+
+test("workerd + D1: misurazioni datate, retry identico e privacy",async t=>{
+  const {worker,db}=await setup(t,{owner:true});
+  const cookie=await ownerSessionCookie(),base="/api/v1/admin/";
+  const write=(path,data,headers={})=>get(worker,path,{method:"POST",headers:{
+    Cookie:cookie,Origin:"https://piantee.example.test","Content-Type":"application/json",...headers
+  },body:JSON.stringify(data)});
+  const taxon=await write(base+"taxa",{name:"Avocado"});
+  const plant=await write(base+"specimens",{taxon_id:taxon.body.id});
+  const path=base+"specimens/"+plant.body.id+"/measurements";
+  const body={id:crypto.randomUUID(),measured_on:"2026-01-15",height_cm:0,stem_diameter_mm:null,crown_width_cm:17.5};
+  assert.equal((await get(worker,path)).status,403);
+  assert.equal((await write(path,body,{Origin:"https://example.net"})).status,403);
+  assert.equal((await write(path,{...body,height_cm:-1})).status,400);
+  assert.equal((await write(path,{...body,height_cm:null,crown_width_cm:null})).status,400);
+  assert.equal((await write(path,{...body,id:undefined})).status,400);
+  const saved=await write(path,body);
+  assert.equal(saved.status,201);
+  assert.deepEqual(saved.body,{...body,specimen_id:plant.body.id,version:1});
+  assert.deepEqual((await write(path,body)).body,saved.body);
+  assert.equal((await write(path,{...body,height_cm:1})).status,409);
+  const newer={...body,id:crypto.randomUUID(),measured_on:"2026-12-01",height_cm:40};
+  assert.equal((await write(path,newer)).status,201);
+  const read=p=>get(worker,p,{headers:{Cookie:cookie}});
+  const first=await read(path+"?limit=1");
+  assert.equal(first.status,200);assert.equal(first.body.items[0].id,newer.id);
+  const next=await read(path+"?limit=1&cursor="+first.body.nextCursor);
+  assert.equal(next.body.items[0].id,body.id);assert.equal(next.body.nextCursor,null);
+  assert.equal((await read(base+"specimens/missing/measurements")).status,404);
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM specimen_measurements").first()).n,2);
+  const correction={version:1,measured_on:"2026-01-16",height_cm:12.5,stem_diameter_mm:null,crown_width_cm:null};
+  const patch=(url,data)=>get(worker,url,{method:"PATCH",headers:{Cookie:cookie,Origin:"https://piantee.example.test","Content-Type":"application/json"},body:JSON.stringify(data)});
+  assert.equal((await patch(base+"specimens/missing/measurements/"+body.id,correction)).status,404);
+  assert.equal((await patch(path+"/"+body.id,{...correction,height_cm:-2})).status,400);
+  const attempts=await Promise.all([patch(path+"/"+body.id,correction),patch(path+"/"+body.id,{...correction,height_cm:15})]);
+  assert.deepEqual(attempts.map(x=>x.status).sort(),[200,409]);
+  const corrected=attempts.find(x=>x.status===200).body;
+  assert.equal(corrected.version,2);
+  assert.equal(corrected.id,body.id);
+  const identical={version:1,measured_on:corrected.measured_on,height_cm:corrected.height_cm,
+    stem_diameter_mm:corrected.stem_diameter_mm,crown_width_cm:corrected.crown_width_cm};
+  const replay=await patch(path+"/"+body.id,identical);
+  assert.equal(replay.status,200);assert.deepEqual(replay.body,corrected);
+  assert.equal((await patch(path+"/"+body.id,{...identical,height_cm:99})).status,409);
+  assert.equal((await write(path,body)).status,409);
+  const current=await read(path);
+  assert.equal(current.body.items.find(x=>x.id===body.id).height_cm,corrected.height_cm);
+  const published=await get(worker,base+"specimens/"+plant.body.id+"/publication",{method:"PUT",headers:{
+    Cookie:cookie,Origin:"https://piantee.example.test","Content-Type":"application/json"
+  },body:JSON.stringify({version:1,summary:"Pubblica",photo_url:null})});
+  assert.equal(published.status,200);
+  const catalog=await get(worker,"/api/v1/catalog");
+  assert.equal(catalog.status,200);
+  assert.equal(catalog.body.items.length,1);
+  assert.ok(!Object.hasOwn(catalog.body.items[0],"height_cm"));
+});

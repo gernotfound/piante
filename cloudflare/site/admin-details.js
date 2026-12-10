@@ -207,7 +207,9 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
     section.className="admin-journal";
     const title=document.createElement("h3");
     title.textContent="Diario di coltivazione";
-    section.append(title);
+    const hint=document.createElement("p");
+    hint.textContent="Osservazioni libere. Per interventi, fioritura, raccolta e stato sanitario usa il modulo strutturato del ciclo di vita.";
+    section.append(title,hint);
     const list=document.createElement("ul");
     list.className="admin-journal-list";
     section.append(list);

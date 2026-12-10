@@ -1,7 +1,13 @@
 // Creation workflows keep the tab-scoped retry ID and input-locking state together.
+import { createPlaceEditor } from "./admin-places.js";
 export function createAdminEditor({ $, owner, details, api, isLoggingOut,
   getSelected, showPanel, selectType, onWriteStateChange }) {
   let writing = false;
+  let writeSettled=Promise.resolve();
+  async function waitForWrite(){
+    while(writing)await writeSettled;
+    if(isLoggingOut())throw Error("logging_out");
+  }
   const pendingCreateIds = new WeakMap();
   const CREATE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
   const PENDING_CREATE_PREFIX = "piantee:pending-create:v1:";
@@ -21,7 +27,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
 
   const formTaxon = $("taxon-create"), formCultivar = $("cultivar-create");
   const formSpecimen = $("specimen-create"), writeStatus = $("admin-write-status");
-  const creationForms = [formTaxon, formCultivar, formSpecimen, $("lot-create")];
+  const creationForms = [formTaxon, formCultivar, formSpecimen, $("lot-create"),$("location-create"),$("container-create")];
   const creationBaselines = new WeakMap();
   function creationSnapshot(form) {
     // Disabled associations still belong to the in-memory draft during a refresh.
@@ -56,10 +62,11 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
   function writeMessage(value) { writeStatus.textContent = value; }
   function lockWrite(form) {
     writing = true;
-    const selectors = details.contains(form) ? "form input, form select, form textarea, form button" : "input, select, textarea, button";
+    let settled;
+    writeSettled=new Promise(resolve=>{settled=resolve;});
     const controls = new Set([
-      ...(details.contains(form) ? details : form).querySelectorAll(selectors),
-      ...owner.querySelectorAll('button[type="submit"], .admin-navigation button, #logout, #inventory-new, .admin-tabs button, #close-detail, .admin-row, #load-more, .inventory-tools input, .inventory-tools select')
+      ...owner.querySelectorAll("form input, form select, form textarea, form button"),
+      ...owner.querySelectorAll('button[type="submit"], .admin-navigation button, #logout, #inventory-new, #bulk-interventions, .admin-tabs button, #close-detail, .admin-row, #load-more, #inventory-filter-reset, .inventory-tools input, .inventory-tools select')
     ]);
     const enabled = [...controls].filter(control => !control.disabled);
     for (const control of enabled) control.disabled = true;
@@ -69,6 +76,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
       for (const control of enabled) control.disabled = false;
       syncAssociationControls();
       onWriteStateChange();
+      settled();
     };
   }
   let cultivarPending = false, lotPending = false;
@@ -76,7 +84,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
   const RECORD_ID = /^[A-Za-z0-9_-]{1,96}$/;
   function syncAssociationControls() {
     const hasTaxon = Boolean($("new-specimen-taxon").value);
-    const locked = writing && $("new-specimen-taxon").disabled;
+    const locked = writing || isLoggingOut();
     const pending = cultivarPending || lotPending;
     const ready = hasTaxon && cultivarReady && lotReady;
     $("new-specimen-cultivar").disabled = locked || !cultivarReady;
@@ -108,8 +116,9 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     return data && Array.isArray(data.items) && data.items.length <= 40 &&
       (data.nextCursor === null || (typeof data.nextCursor === "string" && Boolean(data.nextCursor)));
   }
-  function choices(select, items, empty) {
-    const prior = select.value;
+  function choices(select, items, empty, preserve=true) {
+    const prior=preserve?select.value:"";
+    if(prior&&!items.some(item=>item.id===prior))throw Error("missing_choice");
     select.replaceChildren();
     const first = document.createElement("option");
     first.value = "";
@@ -145,6 +154,13 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
       } while (next && records.length < 800 && seen.size < 20);
       if (stamp !== taxaRevision) return;
       if (next) throw new Error("too_many_taxa");
+      await waitForWrite();
+      if(stamp!==taxaRevision)return;
+      // A reordered or incomplete page must not silently erase an existing association.
+      for(const id of ["new-cultivar-taxon","new-specimen-taxon","new-lot-taxon"]){
+        const prior=$(id).value;
+        if(prior&&!records.some(row=>row.id===prior))throw Error("missing_choice");
+      }
       choices($("new-cultivar-taxon"), records, "Seleziona specie");
       choices($("new-specimen-taxon"), records, "Seleziona specie");
       choices($("new-lot-taxon"), records, "Seleziona specie");
@@ -162,11 +178,12 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     cultivarPending = Boolean(taxonId);
     syncAssociationControls();
     if (!taxonId) {
-      choices(select, [], "Cultivar non specificata");
+      choices(select, [], "Cultivar non specificata",false);
       return;
     }
     try {
       const data = await api("/api/v1/admin/cultivars?taxon_id=" + encodeURIComponent(taxonId));
+      await waitForWrite();
       if (stamp !== cultivarRevision || taxonId !== $("new-specimen-taxon").value) return;
       choices(select, choiceRows(data?.items, "name", taxonId), "Cultivar non specificata");
       cultivarReady = true;
@@ -180,8 +197,8 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     }
   }
   $("new-specimen-taxon").addEventListener("change", () => {
-    choices($("new-specimen-cultivar"), [], "Cultivar non specificata");
-    choices($("new-specimen-lot"), [], "Nessun lotto associato");
+    choices($("new-specimen-cultivar"), [], "Cultivar non specificata",false);
+    choices($("new-specimen-lot"), [], "Nessun lotto associato",false);
     refreshCultivars();
     refreshLots();
   });
@@ -196,13 +213,40 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     const [table,id,operation] = path.slice("/api/v1/admin/".length).split("/");
     if (method === "POST") {
       if (saved.id !== body.id) return false;
+      if((table==="specimens"&&!id&&Object.hasOwn(body,"quantity"))||
+          (table==="cultivation-events"&&id==="batch"&&!operation)){
+        const quantity=table==="specimens"?body.quantity:body.specimen_ids.length;
+        if(saved.quantity!==quantity||!Array.isArray(saved.items)||saved.items.length!==quantity||
+          !saved.items.every(row=>row&&typeof row.id==="string"&&CREATE_UUID.test(row.id))||
+          new Set(saved.items.map(row=>row.id)).size!==quantity)return false;
+        if(table==="specimens")return saved.items.every(row=>row.version===1&&typeof row.code==="string"&&/^[A-HJ-NP-Z2-9]{6}$/.test(row.code))&&
+          new Set(saved.items.map(row=>row.code)).size===quantity;
+        return [...body.specimen_ids].sort().every((target,index)=>saved.items[index].specimen_id===target);
+      }
+      if (table === "specimens" && operation === "measurements") {
+        return saved.version === 1 && saved.specimen_id === id && saved.measured_on === body.measured_on &&
+          ["height_cm","stem_diameter_mm","crown_width_cm"].every(key=>Object.hasOwn(saved,key)&&saved[key]===body[key]);
+      }
+      if (["specimens","containers"].includes(table) && operation === "placements") {
+        const target=table==="specimens"?"specimen_id":"container_id";
+        return saved[target]===id && Object.entries(body).every(([key,value])=>Object.hasOwn(saved,key)&&saved[key]===value);
+      }
+      if (table === "specimens" && operation === "cultivation-events") {
+        return saved.specimen_id===id && Object.entries(body).every(([key,value])=>Object.hasOwn(saved,key)&&saved[key]===value);
+      }
       if (table === "specimens" && operation === "journal") {
         return saved.specimen_id === id && saved.origin === "manual" &&
           saved.kind === body.kind && saved.event_on === body.event_on;
       }
-      return !id && ["taxa","cultivars","seed-lots","specimens"].includes(table) &&
+      return !id && ["taxa","cultivars","seed-lots","specimens","locations","containers"].includes(table) &&
         saved.version === 1 && (table !== "specimens" ||
           (typeof saved.code === "string" && /^[A-HJ-NP-Z2-9]{6}$/.test(saved.code)));
+    }
+    if (method === "PATCH" && table === "specimens" && operation === "measurements") {
+      const measurementId=path.split("/").at(-1);
+      return saved.id===measurementId && saved.specimen_id===id && saved.version===body.version+1 &&
+        saved.measured_on===body.measured_on &&
+        ["height_cm","stem_diameter_mm","crown_width_cm"].every(key=>Object.hasOwn(saved,key)&&saved[key]===body[key]);
     }
     if (saved.id !== id || !Number.isSafeInteger(saved.version) || saved.version !== body.version + 1) return false;
     if (method === "PATCH") return !operation;
@@ -268,8 +312,8 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     if (!saved) return;
     formTaxon.reset();
     markCreationSaved(formTaxon);
-    await refreshTaxa();
     if (getSelected() === "taxa") selectType("taxa", true);
+    await refreshTaxa();
   });
   formCultivar.addEventListener("submit", async event => {
     event.preventDefault();
@@ -289,7 +333,17 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
       return;
     }
     const data = new FormData(formSpecimen);
+    const quantity=Number(data.get("quantity"));
+    const label=String(data.get("display_label")).trim();
+    if(!Number.isSafeInteger(quantity)||quantity<1||quantity>20){
+      writeMessage("Indica da 1 a 20 esemplari.");return;
+    }
+    if(quantity>1&&label.length+(" "+quantity+"/"+quantity).length>180){
+      writeMessage("Accorcia l'etichetta per lasciare spazio alla numerazione.");return;
+    }
+    if(quantity>1&&!window.confirm("Creare "+quantity+" esemplari distinti con le associazioni e le informazioni indicate?"))return;
     const saved = await sendWrite(formSpecimen, "/api/v1/admin/specimens", {
+      ...(quantity>1?{quantity}:{}),
       taxon_id: String(data.get("taxon_id")),
       cultivar_id: String(data.get("cultivar_id")) || null,
       seed_lot_id: String(data.get("seed_lot_id")) || null,
@@ -298,6 +352,8 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
       internal_notes: String(data.get("internal_notes")).trim() || null
     });
     if (!saved) return;
+    if(quantity>1)writeMessage(quantity+" esemplari creati. Ogni pianta ha un codice individuale.");
+    formSpecimen.elements.namedItem("quantity").value="1";
     formSpecimen.elements.namedItem("display_label").value = "";
     formSpecimen.elements.namedItem("private_location").value = "";
     formSpecimen.elements.namedItem("internal_notes").value = "";
@@ -316,7 +372,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     lotPending = Boolean(taxonId);
     syncAssociationControls();
     if (!taxonId) {
-      choices(select, [], "Nessun lotto associato");
+      choices(select, [], "Nessun lotto associato",false);
       return;
     }
     try {
@@ -335,6 +391,8 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
         if(cursor)seen.add(cursor);
         if(cursor && (records.length>=800 || seen.size>=20))throw new Error("too_many_lots");
       }while(cursor);
+      await waitForWrite();
+      if(stamp!==lotRevision||taxonId!==$("new-specimen-taxon").value)return;
       choices(select,records,"Nessun lotto associato");
       lotReady = true;
     } catch {
@@ -361,8 +419,10 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     for(const key of ["label","sown_on","source_details","source_cultivar_label","private_notes"])
       form.elements.namedItem(key).value="";
     markCreationSaved(form);
-    await refreshLots();
     if(getSelected()==="seed-lots")selectType("seed-lots", true);
+    await refreshLots();
   });
-  return { get writing() { return writing; }, sendWrite, refreshTaxa, syncAssociationControls, writeMessage, hasCreationDrafts };
+  const {refreshPlaces}=createPlaceEditor({$,api,sendWrite,markCreationSaved,selectType,getSelected,
+    isBusy:()=>writing||isLoggingOut(),waitForWrite});
+  return { get writing() { return writing; }, sendWrite, refreshTaxa, refreshPlaces, syncAssociationControls, writeMessage, hasCreationDrafts,waitForWrite };
 }

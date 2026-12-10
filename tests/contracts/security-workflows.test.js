@@ -47,6 +47,10 @@ test("Il rilascio usa solo main verificato e lo stesso pacchetto, senza credenzi
   assert.match(deployment, /deploy --prebuilt --no-provision/);
   assert.match(deployment, /verify-live-release\.mjs preflight/);
   assert.match(deployment, /verify-live-release\.mjs postdeploy/);
+  assert.match(deployment, /verified_migrations_tree="[0-9a-f]{40}"/);
+  assert.match(deployment, /git rev-parse --verify "\$\{GITHUB_SHA\}:cloudflare\/migrations"/);
+  assert.ok(deployment.indexOf('!= "$verified_migrations_tree"')<deployment.indexOf("verify-live-release.mjs preflight"));
+  assert.match(deployment, /GITHUB_SHA="\$previous" node scripts\/verify-live-release\.mjs postdeploy\s+echo "::notice::La versione applicativa live è invariata e gli asset sono verificati/);
   assert.doesNotMatch(deployment, /--force|secrets-file|migrations apply/);
   assert.doesNotMatch(sections[0], /PIANTEE_CLOUDFLARE_API_TOKEN/);
 });
