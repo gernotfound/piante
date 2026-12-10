@@ -12,6 +12,7 @@
 | [Template PR](../.github/pull_request_template.md) | Checklist per diff, rischio, CI e post-merge |
 | [Template issue](../.github/ISSUE_TEMPLATE/attivita.md) | Obiettivo, lavoro residuo, responsabilità e accettazione |
 | [Deployment automatico](operations/automatic-deploy.md) | CI, condizioni di pubblicazione e recupero autorizzato |
+| [Backup e recovery D1](operations/d1-recovery.md) | Copie indipendenti, verifica isolata, arresto e riconciliazione |
 | [Mobile First](design/mobile-first.md) | Linee guida di layout e accessibilità |
 | [Ricerca fruttifere](design/ricerca-fruttifere.md) | Regole agronomiche e dei filtri |
 
