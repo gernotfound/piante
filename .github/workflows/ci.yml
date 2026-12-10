@@ -266,7 +266,9 @@ jobs:
           fi
           test -z "$EXPECTED_VERSION$MAINTENANCE_CONFIRMATION"
           test "$(node -p "require('./.cloudflare/output/v1/config.json').buildContext?.mode")" = production
-          previous="$(node scripts/verify-live-release.mjs preflight)"
+          preflight="$(node scripts/verify-live-release.mjs preflight)"
+          read -r previous previous_version <<< "$preflight"
+          [[ "$previous_version" =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ ]]
           if [[ "$GITHUB_EVENT_NAME" != "workflow_dispatch" && "$previous" =~ ^[0-9a-f]{40}$ ]] &&
              git cat-file -e "$previous^{commit}" 2>/dev/null &&
              git diff --quiet "$previous" "$GITHUB_SHA" -- cloudflare/site cloudflare/worker cloudflare/migrations cloudflare.config.ts vite.config.mjs scripts/build-cloudflare-site.mjs scripts/prepare-cloudflare-cf.mjs scripts/assemble-cloudflare-output.mjs package.json package-lock.json favicon.svg .github/workflows/ci.yml scripts/verify-live-release.mjs scripts/live-release-identity.mjs scripts/maintenance-release-state.mjs scripts/verify-maintenance-packages.mjs; then
@@ -283,4 +285,4 @@ jobs:
             exit 0
           fi
           ./node_modules/.bin/cf "${args[@]}"
-          node scripts/verify-live-release.mjs postdeploy
+          PREVIOUS_VERSION="$previous_version" node scripts/verify-live-release.mjs postdeploy

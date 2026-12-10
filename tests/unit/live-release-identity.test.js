@@ -73,3 +73,14 @@ test("smoke: cambio versione o binding durante la verifica non è un retry di pr
   await assert.rejects(verifyPublishedSmoke(async()=>{throw Error("Binding D1 non coerente");},
     current.id,SHA,async()=>assert.fail("Non effettuare smoke senza binding"),async()=>assert.fail("Non ritentare binding")),/Binding D1 non coerente/);
 });
+
+
+test("postdeploy: manual publish of the same SHA must observe a new version, not the preceding one",async()=>{
+  const prior={id:"old",annotations:{"workers/message":"Piantee main "+SHA}};
+  const next={id:"new",annotations:prior.annotations};
+  let n=0;
+  assert.equal(await awaitPublishedVersion(async()=>++n===1?prior:next,SHA,async()=>{},"old"),next);
+  assert.equal(n,2);
+  await assert.rejects(awaitPublishedVersion(async()=>prior,SHA,async()=>{},"old"),/Versione live non riconducibile/);
+  assert.equal(await awaitPublishedVersion(async()=>prior,SHA,async()=>{}),prior);
+});

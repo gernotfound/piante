@@ -36,7 +36,7 @@ async function liveVersion(expectedLocked = false) {
   assert.equal(current.versions.length, 1, "Deployment non esclusivo: non sovrascrivere una distribuzione graduale");
   assert.equal(current.versions[0].percentage, 100);
   const id = current.versions[0].version_id;
-  assert.match(id, /^[a-f0-9-]{36}$/);
+  assert.match(id, /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
   const version = await api("/versions/" + id);
   assertReleaseBindings(version,expectedLocked);
   const route = await api("/subdomain");
@@ -137,16 +137,17 @@ try {
     await verifyTransitionSmoke(version,mode==="maintenance-preflight"?!targetLocked:targetLocked);
     // Reject a new upload or management change during the probes, even if traffic
     // remained on the same deployment.
-    await assertManaged(version);
     const current=await liveVersion(mode==="maintenance-preflight"?!targetLocked:targetLocked);
     assert.equal(current.id,version.id,"Versione cambiata durante la verifica manutenzione");
+    await assertManaged(current);
     console.log("Manutenzione "+mode+": versione "+version.id+" verificata.");
   } else {
     const version=mode==="postdeploy"
-      ? await awaitPublishedVersion(liveVersion,sha)
+      ? await awaitPublishedVersion(liveVersion,sha,undefined,process.env.PREVIOUS_VERSION)
       : await liveVersion();
     await assertManaged(version);
     if(mode==="postdeploy") {
+      await assertLiveModule(version);
       await verifyPublishedSmoke(liveVersion,version.id,sha,smoke);
       await assertManaged(version);
     }
@@ -155,7 +156,7 @@ try {
       const deployedSha=annotation["workers/commit_sha"]||
         /^Piantee main ([a-f0-9]{40})$/.exec(annotation["workers/message"]||"")?.[1];
       // Unknown historic release metadata must never suppress a required deployment.
-      console.log(/^[a-f0-9]{40}$/.test(deployedSha||"")?deployedSha:"unknown");
+      console.log((/^[a-f0-9]{40}$/.test(deployedSha||"")?deployedSha:"unknown")+" "+version.id);
       console.error("Preflight Piantee: binding e routing verificati.");
     } else console.log("Postdeploy Piantee: versione "+version.id+"; binding, routing e asset verificati.");
   }
