@@ -2,6 +2,10 @@ import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { pathToFileURL } from "node:url";
+import { createHash } from "node:crypto";
+import { invalidHistory } from "./verify-d1-history.mjs";
+import { normalizedSchema } from "./d1-schema-tokens.mjs";
+import { bulkEventCanonical, isBulkEventKind } from "../cloudflare/worker/admin-events.js";
 
 class RecoveryError extends Error {}
 
@@ -21,15 +25,20 @@ export function expectedRecoverySchema() {
   }
 }
 
-function objects(db) {
-  return db.prepare("SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name").all();
+export function recoverySchema(db) {
+  return normalizedSchema(db.prepare("SELECT type,name,tbl_name,sql FROM main.sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name").all());
 }
 
 function checkDatabase(db, expected, label) {
-  if (!isDeepStrictEqual(objects(db), expected)) throw new RecoveryError(label + ": schema diverso dalle migration");
-  const integrity = db.prepare("PRAGMA integrity_check").all();
+  // No temporary or attached schema may shadow the tables being verified.
+  if (db.prepare("PRAGMA database_list").all().some(row => !["main", "temp"].includes(row.name)) ||
+      db.prepare("SELECT 1 FROM temp.sqlite_schema LIMIT 1").get()) throw new RecoveryError(label + ": schema temporaneo o allegato non consentito");
+  if (!isDeepStrictEqual(recoverySchema(db), expected)) throw new RecoveryError(label + ": schema diverso dalle migration");
+  const integrity = db.prepare("PRAGMA main.integrity_check").all();
   if (integrity.length !== 1 || integrity[0].integrity_check !== "ok") throw new RecoveryError(label + ": integrità non verificata");
-  if (db.prepare("PRAGMA foreign_key_check").get()) throw new RecoveryError(label + ": chiavi esterne non valide");
+  if (db.prepare("PRAGMA main.foreign_key_check").get()) throw new RecoveryError(label + ": chiavi esterne non valide");
+  const invalid = invalidHistory(db);
+  if (invalid) throw new RecoveryError(label + ": storico non coerente in " + invalid);
   checkBatchReceipts(db, label);
 }
 
@@ -37,12 +46,12 @@ function checkDatabase(db, expected, label) {
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const code = /^[A-HJ-NP-Z2-9]{6}$/;
 function checkBatchReceipts(db, label) {
-  const specimen = db.prepare("SELECT code FROM specimens WHERE id=?");
-  const reservation = db.prepare("SELECT specimen_id FROM specimen_code_reservations WHERE code=?");
-  const event = db.prepare("SELECT specimen_id,kind FROM cultivation_events WHERE id=?");
-  const bulkKinds = new Set(["watering","fertilization","pruning","treatment","pollination"]);
+  const specimen = db.prepare("SELECT code,created_at FROM main.specimens WHERE id=?");
+  const reservation = db.prepare("SELECT specimen_id,reserved_at FROM main.specimen_code_reservations WHERE code=?");
+  const event = db.prepare("SELECT * FROM main.cultivation_events WHERE id=?");
+  const seenSpecimens = new Set(), seenEvents = new Set();
   const fail = () => { throw new RecoveryError(label + ": ricevuta batch non coerente"); };
-  for (const row of db.prepare("SELECT id,kind,receipt_json FROM cultivation_batches").iterate()) {
+  for (const row of db.prepare("SELECT id,kind,receipt_json,request_digest,created_at FROM main.cultivation_batches").iterate()) {
     let receipt;
     try { receipt = JSON.parse(row.receipt_json); } catch { fail(); }
     const items = receipt?.items;
@@ -53,9 +62,11 @@ function checkBatchReceipts(db, label) {
     if (row.kind === "specimens") {
       if (new Set(items.map(item => item.code)).size !== items.length) fail();
       for (const item of items) {
-        if (typeof item.code !== "string" || !code.test(item.code) || item.version !== 1 ||
-            specimen.get(item.id)?.code !== item.code ||
-            reservation.get(item.code)?.specimen_id !== item.id) fail();
+        const stored = specimen.get(item.id), reserved = reservation.get(item.code);
+        if (seenSpecimens.has(item.id) || typeof item.code !== "string" || !code.test(item.code) || item.version !== 1 ||
+            stored?.code !== item.code || stored.created_at !== row.created_at ||
+            reserved?.specimen_id !== item.id || reserved.reserved_at !== row.created_at) fail();
+        seenSpecimens.add(item.id);
       }
     } else {
       const targets = items.map(item => item.specimen_id);
@@ -64,7 +75,13 @@ function checkBatchReceipts(db, label) {
           !isDeepStrictEqual(targets, [...targets].sort())) fail();
       for (const item of items) {
         const stored = event.get(item.id);
-        if (!stored || stored.specimen_id !== item.specimen_id || !bulkKinds.has(stored.kind)) fail();
+        // Original bulk events are immutable; unlike mutable specimens their
+        // complete normalized request is still reconstructible from each row.
+        if (seenEvents.has(item.id) || !stored || stored.specimen_id !== item.specimen_id ||
+            !isBulkEventKind(stored.kind) || stored.created_at !== row.created_at ||
+            stored.supersedes_id !== null || stored.voided !== 0 ||
+            createHash("sha256").update(JSON.stringify(bulkEventCanonical(targets,stored))).digest("hex") !== row.request_digest) fail();
+        seenEvents.add(item.id);
       }
     }
   }
@@ -73,7 +90,7 @@ function checkBatchReceipts(db, label) {
 // A single snapshot can be structurally valid but still omit newer commits.
 export function validateBackup(db) {
   const expected = expectedRecoverySchema();
-  try { checkDatabase(db, objects(expected), "Backup"); }
+  try { checkDatabase(db, recoverySchema(expected), "Backup"); }
   finally { expected.close(); }
 }
 
@@ -82,7 +99,7 @@ function identifier(name) {
 }
 
 function rows(db, table, keys) {
-  const statement = db.prepare("SELECT * FROM " + identifier(table) +
+  const statement = db.prepare("SELECT * FROM main." + identifier(table) +
     " ORDER BY " + keys.map(key => identifier(key) + " COLLATE BINARY").join(","));
   statement.setReadBigInts(true);
   return statement.iterate();
@@ -108,13 +125,13 @@ function sameRows(reference, candidate, table, keys) {
 export function verifyRecovery(reference, candidate) {
   const expected = expectedRecoverySchema();
   try {
-    const schema = objects(expected);
+    const schema = recoverySchema(expected);
     checkDatabase(reference, schema, "Riferimento");
     checkDatabase(candidate, schema, "Candidato");
     const differences = [];
     for (const { name } of schema.filter(object => object.type === "table")) {
       if (name === "owner_sessions") {
-        if (candidate.prepare("SELECT 1 FROM owner_sessions LIMIT 1").get()) differences.push(name);
+        if (candidate.prepare("SELECT 1 FROM main.owner_sessions LIMIT 1").get()) differences.push(name);
         continue;
       }
       const keys = expected.prepare("PRAGMA table_info(" + identifier(name) + ")").all()

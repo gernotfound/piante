@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, readFile, readdir, writeFile, symlink, unlink, link } from "node:fs/promises";
+import { mkdtemp, rm, readFile, readdir, writeFile, symlink, unlink, link, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -70,6 +70,10 @@ test("export: polling sul medesimo bookmark e download senza token, nessuna sovr
   await assert.rejects(restoreLocal(saved.folder),/EEXIST/);
   await writeFile(join(saved.folder,"manifest.json"),JSON.stringify({...saved.manifest,migrationSetSha256:"0".repeat(64)}));
   await assert.rejects(restoreLocal(saved.folder),/Migration set diverso/);
+  await writeFile(join(saved.folder,"manifest.json"),JSON.stringify({...saved.manifest,bookmark:""}));
+  await assert.rejects(restoreLocal(saved.folder),/Manifest non valido/);
+  await writeFile(join(saved.folder,"manifest.json"),JSON.stringify({...saved.manifest,capturedAt:"2020-01-01T00:00:00.000Z"}));
+  await assert.rejects(restoreLocal(saved.folder),/Manifest non valido/);
   await writeFile(join(saved.folder,"manifest.json"),JSON.stringify(saved.manifest));
   await writeFile(join(saved.folder,"backup.sql"),dump+"\n");
   await assert.rejects(restoreLocal(saved.folder),/Dump alterato/);
@@ -125,4 +129,22 @@ test("import: rifiuta link e SQL che tenta di accedere a un altro database",asyn
     throw error;
   }
   await assert.rejects(restoreLocal(saved.folder),/ELOOP|File backup non regolare/);
+});
+
+
+test("import: rifiuta schema temporaneo e non lascia un risultato incompleto",async t=>{
+  const root=await mkdtemp(join(tmpdir(),"piantee-import-temp-"));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const saved=await saveBackup(root,{...opts,fetcher:async(input)=>String(input)===url?
+    new Response("CREATE TEMP TABLE specimens(id TEXT);"):json(result("complete"))});
+  await assert.rejects(restoreLocal(saved.folder),/authoriz|not authorized/i);
+  assert.deepEqual((await readdir(saved.folder)).sort(),["backup.sql","manifest.json"]);
+});
+
+test("export: rifiuta una directory condivisa prima di chiamare Cloudflare",async t=>{
+  if(process.platform==="win32")return t.skip("POSIX mode; Windows ACL is an operational prerequisite");
+  const root=await mkdtemp(join(tmpdir(),"piantee-export-shared-"));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  await chmod(root,0o755);
+  await assert.rejects(saveBackup(root,{...opts,fetcher:async()=>assert.fail("Non contattare Cloudflare")}),/Directory non riservata/);
 });

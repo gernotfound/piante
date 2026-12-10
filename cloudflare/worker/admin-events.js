@@ -4,6 +4,7 @@ import { Invalid, NotFound, respond, checkKeys, ident, text, parseDate, parseBod
 import { batchQuantity,commitCultivationBatch } from "./admin-batch.js";
 const BATCH_ROUTE="/api/v1/admin/cultivation-events/batch";
 const BULK_KINDS=new Set(["watering","fertilization","pruning","treatment","pollination"]);
+export function isBulkEventKind(kind){return BULK_KINDS.has(kind);}
 const ROUTE=/^\/api\/v1\/admin\/specimens\/([A-Za-z0-9_-]{1,96})\/cultivation-events$/;
 const RULES={
   "acquisition": [
@@ -90,6 +91,12 @@ function eventFields(content){
   result.note=Object.hasOwn(content,"note")?text(content.note,10000):null;
   return result;
 }
+// The immutable receipt digest commits to this exact key order. Recovery
+// reconstructs it from the original stored event, not a later correction.
+export function bulkEventCanonical(targets,fields){
+  return {targets,kind:fields.kind,event_on:fields.event_on,
+    ...Object.fromEntries(FIELDS.map(key=>[key,fields[key]])),note:fields.note};
+}
 function encode(row){
   return btoa(JSON.stringify([row.event_on,row.created_at,row.id])).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
 }
@@ -139,9 +146,9 @@ async function createBatch(db,data,now){
   const {specimen_ids:raw,...content}=identity.content;
   if(!Array.isArray(raw))throw new Invalid();
   const quantity=batchQuantity(raw.length),targets=raw.map(ident).sort();
-  if(new Set(targets).size!==quantity||!BULK_KINDS.has(content.kind))throw new Invalid();
+  if(new Set(targets).size!==quantity||!isBulkEventKind(content.kind))throw new Invalid();
   const fields=eventFields(content);
-  return commitCultivationBatch(db,{id:identity.id,kind:"events",canonical:{targets,...fields},quantity,targets,now,build:()=>{
+  return commitCultivationBatch(db,{id:identity.id,kind:"events",canonical:bulkEventCanonical(targets,fields),quantity,targets,now,build:()=>{
     const items=[],statements=[];
     for(const specimen_id of targets){
       const id=crypto.randomUUID(),expected={specimen_id,...fields};
