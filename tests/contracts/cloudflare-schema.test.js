@@ -297,7 +297,7 @@ test("migration 0008 conserva profili, mesi, alias, codici e pubblicazioni già 
     assert.deepEqual(tables.map(name=>db.prepare("SELECT * FROM "+name).all()),before);
     for(const [index,name] of ["taxa","cultivars"].entries()){
       const current=db.prepare("SELECT * FROM "+name).all();
-      assert.deepEqual(current.map(row=>Object.fromEntries(Object.keys(profiles[index][0]).map(key=>[key,row[key]]))),profiles[index]);
+      assert.deepEqual(current.map(row=>Object.fromEntries(Object.keys(profiles[index][0]).map(key=>[key,row[key]]))),profiles[index].map(row=>({...row})));
     }
     const after=db.prepare("SELECT * FROM public_catalog").get();
     for(const [key,value] of Object.entries(oldPublic))assert.equal(after[key],value,key);
