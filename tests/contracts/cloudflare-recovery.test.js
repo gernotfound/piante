@@ -7,7 +7,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync, backup } from "node:sqlite";
-import { expectedRecoverySchema, verifyRecovery, validateBackup } from "../../scripts/verify-d1-recovery.mjs";
+import { sqlTokens } from "../../scripts/d1-schema-tokens.mjs";
+import { expectedRecoverySchema, verifyRecovery, validateBackup, recoverySchema } from "../../scripts/verify-d1-recovery.mjs";
 
 const now = "2026-12-01T10:00:00Z";
 const p1="10000000-0000-4000-8000-000000000001", p2="10000000-0000-4000-8000-000000000002";
@@ -164,5 +165,33 @@ test("recovery: due ricevute non possono rivendicare gli stessi esemplari",()=>{
     const receipt=JSON.parse(row.receipt_json);receipt.id=b2;
     db.prepare("INSERT INTO cultivation_batches VALUES (?,?,?,?,?)").run(b2,row.kind,row.request_digest,JSON.stringify(receipt),row.created_at);
     assert.throws(()=>validateBackup(db),/ricevuta batch non coerente/);
+  }finally{db.close();}
+});
+
+
+test("recovery: layout SQL del D1 non cambia il contratto, ma letterali e operatori sì",()=>{
+  const reference=expectedRecoverySchema(), candidate=expectedRecoverySchema();
+  try{
+    const original=candidate.prepare("SELECT sql FROM sqlite_schema WHERE name='cultivation_events_no_replace'").get().sql;
+    candidate.exec("DROP TRIGGER cultivation_events_no_replace");
+    candidate.exec(original.replace(/\r?\n/g," "));
+    assert.deepEqual(verifyRecovery(reference,candidate),[]);
+    candidate.exec("DROP TRIGGER cultivation_events_no_replace");
+    candidate.exec(original.replace("'Historical registration conflict'","'Historical  registration conflict'"));
+    assert.throws(()=>validateBackup(candidate),/schema diverso/);
+    assert.notDeepEqual(sqlTokens("a >= 1"),sqlTokens("a > = 1"));
+    assert.notDeepEqual(sqlTokens("SELECT 'x y'"),sqlTokens("SELECT 'xy'"));
+    assert.notDeepEqual(sqlTokens("SELECT X'1234'"),sqlTokens("SELECT X '1234'"));
+    assert.notDeepEqual(sqlTokens("SELECT 1.25"),sqlTokens("SELECT 1 . 25"));
+    assert.deepEqual(sqlTokens("SELECT /* note */ 'a--b'"),sqlTokens("SELECT 'a--b' -- comment"));
+  }finally{reference.close();candidate.close();}
+});
+
+test("recovery: impronta schema atteso confrontabile con il read-back provider",t=>{
+  const db=expectedRecoverySchema();
+  try{
+    const schema=recoverySchema(db);
+    assert.ok(schema.length>0);
+    t.diagnostic("Recovery schema SHA-256: "+createHash("sha256").update(JSON.stringify(schema)).digest("hex"));
   }finally{db.close();}
 });

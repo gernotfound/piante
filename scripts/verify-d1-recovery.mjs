@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 import { invalidHistory } from "./verify-d1-history.mjs";
+import { normalizedSchema } from "./d1-schema-tokens.mjs";
 import { bulkEventCanonical, isBulkEventKind } from "../cloudflare/worker/admin-events.js";
 
 class RecoveryError extends Error {}
@@ -24,15 +25,15 @@ export function expectedRecoverySchema() {
   }
 }
 
-function objects(db) {
-  return db.prepare("SELECT type,name,tbl_name,sql FROM main.sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name").all();
+export function recoverySchema(db) {
+  return normalizedSchema(db.prepare("SELECT type,name,tbl_name,sql FROM main.sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name").all());
 }
 
 function checkDatabase(db, expected, label) {
   // No temporary or attached schema may shadow the tables being verified.
   if (db.prepare("PRAGMA database_list").all().some(row => !["main", "temp"].includes(row.name)) ||
       db.prepare("SELECT 1 FROM temp.sqlite_schema LIMIT 1").get()) throw new RecoveryError(label + ": schema temporaneo o allegato non consentito");
-  if (!isDeepStrictEqual(objects(db), expected)) throw new RecoveryError(label + ": schema diverso dalle migration");
+  if (!isDeepStrictEqual(recoverySchema(db), expected)) throw new RecoveryError(label + ": schema diverso dalle migration");
   const integrity = db.prepare("PRAGMA main.integrity_check").all();
   if (integrity.length !== 1 || integrity[0].integrity_check !== "ok") throw new RecoveryError(label + ": integrità non verificata");
   if (db.prepare("PRAGMA main.foreign_key_check").get()) throw new RecoveryError(label + ": chiavi esterne non valide");
@@ -89,7 +90,7 @@ function checkBatchReceipts(db, label) {
 // A single snapshot can be structurally valid but still omit newer commits.
 export function validateBackup(db) {
   const expected = expectedRecoverySchema();
-  try { checkDatabase(db, objects(expected), "Backup"); }
+  try { checkDatabase(db, recoverySchema(expected), "Backup"); }
   finally { expected.close(); }
 }
 
@@ -124,7 +125,7 @@ function sameRows(reference, candidate, table, keys) {
 export function verifyRecovery(reference, candidate) {
   const expected = expectedRecoverySchema();
   try {
-    const schema = objects(expected);
+    const schema = recoverySchema(expected);
     checkDatabase(reference, schema, "Riferimento");
     checkDatabase(candidate, schema, "Candidato");
     const differences = [];
