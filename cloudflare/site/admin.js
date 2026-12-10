@@ -628,7 +628,7 @@ $("logout").addEventListener("click", async () => {
   syncInventoryInteraction();
   try {
     const data = await api("/api/auth/logout", { method: "POST" });
-    // The local cookie has already been cleared by the Worker at this point.
+    // The Worker confirms revocation before clearing the cookie.
     authenticated = false;
     owner.hidden = true;
     recovery.hidden = true;

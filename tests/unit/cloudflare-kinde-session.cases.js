@@ -191,3 +191,94 @@ test("Kinde: i log applicativi del callback contengono solo categorie di errore"
     [{event:"piantee_kinde_callback_rejected",reason:"token_fetch_exception"}]
   ]);
 });
+
+test("Kinde: logout concorrente e idempotente, copie revocate e sessioni indipendenti", async t => {
+  const f = await fixture(t);
+  const issue = async () => {
+    const response = await f.finish(await f.start());
+    assert.equal(response.status,303);
+    return response.headers.getSetCookie().find(c=>c.startsWith("__Host-piantee_session=")).split(";")[0];
+  };
+  const first = await issue(), second = await issue();
+  assert.notEqual(first,second);
+  const check = cookie => f.dispatch("/api/v1/admin/session",{headers:{Cookie:cookie}});
+  const logout = cookie => f.dispatch("/api/auth/logout",{method:"POST",headers:{Cookie:cookie,Origin:SITE}});
+  assert.equal((await check(first)).status,200);
+  assert.equal((await check(second)).status,200);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM owner_sessions").get().n,2);
+  assert.equal((await logout(first+"; "+second)).status,400);
+  assert.equal((await check(first)).status,200);
+  const results = await Promise.all([logout(first),logout(first)]);
+  assert.ok(results.every(response=>response.status===200));
+  assert.equal((await check(first)).status,403);
+  assert.equal((await check(second)).status,200);
+  const replay = await f.dispatch("/api/v1/admin/taxa",{method:"POST",headers:{Cookie:first,Origin:SITE,"Content-Type":"application/json"},body:JSON.stringify({name:"Replay"})});
+  assert.equal(replay.status,403);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM taxa").get().n,0);
+  assert.equal((await logout(first)).status,200);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM owner_sessions").get().n,1);
+});
+
+test("Kinde: D1 indisponibile non autorizza, non conferma logout e non emette cookie", async t => {
+  const f = await fixture(t);
+  const original = f.env.DB;
+  const issued = await f.finish(await f.start());
+  const cookie = issued.headers.getSetCookie().find(c=>c.startsWith("__Host-piantee_session=")).split(";")[0];
+  const check = () => f.dispatch("/api/v1/admin/session",{headers:{Cookie:cookie}});
+  const logout = () => f.dispatch("/api/auth/logout",{method:"POST",headers:{Cookie:cookie,Origin:SITE}});
+  f.env.DB = {prepare(){throw new Error("PRIVATE_DB_ERROR");}};
+  const blocked = await check();
+  assert.equal(blocked.status,503);
+  assert.deepEqual(await blocked.json(),{error:{code:"service_unavailable"}});
+  const failed = await logout();
+  assert.equal(failed.status,503);
+  assert.equal(failed.headers.has("Set-Cookie"),false);
+  const callback = await f.finish(await f.start());
+  assert.equal(callback.status,503);
+  assert.ok(!callback.headers.getSetCookie().some(c=>c.startsWith("__Host-piantee_session=")));
+  f.env.DB = original;
+  assert.equal((await check()).status,200);
+  assert.equal((await logout()).status,200);
+  assert.equal((await check()).status,403);
+});
+
+test("Kinde: nuovo login nello stesso browser revoca la sessione sostituita e pulisce le scadute", async t => {
+  const f = await fixture(t);
+  const first = await f.finish(await f.start());
+  const old = first.headers.getSetCookie().find(c=>c.startsWith("__Host-piantee_session=")).split(";")[0];
+  f.sql.prepare("INSERT INTO owner_sessions(session_hash,expires_at) VALUES (?,?)").run("f".repeat(64),1);
+  const flow = await f.start();
+  const response = await f.dispatch("/api/auth/callback?code=valid_abc.123&state="+encodeURIComponent(f.state()),{headers:{Cookie:flow+"; "+old}});
+  assert.equal(response.status,303);
+  const fresh = response.headers.getSetCookie().find(c=>c.startsWith("__Host-piantee_session=")).split(";")[0];
+  assert.notEqual(old,fresh);
+  const check = cookie => f.dispatch("/api/v1/admin/session",{headers:{Cookie:cookie}});
+  assert.equal((await check(old)).status,403);
+  assert.equal((await check(fresh)).status,200);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM owner_sessions").get().n,1);
+});
+
+test("Kinde: perdita della ricevuta di revoca non rende riutilizzabile una sessione", async t => {
+  const f = await fixture(t);
+  const response = await f.finish(await f.start());
+  const cookie = response.headers.getSetCookie().find(c=>c.startsWith("__Host-piantee_session=")).split(";")[0];
+  const db = f.env.DB;
+  f.env.DB = {prepare(sql) {
+    const statement = db.prepare(sql);
+    return {bind(...args) {
+      const bound = statement.bind(...args);
+      if (sql.startsWith("DELETE FROM owner_sessions")) return {async run() {
+        await bound.run();
+        throw new Error("synthetic response lost after commit");
+      }};
+      return bound;
+    }};
+  }};
+  const logout = () => f.dispatch("/api/auth/logout",{method:"POST",headers:{Cookie:cookie,Origin:SITE}});
+  const ambiguous = await logout();
+  assert.equal(ambiguous.status,503);
+  assert.equal(ambiguous.headers.has("Set-Cookie"),false);
+  assert.equal((await f.dispatch("/api/v1/admin/session",{headers:{Cookie:cookie}})).status,403);
+  f.env.DB = db;
+  assert.equal((await logout()).status,200);
+});

@@ -128,3 +128,20 @@ test("workerd: login Kinde mockato con verifica firma e limite risposta token re
   assert.equal((await get(worker, "/api/v1/admin/session",
     { headers: { Cookie: renewedCookie } })).status, 200);
 });
+
+test("workerd + D1: revoca atomica, doppio logout e registro indisponibile",async t=>{
+  const {worker,db}=await setup(t,{owner:true});
+  const first=await ownerSessionCookie(db),other=await ownerSessionCookie(db);
+  const check=Cookie=>get(worker,"/api/v1/admin/session",{headers:{Cookie}});
+  const logout=Cookie=>get(worker,"/api/auth/logout",{method:"POST",headers:{Cookie,Origin:"https://piantee.example.test"}});
+  const results=await Promise.all([logout(first),logout(first)]);
+  assert.ok(results.every(x=>x.status===200));
+  assert.equal((await check(first)).status,403);
+  assert.equal((await check(other)).status,200);
+  await db.prepare("DROP TABLE owner_sessions").run();
+  assert.equal((await check(other)).status,503);
+  const failed=await logout(other);
+  assert.equal(failed.status,503);
+  assert.equal(failed.headers.getSetCookie().length,0);
+  assert.equal((await get(worker,"/api/v1/catalog")).status,200);
+});
