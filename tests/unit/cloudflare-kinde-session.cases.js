@@ -282,3 +282,27 @@ test("Kinde: perdita della ricevuta di revoca non rende riutilizzabile una sessi
   f.env.DB = db;
   assert.equal((await logout()).status,200);
 });
+
+test("Kinde: una registrazione fallita non revoca la sessione precedente",async t=>{
+  const f=await fixture(t);
+  const oldResponse=await f.finish(await f.start());
+  const old=oldResponse.headers.getSetCookie().find(c=>c.startsWith("__Host-piantee_session=")).split(";")[0];
+  f.sql.exec("CREATE TRIGGER synthetic_insert_failure BEFORE INSERT ON owner_sessions BEGIN SELECT RAISE(ABORT,'synthetic failure'); END;");
+  const flow=await f.start();
+  const rejected=await f.dispatch("/api/auth/callback?code=valid_abc.123&state="+encodeURIComponent(f.state()),{headers:{Cookie:flow+"; "+old}});
+  assert.equal(rejected.status,503);
+  assert.ok(!rejected.headers.getSetCookie().some(c=>c.startsWith("__Host-piantee_session=")));
+  assert.equal((await f.dispatch("/api/v1/admin/session",{headers:{Cookie:old}})).status,200);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM owner_sessions").get().n,1);
+});
+
+test("Kinde: cookie anonimo o non verificabile non consuma il registro D1",async t=>{
+  const f=await fixture(t);
+  let queries=0;
+  f.env.DB={prepare(){queries++;throw new Error("unexpected database access");}};
+  for(const headers of [{},{Cookie:"__Host-piantee_session=forged"}]){
+    assert.equal((await f.dispatch("/api/v1/admin/session",{headers})).status,403);
+    assert.equal((await f.dispatch("/api/v1/admin/specimens",{headers})).status,403);
+  }
+  assert.equal(queries,0);
+});
