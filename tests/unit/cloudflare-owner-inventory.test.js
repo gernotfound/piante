@@ -11,7 +11,8 @@ const schema = readFileSync(new URL("../../cloudflare/migrations/0001_initial.sq
   readFileSync(new URL("../../cloudflare/migrations/0005_cultivation_events.sql", import.meta.url), "utf8") + "\n" +
   readFileSync(new URL("../../cloudflare/migrations/0006_specimen_inventory_state.sql", import.meta.url), "utf8") + "\n" +
   readFileSync(new URL("../../cloudflare/migrations/0007_cultivation_batches.sql", import.meta.url), "utf8") + "\n" +
-  readFileSync(new URL("../../cloudflare/migrations/0008_public_botanical_profiles.sql", import.meta.url), "utf8");
+  readFileSync(new URL("../../cloudflare/migrations/0008_public_botanical_profiles.sql", import.meta.url), "utf8") + "\n" +
+  readFileSync(new URL("../../cloudflare/migrations/0009_owner_sessions.sql", import.meta.url), "utf8");
 const ISSUER = "https://piantee-owner-tests.kinde.com";
 const OWNER = "kp_owner_7335d41761da459d899c0a01c76a2f94";
 const SITE = "https://piantee.example.test";
@@ -68,13 +69,18 @@ function seed(sql) {
   }
 }
 
-async function accessFixture() {
+async function accessFixture(sql) {
   const env = { KINDE_ISSUER: ISSUER, KINDE_SITE_ORIGIN: SITE,
     KINDE_CLIENT_ID: "piantee_owner_client", KINDE_CLIENT_SECRET: "synthetic-client-secret",
     KINDE_OWNER_SUB: OWNER, KINDE_SESSION_KEY: SECRET };
   async function jwt(changes = {}) {
     const now = Math.floor(Date.now() / 1000);
-    const payload = { purpose: "session", sub: OWNER, iat: now - 1, exp: now + 600, ...changes };
+    const id = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+    const payload = { purpose: "session", sub: OWNER, iat: now - 1, exp: now + 600, id, ...changes };
+    if (sql && Object.keys(changes).length === 0) {
+      const hash = Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(id))).toString("hex");
+      sql.prepare("INSERT INTO owner_sessions(session_hash,expires_at) VALUES (?,?)").run(hash,payload.exp);
+    }
     const value = Buffer.from(JSON.stringify(payload)).toString("base64url");
     const key = await crypto.subtle.importKey("raw", Buffer.from(SECRET, "base64url"),
       { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -94,7 +100,7 @@ test("proprietario unico: inventario privato e profili restano chiusi senza sess
   const { sql, db, close } = newDatabase();
   t.after(close);
   seed(sql);
-  const f = await accessFixture();
+  const f = await accessFixture(sql);
   for (const path of [
     "/api/v1/admin/specimens", "/api/v1/admin/specimens/plant-0",
     "/api/v1/admin/taxa", "/api/v1/admin/taxa/tax-1"
@@ -110,11 +116,11 @@ test("proprietario unico: inventario privato e profili restano chiusi senza sess
   assert.equal(JSON.stringify(publicCatalog.body).includes("LOTTO_PRIVATO"), false);
 });
 
-test("sessione firmata del solo owner abilita lettura privata senza account D1", async t => {
+test("sessione firmata e registrata del solo owner abilita lettura privata senza tabella utenti", async t => {
   const { sql, db, close } = newDatabase();
   t.after(close);
   seed(sql);
-  const f = await accessFixture();
+  const f = await accessFixture(sql);
   const token = await f.jwt();
   const list = await call("/api/v1/admin/specimens?limit=2", { DB: db, ...f.env }, token);
   assert.equal(list.status, 200);
@@ -162,7 +168,7 @@ test("solo il proprietario configurato: altra identità, servizio assente e bypa
   const { sql, db, close } = newDatabase();
   t.after(close);
   seed(sql);
-  const f = await accessFixture();
+  const f = await accessFixture(sql);
   const token = await f.jwt();
   assert.equal((await call("/api/v1/admin/specimens", { DB: db, ...f.env,
     KINDE_OWNER_SUB: "kp_different_owner_7335d417" }, token)).status, 403);
@@ -181,7 +187,7 @@ test("endpoint privati: parametri doppi, cursori malevoli, path e metodi respint
   const { sql, db, close } = newDatabase();
   t.after(close);
   seed(sql);
-  const f = await accessFixture();
+  const f = await accessFixture(sql);
   const token = await f.jwt();
   const invalid = [
     "/api/v1/admin/specimens?limit=0",
@@ -207,13 +213,17 @@ test("endpoint privati: parametri doppi, cursori malevoli, path e metodi respint
 });
 
 test("query D1 rotta: risposta opaca senza esporre errori o dati", async t => {
-  const f = await accessFixture();
+  const { sql, db, close } = newDatabase();
+  t.after(close);
+  const f = await accessFixture(sql);
   const token = await f.jwt();
   const failing = { prepare() { throw new Error("SECRETS_ARE_PRIVATE"); } };
   const response = await call("/api/v1/admin/specimens", { DB: failing, ...f.env }, token);
   assert.equal(response.status, 503);
   assert.equal(JSON.stringify(response.body).includes("SECRETS_ARE_PRIVATE"), false);
-  const corrupt = { prepare() { return { bind() { return { all: async () => ({
+  const corrupt = { prepare(query) {
+    if (query.startsWith("SELECT expires_at FROM owner_sessions")) return db.prepare(query);
+    return { bind() { return { all: async () => ({
     success: true, results: [{ id: "plant-0", version: 0, updated_at: "invalid", internal_notes: "SECRET" }]
   }) }; } }; } };
   const response2 = await call("/api/v1/admin/taxa", { DB: corrupt, ...f.env }, token);

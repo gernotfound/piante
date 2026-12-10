@@ -4,7 +4,7 @@ import { setup, get, ownerSessionCookie } from "./support.js";
 
 test("workerd + D1: API scrittura owner, CAS, trigger pubblicazione, rollback su FK",async t=>{
   const {worker,db}=await setup(t,{owner:true});
-  const cookie=await ownerSessionCookie();
+  const cookie=await ownerSessionCookie(db);
   const post=async(method,path,data,withSession=true)=>{
     const response=await worker.dispatchFetch("https://piantee.example.test"+path,{
       method,headers:{"Content-Type":"application/json",Origin:"https://piantee.example.test",
@@ -55,7 +55,7 @@ test("workerd + D1: API scrittura owner, CAS, trigger pubblicazione, rollback su
 
 test("workerd + D1: retry di creazioni con UUID non duplica codici o diario",async t=>{
   const {worker,db}=await setup(t,{owner:true});
-  const cookie=await ownerSessionCookie(),base="/api/v1/admin/";
+  const cookie=await ownerSessionCookie(db),base="/api/v1/admin/";
   const write=async(path,data)=>{
     const response=await get(worker,path,{method:"POST",headers:{
       Cookie:cookie,Origin:"https://piantee.example.test","Content-Type":"application/json"
@@ -88,7 +88,7 @@ test("workerd + D1: retry di creazioni con UUID non duplica codici o diario",asy
 
 test("workerd + D1: pubblicazione e ritiro concorrenti hanno una sola ricevuta valida per versione",async t=>{
   const {worker,db}=await setup(t,{owner:true});
-  const cookie=await ownerSessionCookie();
+  const cookie=await ownerSessionCookie(db);
   const base="/api/v1/admin/";
   const write=(method,path,data)=>get(worker,path,{method,headers:{
     Cookie:cookie,Origin:"https://piantee.example.test","Content-Type":"application/json"
@@ -119,7 +119,7 @@ test("workerd + D1: pubblicazione e ritiro concorrenti hanno una sola ricevuta v
 
 test("workerd + D1: il ritiro aggiorna il timestamp senza rompere CAS o paginazione",async t=>{
   const {worker,db}=await setup(t,{owner:true});
-  const cookie=await ownerSessionCookie();
+  const cookie=await ownerSessionCookie(db);
   const base="/api/v1/admin/";
   const write=(method,path,data)=>get(worker,path,{method,headers:{
     Cookie:cookie,Origin:"https://piantee.example.test","Content-Type":"application/json"
@@ -151,7 +151,7 @@ test("workerd + D1: il ritiro aggiorna il timestamp senza rompere CAS o paginazi
 
 test("workerd + D1: misurazioni datate, retry identico e privacy",async t=>{
   const {worker,db}=await setup(t,{owner:true});
-  const cookie=await ownerSessionCookie(),base="/api/v1/admin/";
+  const cookie=await ownerSessionCookie(db),base="/api/v1/admin/";
   const write=(path,data,headers={})=>get(worker,path,{method:"POST",headers:{
     Cookie:cookie,Origin:"https://piantee.example.test","Content-Type":"application/json",...headers
   },body:JSON.stringify(data)});
@@ -206,8 +206,8 @@ test("workerd + D1: misurazioni datate, retry identico e privacy",async t=>{
 });
 
 test("workerd + D1: aggiornamenti concorrenti dei mesi rispettano il CAS e non ereditano",async t=>{
-  const {worker}=await setup(t,{owner:true});
-  const cookie=await ownerSessionCookie(),base="/api/v1/admin/";
+  const {worker,db}=await setup(t,{owner:true});
+  const cookie=await ownerSessionCookie(db),base="/api/v1/admin/";
   const call=(method,path,data)=>get(worker,path,{method,headers:{Cookie:cookie,Origin:"https://piantee.example.test","Content-Type":"application/json"},
     ...(data===undefined?{}:{body:JSON.stringify(data)})});
   const taxon=await call("POST",base+"taxa",{name:"Taxon di prova"});
@@ -227,8 +227,8 @@ test("workerd + D1: aggiornamenti concorrenti dei mesi rispettano il CAS e non e
 });
 
 test("workerd + D1: profili pubblici, filtro combinato, alias e cultivar indipendente",async t=>{
-  const {worker}=await setup(t,{owner:true});
-  const cookie=await ownerSessionCookie(),base="/api/v1/admin/";
+  const {worker,db}=await setup(t,{owner:true});
+  const cookie=await ownerSessionCookie(db),base="/api/v1/admin/";
   const call=(method,path,data)=>get(worker,path,{method,headers:{Cookie:cookie,Origin:"https://piantee.example.test","Content-Type":"application/json"},
     ...(data===undefined?{}:{body:JSON.stringify(data)})});
   const taxon=await call("POST",base+"taxa",{name:"Specie",catalog_class:"fruit_tropical",pot_suitability:"conditional"});
@@ -258,8 +258,8 @@ test("workerd + D1: profili pubblici, filtro combinato, alias e cultivar indipen
 });
 
 test("workerd + D1: profilo completo multibyte e tutti gli alias/mesi in un batch",async t=>{
-  const {worker}=await setup(t,{owner:true});
-  const cookie=await ownerSessionCookie(),base="/api/v1/admin/";
+  const {worker,db}=await setup(t,{owner:true});
+  const cookie=await ownerSessionCookie(db),base="/api/v1/admin/";
   const call=(method,path,data)=>get(worker,path,{method,headers:{Cookie:cookie,Origin:"https://piantee.example.test","Content-Type":"application/json"},
     ...(data===undefined?{}:{body:JSON.stringify(data)})});
   const taxon=await call("POST",base+"taxa",{name:"Profilo completo"});

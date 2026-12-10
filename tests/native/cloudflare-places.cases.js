@@ -4,7 +4,7 @@ import { setup,get,ownerSessionCookie } from "./support.js";
 
 test("workerd + D1: ubicazioni, contenitori condivisi, storico e isolamento owner",async t=>{
   const {worker,db}=await setup(t,{owner:true});
-  const cookie=await ownerSessionCookie(),base="/api/v1/admin/";
+  const cookie=await ownerSessionCookie(db),base="/api/v1/admin/";
   const read=path=>get(worker,base+path,{headers:{Cookie:cookie}});
   const write=(method,path,body,extra={})=>get(worker,base+path,{method,headers:{
     Cookie:cookie,Origin:"https://piantee.example.test","Content-Type":"application/json",...extra

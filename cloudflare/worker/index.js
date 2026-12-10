@@ -47,9 +47,10 @@ export default {
       if (path === "/api/v1/admin" || path.startsWith("/api/v1/admin/")) {
         // The origin validates the Kinde owner even on alternate routes.
         // All private data operations require verified Kinde owner session.
-        if (!(await verifyKindeOwner(request, env))) {
-          return failure(403, "forbidden");
-        }
+        let authorized;
+        try { authorized = await verifyKindeOwner(request, env); }
+        catch { return failure(503, "service_unavailable"); }
+        if (!authorized) return failure(403, "forbidden");
         if (path === OWNER_SESSION_PATH) {
           if (request.method !== "GET") return failure(405, "method_not_allowed",{Allow:"GET"});
           if (url.search) return failure(400,"invalid_request");

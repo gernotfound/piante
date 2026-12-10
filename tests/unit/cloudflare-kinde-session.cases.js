@@ -29,6 +29,8 @@ test("Kinde: ID token con kid che contiene due punti, PKCE, nonce e owner verifi
   assert.equal((await logout.json()).logoutUrl, ISSUER + "/logout?redirect=" +
     encodeURIComponent(SITE + "/"));
   assert.ok(logout.headers.getSetCookie().some(v => v.startsWith("__Host-piantee_session=;")));
+  assert.equal((await f.dispatch("/api/v1/admin/session", { headers: { Cookie: session } })).status, 403);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM owner_sessions").get().n, 0);
 });
 
 test("Kinde: sub diverso, email non verificata e nonce errato non creano sessioni", async t => {
@@ -109,7 +111,10 @@ test("Kinde: cookie firmati scaduti, origin alternativi e D1 assente restano chi
     const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(encoded));
     return "__Host-piantee_session=" + encoded + "." + Buffer.from(mac).toString("base64url");
   };
-  const good = { purpose: "session", sub: OWNER, iat: now - 2, exp: now + 600 };
+  const good = { purpose: "session", sub: OWNER, iat: now - 2, exp: now + 600,
+    id: Buffer.alloc(32, 19).toString("base64url") };
+  const hash = Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(good.id))).toString("hex");
+  f.sql.prepare("INSERT INTO owner_sessions(session_hash,expires_at) VALUES (?,?)").run(hash,good.exp);
   const valid = await makeCookie(good);
   const request = (cookie, site = SITE) => new Request(site + "/api/v1/admin/session",
     { headers: { Cookie: cookie } });
@@ -117,6 +122,9 @@ test("Kinde: cookie firmati scaduti, origin alternativi e D1 assente restano chi
   assert.equal((await f.dispatch("/api/v1/admin/session", { headers: { Cookie: valid } })).status, 200);
   for (const payload of [
     { ...good, purpose: "flow" },
+    { ...good, id: undefined },
+    { ...good, id: Buffer.alloc(32, 20).toString("base64url") },
+    { ...good, exp: good.exp + 1 },
     { ...good, sub: "kp_another_owner_1234" },
     { ...good, exp: now },
     // Dispatch uses the live clock, which can cross a one-second boundary after "now".
@@ -134,8 +142,9 @@ test("Kinde: cookie firmati scaduti, origin alternativi e D1 assente restano chi
   assert.equal(await verifyKindeOwner(request(valid, "https://preview.example.test"), f.env, now), false);
   assert.equal(await verifyKindeOwner(request(valid), { ...f.env,
     KINDE_SESSION_KEY: Buffer.alloc(32, 22).toString("base64url") }, now), false);
-  assert.equal((await f.dispatch("/api/v1/admin/specimens", { headers: { Cookie: valid } })).status, 503,
-    "A valid owner without a D1 binding must receive a failure, never an empty inventory");
+  assert.equal((await f.dispatch("/api/v1/admin/specimens", { headers: { Cookie: valid } }, { ...f.env, DB: undefined })).status, 503,
+    "A signed session without a D1 binding must receive a failure, never an empty inventory");
+  assert.equal((await f.dispatch("/api/v1/admin/session", { headers: { Cookie: valid } }, { ...f.env, DB: undefined })).status, 503);
   assert.equal((await f.dispatch("/api/v1/admin/specimens")).status, 403,
     "An unauthenticated caller must not reach D1");
 });

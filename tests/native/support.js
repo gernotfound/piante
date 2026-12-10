@@ -11,7 +11,8 @@ const schema = readFileSync(new URL("../../cloudflare/migrations/0001_initial.sq
   readFileSync(new URL("../../cloudflare/migrations/0005_cultivation_events.sql", import.meta.url), "utf8") + "\n" +
   readFileSync(new URL("../../cloudflare/migrations/0006_specimen_inventory_state.sql", import.meta.url), "utf8") + "\n" +
   readFileSync(new URL("../../cloudflare/migrations/0007_cultivation_batches.sql", import.meta.url), "utf8") + "\n" +
-  readFileSync(new URL("../../cloudflare/migrations/0008_public_botanical_profiles.sql", import.meta.url), "utf8");
+  readFileSync(new URL("../../cloudflare/migrations/0008_public_botanical_profiles.sql", import.meta.url), "utf8") + "\n" +
+  readFileSync(new URL("../../cloudflare/migrations/0009_owner_sessions.sql", import.meta.url), "utf8");
 const NOW = "2026-11-13T10:00:00.000Z";
 
 function simulator({ withDb = true, owner = false, fetchMock } = {}) {
@@ -46,7 +47,7 @@ export async function setup(t, { withDb = true, owner = false, fetchMock } = {})
     .filter(line => !line.trimStart().startsWith("--")).join("\n");
   const statements = executable.split(/(?=^(?:CREATE (?:TABLE|(?:UNIQUE )?INDEX|TRIGGER|VIEW)|ALTER TABLE|DROP VIEW)\b)/gm)
     .map(statement => statement.trim()).filter(Boolean);
-  assert.equal(statements.length, 63, "Review the loader when the migration set changes");
+  assert.equal(statements.length, 65, "Review the loader when the migration set changes");
   assert.ok(statements.every(statement => /^(?:CREATE (?:TABLE|(?:UNIQUE )?INDEX|TRIGGER|VIEW)|ALTER TABLE|DROP VIEW)\b/.test(statement)
     && statement.endsWith(";")), "Unexpected SQL in initial migration");
   const applied = await db.batch(statements.map(statement =>
@@ -61,10 +62,15 @@ export async function get(worker, path, init) {
   return { status: response.status, headers: response.headers, body: await response.json() };
 }
 
-export async function ownerSessionCookie() {
+export async function ownerSessionCookie(db) {
   const now = Math.floor(Date.now() / 1000);
+  const id = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+  const expires = now + 600;
+  const hash = Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(id))).toString("hex");
+  const registered = await db.prepare("INSERT INTO owner_sessions(session_hash,expires_at) VALUES (?,?)").bind(hash,expires).run();
+  assert.equal(registered.success,true);
   const payload = Buffer.from(JSON.stringify({ purpose: "session",
-    sub: "kp_native_owner12345", iat: now - 2, exp: now + 600 })).toString("base64url");
+    sub: "kp_native_owner12345", iat: now - 2, exp: expires, id })).toString("base64url");
   const key = await crypto.subtle.importKey("raw", Buffer.alloc(32, 13),
     { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
