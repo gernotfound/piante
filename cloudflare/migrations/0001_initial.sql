@@ -1,5 +1,4 @@
 -- Piantee Cloudflare Fresh Start: empty D1 schema v1.
--- No Firebase identifiers, rows, user accounts or legacy compatibility.
 -- D1 enforces foreign keys by default; all mutations are to use trusted Workers.
 
 CREATE TABLE taxa (

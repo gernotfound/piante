@@ -18,10 +18,13 @@ test("cf: worker Piantee, D1 separato e API sempre worker-first", () => {
   assert.match(cf, /DB: bindings\.d1\(\{ name: "piantee-db", id: "f85671bc-a83c-4319-aa0f-503d0a81f042" \}\)/);
   assert.match(cf, /workersDev: true/);
   assert.match(cf, /previewUrls: false/);
-  for (const name of ["KINDE_ISSUER", "KINDE_SITE_ORIGIN", "KINDE_CLIENT_ID", "KINDE_CLIENT_SECRET", "KINDE_OWNER_SUB", "KINDE_SESSION_KEY"]) {
+  const secrets = ["KINDE_ISSUER", "KINDE_SITE_ORIGIN", "KINDE_CLIENT_ID", "KINDE_CLIENT_SECRET", "KINDE_OWNER_SUB", "KINDE_SESSION_KEY"];
+  for (const name of secrets) {
     assert.match(cf, new RegExp(name + ": bindings\\.secret\\(\\)"));
   }
-  assert.doesNotMatch(cf, /firebase|thelogbook|service[_-]?account/i);
+  assert.deepEqual([...cf.matchAll(/^\s*(\w+): bindings\.\w+\(/gm)].map(match => match[1]).sort(),
+    ["DB", ...secrets].sort());
+  assert.doesNotMatch(cf, /thelogbook|service[_-]?account/i);
 });
 
 test("Vite usa solo la build pubblica e l'icona originali", () => {

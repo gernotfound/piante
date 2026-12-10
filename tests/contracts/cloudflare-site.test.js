@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync, mkdtempSync, rmSync, writeFileSync, mkdirSync, copyFileSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync, mkdtempSync, rmSync, writeFileSync, mkdirSync, copyFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
@@ -26,7 +26,7 @@ const SOURCES = {
 };
 const read = (path) => readFileSync(new URL("../../" + path, import.meta.url), "utf8");
 
-test("Cloudflare costruisce solo gli asset dichiarati, in directory indipendente da Firebase", () => {
+test("Cloudflare costruisce esclusivamente gli asset dichiarati", () => {
   const dir = mkdtempSync(join(tmpdir(), "piantee-cf-build-"));
   try {
     const output = join(dir, "public");
@@ -35,10 +35,7 @@ test("Cloudflare costruisce solo gli asset dichiarati, in directory indipendente
     for (const [asset, source] of Object.entries(SOURCES)) {
       assert.deepEqual(readFileSync(join(output, asset)), readFileSync(new URL(source, ROOT)));
     }
-    assert.equal(existsSync(join(output, "cloudflare", "worker", "index.js")), false);
-    assert.equal(existsSync(join(output, "src", "config.js")), false);
-    assert.equal(existsSync(join(output, "firebase.json")), false);
-    assert.equal(existsSync(join(output, "migrations")), false);
+    assert.deepEqual(readdirSync(output).sort(), Object.keys(SOURCES).sort());
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -61,7 +58,7 @@ test("l'elenco non cresce quando vengono aggiunti file non revisionati", async (
   } finally { rmSync(workspace, { recursive: true, force: true }); }
 });
 
-test("tutte le risorse statiche HTML hanno un asset pubblicato e non importano Firebase", () => {
+test("tutte le risorse statiche HTML hanno un asset pubblicato", () => {
   const html = read("cloudflare/site/index.html");
   const js = read("cloudflare/site/app.js");
   const css = read("cloudflare/site/styles.css");
@@ -86,7 +83,6 @@ test("tutte le risorse statiche HTML hanno un asset pubblicato e non importano F
   assert.ok(robots.includes("Sitemap: https://piantee.califano-ger.workers.dev/sitemap.xml"));
   assert.ok(sitemap.includes("<loc>https://piantee.califano-ger.workers.dev/</loc>"));
   assert.doesNotMatch(sitemap, /\/api\/|\/admin/);
-  assert.doesNotMatch(html + js, /firebase\/|firebaseapp|firebaseConfig/i);
   assert.deepEqual([...html.matchAll(/<script\b[^>]*src="([^"]+)"/g)].map(match => match[1]), ["/app.js"]);
   assert.match(html, /<script src="\/app\.js" type="module"><\/script>/);
   assert.doesNotMatch(html + js, /login|checkout|pagamento/i);
@@ -95,6 +91,24 @@ test("tutte le risorse statiche HTML hanno un asset pubblicato e non importano F
   assert.match(css, /prefers-reduced-motion/);
   assert.match(js, /\/api\/v1\/catalog/);
   assert.doesNotMatch(js, /innerHTML\s*=/);
+});
+
+test("i client caricano solo moduli JavaScript locali dichiarati", () => {
+  for (const [asset, source] of Object.entries(SOURCES)) {
+    if (!asset.endsWith(".js")) continue;
+    const js = read(source);
+    // Dynamic loading requires its own review; the current clients use static local modules.
+    assert.doesNotMatch(js, /\bimport\s*\(/);
+    for (const statement of js.matchAll(/^\s*import\s+([^;]+);/gm)) {
+      const match = /(?:^|\bfrom\s+)(["'])([^"']+)\1\s*$/.exec(statement[1]);
+      assert.ok(match, "Import non riconosciuto: " + asset);
+      const path = match[2];
+      assert.ok(path.startsWith("./") && Object.hasOwn(SOURCES, path.slice(2)) &&
+        path.endsWith(".js"), "Modulo non autorizzato: " + path);
+    }
+  }
+  const admin = read("cloudflare/site/admin.html");
+  assert.deepEqual([...admin.matchAll(/<script\b[^>]*src="([^"]+)"/g)].map(match => match[1]), ["/admin.js"]);
 });
 
 test("i moduli dei dettagli e scritture amministrative sono importati solo dall’entrypoint owner", () => {

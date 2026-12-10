@@ -1,17 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
 const ci = read("../../.github/workflows/ci.yml");
 const pkg = JSON.parse(read("../../package.json"));
 const depends = read("../../.github/dependabot.yml");
-test("Solo runtime Cloudflare e nessun workflow o dipendenza Firebase", () => {
-  assert.equal(Object.keys(pkg.devDependencies).some(name => name.includes("firebase")), false);
-  assert.ok(!existsSync(new URL("../../firebase.json", import.meta.url)));
-  assert.ok(!existsSync(new URL("../../firestore.rules", import.meta.url)));
-  assert.ok(!existsSync(new URL("../../.github/workflows/deploy-production.yml", import.meta.url)));
-  assert.ok(!existsSync(new URL("../../.github/workflows/deploy-firestore-rules.yml", import.meta.url)));
-  assert.doesNotMatch(ci, /firebase|firestore-rules|service.account|piantee\.web\.app/i);
+test("Solo toolchain, configurazioni e workflow autorizzati", () => {
+  assert.deepEqual(Object.keys(pkg.devDependencies).sort(), ["@cloudflare/vite-plugin", "cf", "playwright", "vite"]);
+  for (const key of ["dependencies", "optionalDependencies", "peerDependencies"]) {
+    assert.deepEqual(Object.keys(pkg[key] ?? {}), [], "Dipendenza runtime non prevista: " + key);
+  }
+  assert.deepEqual(readdirSync(new URL("../../.github/workflows/", import.meta.url)).sort(), ["ci.yml"]);
+  const configFiles = readdirSync(new URL("../../", import.meta.url), { withFileTypes: true })
+    .filter(entry => entry.isFile() && /\.(?:jsonc?|ya?ml|toml|rules|[cm]?js|ts)$/.test(entry.name)
+      && entry.name !== "package-lock.json")
+    .map(entry => entry.name).sort();
+  assert.deepEqual(configFiles, ["cloudflare.config.ts", "package.json", "vite.config.mjs"]);
+  assert.doesNotMatch(ci, /service[_-]?account/i);
 });
 test("CI Cloudflare richiede unit, browser, D1, packaging e CodeQL", () => {
   assert.match(ci, /name: Canonical Verification/);
