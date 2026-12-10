@@ -1,5 +1,6 @@
 // Worker-side API only. This module must never be copied into public static assets.
 import { verifyKindeOwner, handleKindeAuth } from "./kinde-auth.js";
+import { requestEnvironment } from "./request-database.js";
 import { InvalidAdminQuery, isAdminInventoryPath, readAdminInventory } from "./admin-inventory.js";
 import { adminMutation } from "./admin-writes.js";
 import { adminCultivation } from "./admin-cultivation.js";
@@ -38,6 +39,15 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
+
+    // The provider binding is independent of the D1 snapshot being restored.
+    // Any configured value closes the API; only removing the binding reopens it.
+    if (path === "/api" || path.startsWith("/api/")) {
+      if (env?.PIANTEE_RECOVERY_LOCK !== undefined) {
+        return failure(503, "maintenance", { "Retry-After": "60" });
+      }
+      env = requestEnvironment(env);
+    }
 
     const authResponse = await handleKindeAuth(request, env);
     if (authResponse) return authResponse;

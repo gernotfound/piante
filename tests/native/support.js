@@ -15,7 +15,7 @@ const schema = readFileSync(new URL("../../cloudflare/migrations/0001_initial.sq
   readFileSync(new URL("../../cloudflare/migrations/0009_owner_sessions.sql", import.meta.url), "utf8");
 const NOW = "2026-11-13T10:00:00.000Z";
 
-function simulator({ withDb = true, owner = false, fetchMock } = {}) {
+function simulator({ withDb = true, owner = false, fetchMock, recoveryLock } = {}) {
   return new Miniflare({
     scriptPath: workerPath,
     modules: true,
@@ -24,19 +24,22 @@ function simulator({ withDb = true, owner = false, fetchMock } = {}) {
     compatibilityDate: "2026-08-06",
     ...(fetchMock ? { fetchMock } : {}),
     ...(withDb ? { d1Databases: { DB: "00000000-0000-4000-8000-000000000047" } } : {}),
-    ...(owner ? { bindings: {
+    bindings: {
+      ...(recoveryLock !== undefined ? { PIANTEE_RECOVERY_LOCK: recoveryLock } : {}),
+      ...(owner ? {
       KINDE_ISSUER: "https://piantee-native.kinde.com",
       KINDE_SITE_ORIGIN: "https://piantee.example.test",
       KINDE_CLIENT_ID: "piantee-native",
       KINDE_CLIENT_SECRET: "synthetic-client-secret",
       KINDE_OWNER_SUB: "kp_native_owner12345",
       KINDE_SESSION_KEY: Buffer.alloc(32, 13).toString("base64url")
-    } } : {})
+      } : {})
+    }
   });
 }
 
-export async function setup(t, { withDb = true, owner = false, fetchMock } = {}) {
-  const worker = simulator({ withDb, owner, fetchMock });
+export async function setup(t, { withDb = true, owner = false, fetchMock, recoveryLock } = {}) {
+  const worker = simulator({ withDb, owner, fetchMock, recoveryLock });
   t.after(() => worker.dispose());
   if (!withDb) return { worker };
   const db = await worker.getD1Database("DB");

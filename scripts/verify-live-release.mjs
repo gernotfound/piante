@@ -28,6 +28,7 @@ async function api(path) {
 function assertBindings(version) {
   const bindings = version.resources?.bindings;
   assert.ok(Array.isArray(bindings), "Binding mancanti");
+  assert.ok(!bindings.some(b => b.name === "PIANTEE_RECOVERY_LOCK"), "Recovery attivo: pubblicazione vietata");
   assert.deepEqual(bindings.map(b => b.name).sort(), ["DB", ...secrets].sort());
   assert.equal(bindings.find(b => b.name === "DB").type, "d1");
   assert.equal(bindings.find(b => b.name === "DB").id, database);
