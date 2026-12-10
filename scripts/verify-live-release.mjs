@@ -83,6 +83,21 @@ async function smoke() {
   assert.equal(catalog.status, 200);
   const body = await catalog.json();
   assert.ok(Array.isArray(body.items));
+  const botanical = await fetch(origin + "/api/v1/catalog?limit=1&catalog_class=fruit&harvest_month=12&pot_suitability=conditional&q=Piantee", {
+    redirect: "error", cache: "no-store", signal: AbortSignal.timeout(20000)
+  });
+  assert.equal(botanical.status, 200, "Filtri botanici non disponibili");
+  const filtered = await botanical.json();
+  assert.ok(Array.isArray(filtered.items));
+  for (const item of filtered.items) {
+    assert.equal(item.pot_suitability, "conditional");
+    assert.ok(Array.isArray(item.harvest_months) && item.harvest_months.includes(12));
+  }
+  const invalidMonth = await fetch(origin + "/api/v1/catalog?harvest_month=13", {
+    redirect: "error", cache: "no-store", signal: AbortSignal.timeout(20000)
+  });
+  assert.equal(invalidMonth.status, 400);
+  assert.equal((await invalidMonth.json()).error?.code, "invalid_request");
   const privateSession = await fetch(origin + "/api/v1/admin/session", { redirect: "error", cache: "no-store", signal: AbortSignal.timeout(20000) });
   assert.equal(privateSession.status, 403);
   assert.equal((await privateSession.json()).error?.code, "forbidden");
