@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
-import { lstat, open, rm } from "node:fs/promises";
+import { lstat, open, rm, mkdtemp, link } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DatabaseSync, constants as sqlite } from "node:sqlite";
@@ -37,7 +37,11 @@ async function readBounded(path, maximum) {
   } finally { await file.close(); }
 }
 
-function restrictDump(action, arg1, arg2) {
+function restrictDump(action, arg1, arg2, databaseName) {
+  if (databaseName && databaseName !== "main") return sqlite.SQLITE_DENY;
+  if ([sqlite.SQLITE_CREATE_TEMP_INDEX, sqlite.SQLITE_CREATE_TEMP_TABLE, sqlite.SQLITE_CREATE_TEMP_TRIGGER,
+    sqlite.SQLITE_CREATE_TEMP_VIEW, sqlite.SQLITE_DROP_TEMP_INDEX, sqlite.SQLITE_DROP_TEMP_TABLE,
+    sqlite.SQLITE_DROP_TEMP_TRIGGER, sqlite.SQLITE_DROP_TEMP_VIEW].includes(action)) return sqlite.SQLITE_DENY;
   if (action === sqlite.SQLITE_ATTACH || action === sqlite.SQLITE_DETACH ||
       action === sqlite.SQLITE_CREATE_VTABLE || action === sqlite.SQLITE_DROP_VTABLE)
     return sqlite.SQLITE_DENY;
@@ -66,11 +70,15 @@ export async function restoreLocal(directory) {
   // Only a trusted provider dump is executable SQL. The digest checks accidental
   // corruption, not provenance or the safety of arbitrary SQL from third parties.
   const path=join(folder,"restored.sqlite");
-  const file=await open(path,"wx",0o600);
-  await file.close();
+  // Publish only a closed, validated database. An interruption during import
+  // must not leave a partially populated file under the final name.
+  const stage=await mkdtemp(join(folder,".restore-"));
+  const temporary=join(stage,"candidate.sqlite");
   let db;
   try {
-    db=new DatabaseSync(path,{enableForeignKeyConstraints:false,allowExtension:false});
+    const file=await open(temporary,"wx",0o600);
+    await file.close();
+    db=new DatabaseSync(temporary,{enableForeignKeyConstraints:false,allowExtension:false});
     db.exec("PRAGMA trusted_schema=OFF");
     db.setAuthorizer(restrictDump);
     try { db.exec(new TextDecoder("utf-8", {fatal:true}).decode(dump)); }
@@ -79,11 +87,13 @@ export async function restoreLocal(directory) {
     db.exec("PRAGMA foreign_keys=ON");
     validateBackup(db);
     db.close(); db=undefined;
+    const fileToSync=await open(temporary,"r+");
+    try { await fileToSync.sync(); } finally { await fileToSync.close(); }
+    // Same-directory hard link is exclusive; never replace an existing result.
+    await link(temporary,path);
     return path;
-  } catch(error) {
-    db?.close();
-    await rm(path,{force:true});
-    throw error;
+  } finally {
+    try { db?.close(); } finally { await rm(stage,{recursive:true,force:true}); }
   }
 }
 

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rm, stat, writeFile, open } from "node:fs/promises";
 import { join, relative, isAbsolute, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Readable, Transform } from "node:stream";
@@ -66,7 +66,9 @@ export async function privateRoot(directory) {
   const rel = relative(repo,root);
   requireValue(rel === ".." || rel.startsWith(".."+sep) || isAbsolute(rel),
     "Il backup non deve essere nel repository");
-  requireValue((await stat(root)).isDirectory(),"Directory non valida");
+  const info=await stat(root);
+  requireValue(info.isDirectory(),"Directory non valida");
+  requireValue(process.platform==="win32" || (info.mode & 0o077)===0,"Directory non riservata al proprietario");
   return root;
 }
 
@@ -95,11 +97,13 @@ export async function saveBackup(directory, options) {
     }),createWriteStream(file,{flags:"wx",mode:0o600}));
     const length = download.headers.get("Content-Length");
     requireValue(bytes>0 && (length===null || Number(length)===bytes),"Download incompleto");
+    const downloadedFile=await open(file,"r+");
+    try { await downloadedFile.sync(); } finally { await downloadedFile.close(); }
     const manifest={format:"piantee-d1-export-v1",databaseId:DATABASE_ID,
       bookmark:exported.bookmark,startedAt,capturedAt,compatibility:"d1",migrationSetSha256:migrationHash,
       byteLength:bytes,sha256:hash.digest("hex"),file:"backup.sql"};
     await writeFile(join(folder,"manifest.json"),JSON.stringify(manifest,null,2)+"\n",
-      {flag:"wx",mode:0o600});
+      {flag:"wx",mode:0o600,flush:true});
     return {folder,manifest};
   } catch (error) {
     // Only the newly allocated directory is ours. Never replace older copies.

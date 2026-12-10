@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setup, get, ownerSessionCookie } from "./support.js";
+import { expectedRecoverySchema, validateBackup } from "../../scripts/verify-d1-recovery.mjs";
 
 test("workerd + D1: ripristinare il registro può riattivare un cookie revocato; azzerarlo prima della riapertura", async t => {
   const {worker,db}=await setup(t,{owner:true});
@@ -95,4 +96,35 @@ test("workerd + D1: un callback o una scrittura sospesi non possono inviare una 
   assert.equal((await db.prepare("SELECT count(*) AS n FROM taxa").first()).n,0);
   const fresh=requestEnvironment({DB:db},()=>clock).DB;
   assert.equal((await fresh.prepare(sql).bind("fresh").run()).meta.changes,1);
+});
+
+
+test("workerd + D1: verifica offline del digest di eventi batch realmente prodotti dal Worker",async t=>{
+  const {worker,db}=await setup(t,{owner:true});
+  const Cookie=await ownerSessionCookie(db);
+  const write=(path,body)=>get(worker,"/api/v1/admin/"+path,{method:"POST",
+    headers:{Cookie,Origin:"https://piantee.example.test","Content-Type":"application/json"},body:JSON.stringify(body)});
+  const taxon=await write("taxa",{name:"Specie prova digest"});
+  assert.equal(taxon.status,201);
+  const plants=await write("specimens",{id:crypto.randomUUID(),quantity:2,taxon_id:taxon.body.id});
+  assert.equal(plants.status,201);
+  const batch=await write("cultivation-events/batch",{id:crypto.randomUUID(),kind:"watering",
+    event_on:"2026-12-10",water_l:1.75,note:"Prova sintetica",specimen_ids:plants.body.items.map(x=>x.id).reverse()});
+  assert.equal(batch.status,201);
+  const local=expectedRecoverySchema();
+  try{
+    for(const table of ["taxa","cultivation_batches","specimen_code_reservations","specimens","cultivation_events"]){
+      for(const row of (await db.prepare("SELECT * FROM "+table).all()).results){
+        const columns=Object.keys(row);
+        local.prepare("INSERT INTO "+table+"("+columns.join(",")+") VALUES ("+
+          columns.map(()=>"?").join(",")+")").run(...Object.values(row));
+      }
+    }
+    validateBackup(local);
+    const trigger=local.prepare("SELECT sql FROM sqlite_schema WHERE name='cultivation_events_no_update'").get().sql;
+    local.exec("DROP TRIGGER cultivation_events_no_update");
+    local.prepare("UPDATE cultivation_events SET water_l=2.5 WHERE id=?").run(batch.body.items[0].id);
+    local.exec(trigger);
+    assert.throws(()=>validateBackup(local),/ricevuta batch non coerente/);
+  }finally{local.close();}
 });
