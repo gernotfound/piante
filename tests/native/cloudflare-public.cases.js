@@ -172,9 +172,20 @@ test("workerd + D1: costo catalogo sintetico, alias e filtri combinati", async t
   assert.equal(liveContract.status,200);
   assert.deepEqual(liveContract.body,repeated);
   assert.equal(JSON.stringify(liveContract.body).includes("PRIVATE_BENCH"),false);
+  combined.set("q","Botanica");
+  assert.deepEqual((await page("single taxon name + filters",combined)).items,filtered.items);
+  combined.set("q","inesistente");
+  assert.deepEqual(await page("single absent term + filters",combined),{items:[],nextCursor:null});
+  const codeOnly = await page("code-only",new URLSearchParams({q:"#B00001"}));
+  assert.deepEqual(codeOnly.items.map(item=>item.code),["B00001"]);
   label = "categories";
   assert.deepEqual(await listCategories(measured),{categories:["Test"]});
   assert.ok(measurements.every(m=>m.binds<=100 && (m.rowsWritten===null || m.rowsWritten===0)));
+  // A generous row-read budget for the fixed fixture detects a return to per-specimen alias scans.
+  // No wall-clock threshold: runner load and production billing are separate concerns.
+  for (const m of measurements.filter(m=>m.scenario.includes("aliases") && m.scenario.includes("filters"))) {
+    assert.ok(Number.isInteger(m.rowsRead) && m.rowsRead < 20000, JSON.stringify(m));
+  }
   // Emulator timing and counters are diagnostic evidence, not a production CPU/price guarantee.
   t.diagnostic("CF07 synthetic: "+JSON.stringify({publications:400,privateSpecimens:100,taxa:20,aliasesPerTaxon:20,measurements}));
 });

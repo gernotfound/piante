@@ -45,7 +45,6 @@ function publicRow(row) {
 // Category is owner-declared; do not infer a fruiting plant from its name or habit.
 const FRUIT_PRIORITY_SQL = "CASE WHEN catalog_class IN ('fruit', 'fruit_citrus', 'fruit_tropical', 'fruit_mediterranean', 'fruit_temperate', 'fruit_berries') OR (catalog_class IS NULL AND category COLLATE NOCASE IN ('Fruttifere', 'Piante da frutto')) THEN 0 ELSE 1 END";
 const ORDER_SQL = "ORDER BY fruit_priority ASC, published_at DESC, id DESC LIMIT ?";
-const SEARCH_SQL = "(taxon_name LIKE ? ESCAPE '!' OR scientific_name LIKE ? ESCAPE '!' OR cultivar_name LIKE ? ESCAPE '!' OR code LIKE ? ESCAPE '!' OR taxon_name_key LIKE ? ESCAPE '!' OR cultivar_name_key LIKE ? ESCAPE '!' OR EXISTS (SELECT 1 FROM json_each(taxon_alias_keys) WHERE value LIKE ? ESCAPE '!'))";
 // Taxon name, normalized name and aliases are shared by all specimens of the
 // same taxon. Keep cultivar and code matching at the specimen level.
 const TAXON_SEARCH_SQL = "(taxon_name LIKE ? ESCAPE '!' OR scientific_name LIKE ? ESCAPE '!' OR taxon_name_key LIKE ? ESCAPE '!' OR EXISTS (SELECT 1 FROM json_each(taxon_alias_keys) WHERE value LIKE ? ESCAPE '!'))";
@@ -169,12 +168,13 @@ export async function listCatalog(db, { limit, cursor, q, category, pollination,
   const clauses = [];
   const binds = [];
   const search = [];
+  let codePattern = null;
   if (q) {
     const codeOnly = q.startsWith("#");
     const term = codeOnly ? q.slice(1) : q;
     if (!term) throw new InvalidInput("Invalid code search");
     if(codeOnly) {
-      search.push({ sql: CODE_SEARCH_SQL, binds: [literalLike(term)] });
+      codePattern = literalLike(term);
     } else {
       // Limit bound parameters below D1's 100-parameter ceiling, including filters and cursor.
       const tokens=term.split(/\s+/u);
@@ -186,8 +186,7 @@ export async function listCatalog(db, { limit, cursor, q, category, pollination,
         const key=literalLike(token.normalize("NFKC").toLocaleLowerCase("it"));
         const alias=aliasKey(token);
         const aliasPattern = alias ? literalLike(alias) : null;
-        search.push({ sql: SEARCH_SQL, binds: [pattern,pattern,pattern,pattern,key,key,aliasPattern],
-          taxonBinds: [pattern,pattern,key,aliasPattern], specimenBinds: [pattern,pattern,key] });
+        search.push({ taxonBinds: [pattern,pattern,key,aliasPattern], specimenBinds: [pattern,pattern,key] });
       }
     }
   }
@@ -223,7 +222,7 @@ export async function listCatalog(db, { limit, cursor, q, category, pollination,
     binds.push(cursor[0], cursor[0], cursor[1], cursor[1], cursor[2]);
   }
   let sql;
-  if (search.length > 2) {
+  if (search.length) {
     // taxa.name_key is unique and public_catalog contains only published rows.
     // Pick a representative from the already-filtered candidates for each taxon.
     // This evaluates its alias projection and word matches once per taxon,
@@ -251,8 +250,10 @@ export async function listCatalog(db, { limit, cursor, q, category, pollination,
     FROM page JOIN public_catalog AS catalog ON catalog.id = page.id
     ORDER BY page.fruit_priority ASC, page.published_at DESC, page.id DESC`;
   } else {
-    clauses.unshift(...search.map(term => term.sql));
-    binds.unshift(...search.flatMap(term => term.binds));
+    if (codePattern !== null) {
+      clauses.unshift(CODE_SEARCH_SQL);
+      binds.unshift(codePattern);
+    }
     sql = `SELECT ${PUBLIC_COLUMNS}, ${FRUIT_PRIORITY_SQL} AS fruit_priority FROM public_catalog
       ${clauses.length ? "WHERE " + clauses.join(" AND ") : ""}
       ${ORDER_SQL}`;
