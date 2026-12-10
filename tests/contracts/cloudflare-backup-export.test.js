@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, readFile, readdir, writeFile, symlink, unlink, link } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -101,4 +101,28 @@ test("export: rifiuta HTTP 206 anche se il contenuto sembra valido",async t=>{
     new Response("CREATE TABLE fixture(id TEXT);",{status:206,headers:{"Content-Range":"bytes 0-29/100"}}):
     json(result("complete"))}),/Download non riuscito o parziale/);
   assert.deepEqual(await readdir(folder),[]);
+});
+
+test("import: rifiuta link e SQL che tenta di accedere a un altro database",async t=>{
+  const folder=await mkdtemp(join(tmpdir(),"piantee-import-boundary-"));
+  t.after(()=>rm(folder,{recursive:true,force:true}));
+  const external=join(folder,"external.sqlite");
+  const sql="ATTACH DATABASE '"+external.replaceAll("'","''")+"' AS external;";
+  const saved=await saveBackup(folder,{...opts,fetcher:async(input)=>String(input)===url?
+    new Response(sql):json(result("complete"))});
+  await assert.rejects(restoreLocal(saved.folder),/authoriz|not authorized/i);
+  assert.ok(!(await readdir(folder)).includes("external.sqlite"));
+  assert.ok(!(await readdir(saved.folder)).includes("restored.sqlite"));
+  const dump=join(saved.folder,"backup.sql"), other=join(folder,"other.sql");
+  await writeFile(other,sql);
+  await unlink(dump);
+  await link(other,dump);
+  await assert.rejects(restoreLocal(saved.folder),/File backup non regolare/);
+  await unlink(dump);
+  try { await symlink(other,dump,"file"); }
+  catch(error) {
+    if(process.platform==="win32" && error.code==="EPERM") return;
+    throw error;
+  }
+  await assert.rejects(restoreLocal(saved.folder),/ELOOP|File backup non regolare/);
 });
