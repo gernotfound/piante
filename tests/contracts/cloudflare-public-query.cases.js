@@ -315,3 +315,29 @@ test("termini identici non moltiplicano le condizioni SQL né cambiano il cursor
     assert.equal(counts.length, 3, "invalid input must not reach D1");
   } finally { close(); }
 });
+
+test("ricerca multi-parola materializzata conserva AND, alias, priorità e cursore", async () => {
+  const { db, sql, close } = syntheticDatabase();
+  try {
+    seed(sql, 4);
+    sql.prepare("UPDATE taxa SET catalog_class='fruit',category='Fruttifere' WHERE id='taxon-1'").run();
+    sql.prepare("INSERT INTO taxon_aliases(taxon_id,alias,alias_key) VALUES ('taxon-1','Mélia','melia'),('taxon-1','Ali_%!','ali_%!')").run();
+    sql.prepare("INSERT INTO taxa(id,kind,name,name_key,category,created_at,updated_at) VALUES ('other','species','Pianta fittizia','other-key','Fruttifere',?,?)").run(NOW,NOW);
+    sql.prepare("INSERT INTO specimen_code_reservations(code,specimen_id,reserved_at) VALUES ('A00001','other-plant',?)").run(NOW);
+    sql.prepare("INSERT INTO specimens(id,taxon_id,code,created_at,updated_at) VALUES ('other-plant','other','A00001',?,?)").run(NOW,NOW);
+    sql.prepare("INSERT INTO public_listings(specimen_id,published_at,updated_at) VALUES ('other-plant',?,?)").run(NOW,NOW);
+    const filters = new URLSearchParams({q:"Pianta melia _%!",limit:"2",category:"Fruttifere"});
+    const first = await request("/api/v1/catalog?"+filters,{DB:db});
+    assert.equal(first.status,200);
+    assert.deepEqual(first.body.items.map(item=>item.id),["plant-001","plant-000"]);
+    assert.ok(first.body.nextCursor);
+    filters.set("cursor",first.body.nextCursor);
+    const second = await request("/api/v1/catalog?"+filters,{DB:db});
+    assert.equal(second.status,200);
+    assert.deepEqual(second.body.items.map(item=>item.id),["plant-003","plant-002"]);
+    assert.equal(second.body.nextCursor,null);
+    filters.delete("cursor");
+    filters.set("q","Pianta melia assente");
+    assert.deepEqual((await request("/api/v1/catalog?"+filters,{DB:db})).body,{items:[],nextCursor:null});
+  } finally { close(); }
+});

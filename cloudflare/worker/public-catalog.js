@@ -21,6 +21,7 @@ const PUBLIC_FIELDS = [
   "catalog_class", "pot_suitability", "pot_notes", "harvest_months", "taxon_aliases"
 ];
 const PUBLIC_COLUMNS = PUBLIC_FIELDS.join(", ");
+const QUALIFIED_PUBLIC_COLUMNS = PUBLIC_FIELDS.map(field => "catalog." + field).join(", ");
 
 function publicRow(row) {
   if (!row || typeof row !== "object" ||
@@ -163,13 +164,13 @@ export async function listCatalog(db, { limit, cursor, q, category, pollination,
   if (cursor && cursor[3] !== fingerprint) throw new InvalidInput("Cursor belongs to different filters");
   const clauses = [];
   const binds = [];
+  const search = [];
   if (q) {
     const codeOnly = q.startsWith("#");
     const term = codeOnly ? q.slice(1) : q;
     if (!term) throw new InvalidInput("Invalid code search");
     if(codeOnly) {
-      clauses.push(CODE_SEARCH_SQL);
-      binds.push(literalLike(term));
+      search.push({ sql: CODE_SEARCH_SQL, binds: [literalLike(term)] });
     } else {
       // Limit bound parameters below D1's 100-parameter ceiling, including filters and cursor.
       const tokens=term.split(/\s+/u);
@@ -180,8 +181,7 @@ export async function listCatalog(db, { limit, cursor, q, category, pollination,
         const pattern=literalLike(token);
         const key=literalLike(token.normalize("NFKC").toLocaleLowerCase("it"));
         const alias=aliasKey(token);
-        clauses.push(SEARCH_SQL);
-        binds.push(pattern,pattern,pattern,pattern,key,key,alias ? literalLike(alias) : null);
+        search.push({ sql: SEARCH_SQL, binds: [pattern,pattern,pattern,pattern,key,key,alias ? literalLike(alias) : null] });
       }
     }
   }
@@ -216,9 +216,35 @@ export async function listCatalog(db, { limit, cursor, q, category, pollination,
     clauses.push(AFTER_SQL);
     binds.push(cursor[0], cursor[0], cursor[1], cursor[1], cursor[2]);
   }
-  const sql = `SELECT ${PUBLIC_COLUMNS}, ${FRUIT_PRIORITY_SQL} AS fruit_priority FROM public_catalog
-    ${clauses.length ? "WHERE " + clauses.join(" AND ") : ""}
-    ${ORDER_SQL}`;
+  let sql;
+  if (search.length > 2) {
+    // public_catalog computes the alias JSON with a correlated aggregation.
+    // Apply the other filters and first word before materializing only search
+    // columns, so the remaining words share the alias projection. Read full
+    // public fields only for the selected page, in the same SQL snapshot.
+    // With at most two words there is no repeated remaining projection to avoid.
+    const [first, ...remaining] = search;
+    clauses.push(first.sql);
+    binds.push(...first.binds, ...remaining.flatMap(term => term.binds));
+    sql = `WITH candidates AS MATERIALIZED (
+      SELECT id, published_at, ${FRUIT_PRIORITY_SQL} AS fruit_priority,
+        taxon_name, scientific_name, cultivar_name, code, taxon_name_key, cultivar_name_key, taxon_alias_keys
+      FROM public_catalog WHERE ${clauses.join(" AND ")}
+    ), page AS MATERIALIZED (
+      SELECT id, published_at, fruit_priority FROM candidates
+      WHERE ${remaining.map(term => term.sql).join(" AND ")}
+      ${ORDER_SQL}
+    )
+    SELECT ${QUALIFIED_PUBLIC_COLUMNS}, page.fruit_priority
+    FROM page JOIN public_catalog AS catalog ON catalog.id = page.id
+    ORDER BY page.fruit_priority ASC, page.published_at DESC, page.id DESC`;
+  } else {
+    clauses.unshift(...search.map(term => term.sql));
+    binds.unshift(...search.flatMap(term => term.binds));
+    sql = `SELECT ${PUBLIC_COLUMNS}, ${FRUIT_PRIORITY_SQL} AS fruit_priority FROM public_catalog
+      ${clauses.length ? "WHERE " + clauses.join(" AND ") : ""}
+      ${ORDER_SQL}`;
+  }
   const result = await db.prepare(sql).bind(...binds, limit + 1).all();
   if (result?.success !== true || !Array.isArray(result.results)) {
     throw new Error("Database returned an unexpected result");

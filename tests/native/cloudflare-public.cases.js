@@ -157,6 +157,14 @@ test("workerd + D1: costo catalogo sintetico, alias e filtri combinati", async t
   assert.equal(second.items.length,40);
   assert.ok(second.items.every(item => !filtered.items.some(previous => previous.id===item.id)));
   combined.delete("cursor");
+  combined.set("q","uno due");
+  const twoWords = await page("2 distinct aliases + filters",combined);
+  assert.deepEqual(twoWords.items,filtered.items);
+  combined.set("q","uno due tre");
+  const threeWords = await page("3 distinct aliases + filters",combined);
+  assert.deepEqual(threeWords.items,filtered.items);
+  combined.set("q","inesistente uno due");
+  assert.deepEqual(await page("selective first word + aliases",combined),{items:[],nextCursor:null});
   combined.set("q",Array(12).fill("uno").join(" "));
   const repeated = await page("12 identical aliases + filters",combined);
   assert.deepEqual(repeated.items,filtered.items);
