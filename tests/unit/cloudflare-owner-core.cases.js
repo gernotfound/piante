@@ -181,7 +181,7 @@ test("mesi di raccolta owner: CAS atomico, cultivar indipendente, ignoti e valid
   const plant=await f.call("POST",base+"specimens",{taxon_id:taxon.body.id,cultivar_id:cultivar.body.id});
   assert.equal((await f.call("PATCH",base+"specimens/"+plant.body.id,{version:1,harvest_months:[1]})).status,400);
   assert.equal((await f.call("PUT",base+"specimens/"+plant.body.id+"/publication",{version:1})).status,200);
-  assert.equal(Object.hasOwn((await f.call("GET","/api/v1/catalog")).body.items[0],"harvest_months"),false);
+  assert.deepEqual((await f.call("GET","/api/v1/catalog")).body.items[0].harvest_months,[3,4]);
 });
 test("mesi di raccolta: conflitto su campo profilo non cancella mesi già registrati",async t=>{
   const f=await fixture(t),base="/api/v1/admin/";
@@ -194,4 +194,39 @@ test("mesi di raccolta: conflitto su campo profilo non cancella mesi già regist
   assert.equal(detail.body.name,"Prima");
   assert.equal(detail.body.version,2);
   assert.deepEqual(detail.body.harvest_months,[2]);
+});
+
+test("profili botanici: enum, alias dichiarati e CAS atomico insieme ai mesi",async t=>{
+  const f=await fixture(t),base="/api/v1/admin/";
+  const taxon=await f.call("POST",base+"taxa",{name:"Specie",catalog_class:"fruit_tropical",pot_suitability:"conditional"});
+  assert.equal(taxon.status,201);
+  const path=base+"taxa/"+taxon.body.id;
+  for(const payload of [{aliases:["Mélia","melia"]},{aliases:[1]},{aliases:["a\nb"]},{pot_suitability:"yes"},{catalog_class:"unknown"}]){
+    assert.equal((await f.call("PATCH",path,{version:1,...payload})).status,400);
+  }
+  const response=await f.call("PATCH",path,{version:1,aliases:["Mélia","Nome alternativo"],harvest_months:[7],pot_notes:"Dipende dal portainnesto"});
+  assert.equal(response.status,200);
+  assert.deepEqual(response.body.aliases,["Mélia","Nome alternativo"]);
+  const detail=await f.call("GET",path);
+  assert.deepEqual(detail.body.aliases,response.body.aliases);
+  assert.equal(detail.body.catalog_class,"fruit_tropical");
+  assert.equal(detail.body.pot_suitability,"conditional");
+  assert.equal(detail.body.pot_notes,"Dipende dal portainnesto");
+  assert.equal((await f.call("PATCH",path,{version:1,aliases:[],harvest_months:[]})).status,409);
+  assert.deepEqual((await f.call("GET",path)).body.aliases,response.body.aliases);
+  const cultivar=await f.call("POST",base+"cultivars",{taxon_id:taxon.body.id,name:"Varietà"});
+  const plant=await f.call("POST",base+"specimens",{taxon_id:taxon.body.id,cultivar_id:cultivar.body.id});
+  assert.equal((await f.call("PUT",base+"specimens/"+plant.body.id+"/publication",{version:1})).status,200);
+  const publicItem=(await f.call("GET","/api/v1/catalog?q=melia")).body.items[0];
+  assert.equal(publicItem.id,plant.body.id);
+  assert.equal(publicItem.pot_suitability,null);
+  assert.equal(publicItem.pot_notes,null);
+  assert.deepEqual(publicItem.harvest_months,[]);
+  assert.equal((await f.call("PATCH",base+"cultivars/"+cultivar.body.id,{version:1,pot_suitability:"suitable",harvest_months:[8]})).status,200);
+  const match=await f.call("GET","/api/v1/catalog?q=melia&harvest_month=8&pot_suitability=suitable&catalog_class=fruit");
+  assert.equal(match.body.items[0].id,plant.body.id);
+  assert.equal((await f.call("GET","/api/v1/catalog?harvest_month=7")).body.items.length,0);
+  assert.equal((await f.call("PATCH",path,{version:2,aliases:[]})).status,200);
+  assert.deepEqual((await f.call("GET",path)).body.harvest_months,[7]);
+  assert.equal((await f.call("GET","/api/v1/catalog?q=melia")).body.items.length,0);
 });

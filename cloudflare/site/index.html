@@ -50,11 +50,27 @@
 
       <form id="catalog-filters" class="filter-form" role="search" aria-label="Cerca nel catalogo" action="/" method="get">
         <div class="filter-field">
-          <label for="search-query">Nome o codice della pianta</label>
+          <label for="search-query">Nome, sinonimo o codice</label>
           <input id="search-query" name="q" type="search" maxlength="80" placeholder="Es. Avocado o #ABC123" autocomplete="off">
         </div>
         <div class="filter-field">
-          <label for="category-filter">Categoria</label>
+          <label for="class-filter">Gruppo botanico</label>
+          <select id="class-filter" name="catalog_class">
+            <option value="">Tutti i gruppi</option>
+            <optgroup label="Piante da frutto">
+            <option value="fruit">Piante da frutto</option>
+            <option value="fruit_citrus">Agrumi</option>
+            <option value="fruit_tropical">Tropicali e subtropicali</option>
+            <option value="fruit_mediterranean">Mediterranee</option>
+            <option value="fruit_temperate">Temperate</option>
+            <option value="fruit_berries">Piccoli frutti</option>
+            </optgroup>
+            <option value="vegetable">Orto e tuberi</option>
+            <option value="other">Altre piante</option>
+          </select>
+        </div>
+        <div class="filter-field">
+          <label for="category-filter">Categoria specifica</label>
           <select id="category-filter" name="category">
             <option value="">Tutte le categorie</option>
           </select>
@@ -71,6 +87,34 @@
           <label for="cold-filter">Resiste fino a (°C)</label>
           <input id="cold-filter" name="cold_at_c" type="number" step="0.01" min="-90" max="70" inputmode="decimal" placeholder="Es. -5" aria-describedby="cold-filter-hint">
           <span id="cold-filter-hint" class="filter-hint">Soglia indicativa per piante adulte acclimatate in piena terra; valori non dichiarati esclusi.</span>
+        </div>
+        <div class="filter-field">
+          <label for="harvest-filter">Mese indicativo di raccolta</label>
+          <select id="harvest-filter" name="harvest_month">
+            <option value="">Qualsiasi mese</option>
+            <option value="1">Gennaio</option>
+            <option value="2">Febbraio</option>
+            <option value="3">Marzo</option>
+            <option value="4">Aprile</option>
+            <option value="5">Maggio</option>
+            <option value="6">Giugno</option>
+            <option value="7">Luglio</option>
+            <option value="8">Agosto</option>
+            <option value="9">Settembre</option>
+            <option value="10">Ottobre</option>
+            <option value="11">Novembre</option>
+            <option value="12">Dicembre</option>
+          </select>
+        </div>
+        <div class="filter-field">
+          <label for="pot-filter">Coltivazione in vaso</label>
+          <select id="pot-filter" name="pot_suitability">
+            <option value="">Qualsiasi</option>
+            <option value="suitable">Adatta</option>
+            <option value="conditional">Adatta con accorgimenti</option>
+            <option value="not_recommended">Non consigliata</option>
+          </select>
+          <span class="filter-hint">Solo indicazioni documentate; dipendono anche da portainnesto, contenitore e clima.</span>
         </div>
         <div class="filter-actions">
           <button type="submit" class="button button-primary">Applica filtri</button>

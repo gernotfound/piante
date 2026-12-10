@@ -38,6 +38,14 @@ function plantImage(record) {
   return wrapper;
 }
 
+const CLASS_LABELS = Object.freeze({"fruit":"Piante da frutto","fruit_citrus":"Agrumi","fruit_tropical":"Tropicali e subtropicali","fruit_mediterranean":"Mediterranee","fruit_temperate":"Temperate","fruit_berries":"Piccoli frutti","vegetable":"Orto e tuberi","other":"Altre piante"});
+const POT_LABELS = Object.freeze({"suitable":"Adatta","conditional":"Adatta con accorgimenti","not_recommended":"Non consigliata"});
+const MONTH_LABELS = Object.freeze(["Gennaio","Febbraio","Marzo","Aprile","Maggio","Giugno","Luglio","Agosto","Settembre","Ottobre","Novembre","Dicembre"]);
+function classLabel(value) { return Object.hasOwn(CLASS_LABELS,value) ? CLASS_LABELS[value] : ""; }
+function potLabel(value) { return Object.hasOwn(POT_LABELS,value) ? POT_LABELS[value] : ""; }
+function harvestLabel(months) {
+  return Array.isArray(months) ? months.filter(month=>Number.isInteger(month)&&month>=1&&month<=12).map(month=>MONTH_LABELS[month-1]).join(", ") : "";
+}
 function botanicalName(record) {
   return [text(record.scientific_name), text(record.cultivar_name)].filter(Boolean).join(" · ");
 }
@@ -49,7 +57,7 @@ function plantCard(record, onDetails) {
   content.append(title);
   const subtitle = botanicalName(record);
   if (subtitle) content.append(node("p", "plant-subtitle", subtitle));
-  const category = text(record.category);
+  const category = classLabel(record.catalog_class) || text(record.category);
   if (category) content.append(node("p", "plant-category", category));
   const description = text(record.summary) || text(record.taxon_description);
   if (description) content.append(node("p", "plant-description", description));
@@ -77,4 +85,4 @@ function detailField(label, value) {
   return fragment;
 } 
 
-export { node, text, plantImage, plantCard, temperature, detailField };
+export { node, text, plantImage, plantCard, temperature, detailField, CLASS_LABELS, POT_LABELS, MONTH_LABELS, classLabel, potLabel, harvestLabel };

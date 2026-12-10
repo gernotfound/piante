@@ -85,9 +85,9 @@ test("admin: un aggiornamento cultivar iniziato prima del PATCH non ripristina u
     await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
     await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:[],nextCursor:null})));
     await page.route("**/api/v1/admin/taxa?*",route=>route.fulfill(json({items:[{id:"t1",name:"Avocado",version:1}],nextCursor:null})));
-    await page.route("**/api/v1/admin/taxa/t1",route=>route.fulfill(json({id:"t1",name:"Avocado",kind:"species",version:1,harvest_months:[]})));
+    await page.route("**/api/v1/admin/taxa/t1",route=>route.fulfill(json({id:"t1",name:"Avocado",kind:"species",version:1,harvest_months:[],catalog_class:null,pot_suitability:null,pot_notes:null,aliases:[]})));
     await page.route("**/api/v1/admin/cultivars?*",async route=>{
-      const snapshot={id:"c1",taxon_id:"t1",name:"Bacon",fruit_notes:fruitNotes,pollination:null,cold_min_c:null,cold_notes:null,cold_source_url:null,harvest_months:[1],version};
+      const snapshot={id:"c1",taxon_id:"t1",name:"Bacon",fruit_notes:fruitNotes,pollination:null,cold_min_c:null,cold_notes:null,cold_source_url:null,harvest_months:[1],pot_suitability:null,pot_notes:null,version};
       if(hold){
         started();
         await new Promise(resolve=>{release=resolve;});

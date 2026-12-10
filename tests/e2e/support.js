@@ -35,6 +35,7 @@ export function specimen(i = 0, summary = "Descrizione pubblica") {
     light: null, water: null, taxon_pollination: null, taxon_cold_min_c: null,
     cultivar_name: null, cultivar_fruit_notes: null, cultivar_cold_min_c: null,
     cultivar_pollination: null, summary, photo_url: null,
+    catalog_class:null,pot_suitability:null,pot_notes:null,harvest_months:[],taxon_aliases:[],
     published_at: new Date(Date.parse("2026-01-01T00:00:00Z") - i * 1000).toISOString()
   };
 }

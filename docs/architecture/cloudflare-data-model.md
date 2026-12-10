@@ -7,7 +7,7 @@
 | Tabella/vista | Funzione e confine |
 | --- | --- |
 | `taxa` | Profili botanici e classificazioni ancora incerte; alcuni campi sono visibili solo nella proiezione degli esemplari pubblicati |
-| `taxon_aliases` | Nomi alternativi e possibili sinonimie: **schema predisposto**, non inclusi oggi nella vista `public_catalog`, nella ricerca pubblica o nel CRUD owner |
+| `taxon_aliases` | Nomi alternativi e sinonimi pubblicabili dichiarati dall'owner; massimo 20 per taxon via API, con chiave normalizzata e CAS atomico del profilo |
 | `cultivars` | Cultivar collegate a un taxon; mai assegnare al semenzale la cultivar del frutto madre per inferenza |
 | `taxon_harvest_months`, `cultivar_harvest_months` | Mesi esplicitamente documentati da 1 a 12, senza stime automatiche |
 | `seed_lots` | Lotti e provenienza, incluse informazioni private del seme e note riservate |
@@ -24,7 +24,7 @@
 | `public_listings` | Atto esplicito di pubblicazione e relativo riepilogo/foto |
 | `public_catalog` | **Vista SQL pubblica** limitata ai campi consentiti; esclude lotto, provenienza, posizione, note interne e diario |
 
-**Schema predisposto ≠ funzione disponibile:** `taxon_aliases` non è gestita dal CRUD; i mesi di raccolta sono gestiti con PATCH CAS del profilo taxon/cultivar e batch atomico. Nessuna delle tre tabelle è esposta attualmente da route di ricerca/filtri pubblici. La ricerca pubblica usa nome, nome scientifico, cultivar e codice, con filtri `category` e `pollination=autofertile|incrociata` (dichiarazione testuale esplicita, senza deduzione botanica). **Non** sono ancora disponibili filtri per sinonimi, mesi di raccolta o idoneità al vaso. Il filtro `cold_at_c` confronta solo soglie numeriche pubbliche dichiarate, preferendo il valore cultivar senza ereditarietà se è NULL; non consulta note private né fonti non pubblicabili.
+**Profili botanici pubblicabili (0008):** `taxa.catalog_class`, `taxa/cultivars.pot_suitability` e `pot_notes` sono nullable; categorie specifiche e portamento restano distinti. La vista `public_catalog` proietta mesi del profilo applicabile, idoneità e note sul vaso, classe e alias pubblici; chiavi di ricerca sono interne alla vista e non serializzate. `PATCH` taxon/cultivar aggiorna mesi e alias (solo taxon) con CAS e batch atomico insieme ai campi del profilo. Nessuna eredità di mesi/vaso/freddo/impollinazione dal taxon per una cultivar associata; valori mancanti non producono corrispondenze nei filtri. Vedere [contratto API](cloudflare-api.md).
 
 Campi botanici o agronomici non verificati rimangono `NULL`; `taxa.kind='unverified'` permette di creare un profilo senza inventare la specie. La registrazione manuale di cultivar, temperatura minima o impollinazione richiede evidenza adeguata; una fonte per la rusticità non deve diventare automaticamente una promessa commerciale. Questo è un vincolo editoriale: il Worker valida tipo/intervallo di `cold_min_c` e formato HTTPS di `cold_source_url`, ma **non** impone che la fonte sia compilata insieme al valore.
 

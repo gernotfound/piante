@@ -1,3 +1,6 @@
+import { CATALOG_CLASSES, POT_SUITABILITY, aliasKey, readAliases } from "./catalog-traits.js";
+import { storedHarvestMonths } from "./harvest-months.js";
+
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,96}$/;
 const CURSOR_PATTERN = /^[A-Za-z0-9_-]{1,512}$/;
 const DEFAULT_LIMIT = 20;
@@ -14,7 +17,8 @@ const PUBLIC_FIELDS = [
   "id", "code", "taxon_name", "scientific_name", "taxon_kind",
   "category", "taxon_description", "growth_habit", "light", "water",
   "taxon_pollination", "taxon_cold_min_c", "cultivar_name", "cultivar_fruit_notes",
-  "cultivar_cold_min_c", "cultivar_pollination", "summary", "photo_url", "published_at"
+  "cultivar_cold_min_c", "cultivar_pollination", "summary", "photo_url", "published_at",
+  "catalog_class", "pot_suitability", "pot_notes", "harvest_months", "taxon_aliases"
 ];
 const PUBLIC_COLUMNS = PUBLIC_FIELDS.join(", ");
 
@@ -29,14 +33,18 @@ function publicRow(row) {
     if (!Object.hasOwn(row, field)) throw new Error("Database omitted a public field");
     projected[field] = row[field];
   }
+  if ((projected.catalog_class !== null && !CATALOG_CLASSES.includes(projected.catalog_class)) ||
+      (projected.pot_suitability !== null && !POT_SUITABILITY.includes(projected.pot_suitability))) throw new Error("Invalid public botanical profile");
+  projected.harvest_months = storedHarvestMonths(projected.harvest_months);
+  projected.taxon_aliases = readAliases(projected.taxon_aliases);
   return projected;
 }
 
 // Only fixed fragments appear in SQL; user input always goes through bind().
 // Category is owner-declared; do not infer a fruiting plant from its name or habit.
-const FRUIT_PRIORITY_SQL = "CASE WHEN category COLLATE NOCASE IN ('Fruttifere', 'Piante da frutto') THEN 0 ELSE 1 END";
+const FRUIT_PRIORITY_SQL = "CASE WHEN catalog_class IN ('fruit', 'fruit_citrus', 'fruit_tropical', 'fruit_mediterranean', 'fruit_temperate', 'fruit_berries') OR (catalog_class IS NULL AND category COLLATE NOCASE IN ('Fruttifere', 'Piante da frutto')) THEN 0 ELSE 1 END";
 const ORDER_SQL = "ORDER BY fruit_priority ASC, published_at DESC, id DESC LIMIT ?";
-const SEARCH_SQL = "(taxon_name LIKE ? ESCAPE '!' OR scientific_name LIKE ? ESCAPE '!' OR cultivar_name LIKE ? ESCAPE '!' OR code LIKE ? ESCAPE '!')";
+const SEARCH_SQL = "(taxon_name LIKE ? ESCAPE '!' OR scientific_name LIKE ? ESCAPE '!' OR cultivar_name LIKE ? ESCAPE '!' OR code LIKE ? ESCAPE '!' OR taxon_name_key LIKE ? ESCAPE '!' OR cultivar_name_key LIKE ? ESCAPE '!' OR EXISTS (SELECT 1 FROM json_each(taxon_alias_keys) WHERE value LIKE ? ESCAPE '!'))";
 const CODE_SEARCH_SQL = "code LIKE ? ESCAPE '!'";
 const AFTER_SQL = `(${FRUIT_PRIORITY_SQL} > ? OR (${FRUIT_PRIORITY_SQL} = ? AND (published_at < ? OR (published_at = ? AND id < ?))))`;
 // Match only explicitly entered canonical text. A linked cultivar never inherits the
@@ -93,7 +101,7 @@ function optionalFilter(params, key, maxLength) {
 
 export function parseListParams(params) {
   for (const key of params.keys()) {
-    if (!["limit", "cursor", "q", "category", "pollination", "cold_at_c"].includes(key) || params.getAll(key).length !== 1) {
+    if (!["limit", "cursor", "q", "category", "pollination", "cold_at_c", "harvest_month", "pot_suitability", "catalog_class"].includes(key) || params.getAll(key).length !== 1) {
       throw new InvalidInput("Unknown or duplicated parameter");
     }
   }
@@ -103,10 +111,23 @@ export function parseListParams(params) {
     q: optionalFilter(params, "q", MAX_SEARCH_LENGTH),
     category: optionalFilter(params, "category", MAX_CATEGORY_LENGTH),
     pollination: params.has("pollination") ? optionalPollination(params.get("pollination")) : null,
-    coldAtC: params.has("cold_at_c") ? optionalCold(params.get("cold_at_c")) : null
+    coldAtC: params.has("cold_at_c") ? optionalCold(params.get("cold_at_c")) : null,
+    harvestMonth: params.has("harvest_month") ? optionalMonth(params.get("harvest_month")) : null,
+    potSuitability: optionalChoice(params, "pot_suitability", POT_SUITABILITY),
+    catalogClass: optionalChoice(params, "catalog_class", CATALOG_CLASSES)
   };
 }
 
+function optionalChoice(params,key,values) {
+  if(!params.has(key))return null;
+  const value=params.get(key);
+  if(!values.includes(value))throw new InvalidInput("Invalid botanical filter");
+  return value;
+}
+function optionalMonth(raw) {
+  if(!/^(?:[1-9]|1[0-2])$/.test(raw))throw new InvalidInput("Invalid harvest month");
+  return Number(raw);
+}
 function optionalPollination(value) {
   if (!Object.hasOwn(POLLINATION_VALUES, value)) throw new InvalidInput("Invalid pollination filter");
   return POLLINATION_VALUES[value];
@@ -124,17 +145,28 @@ function literalLike(value) {
   return "%" + value.replace(/[!%_]/g, char => "!" + char) + "%";
 }
 
-export async function listCatalog(db, { limit, cursor, q, category, pollination, coldAtC }) {
+export async function listCatalog(db, { limit, cursor, q, category, pollination, coldAtC, harvestMonth, potSuitability, catalogClass }) {
   const clauses = [];
   const binds = [];
   if (q) {
     const codeOnly = q.startsWith("#");
     const term = codeOnly ? q.slice(1) : q;
     if (!term) throw new InvalidInput("Invalid code search");
-    const pattern = literalLike(term);
-    clauses.push(codeOnly ? CODE_SEARCH_SQL : SEARCH_SQL);
-    if (codeOnly) binds.push(pattern);
-    else binds.push(pattern, pattern, pattern, pattern);
+    if(codeOnly) {
+      clauses.push(CODE_SEARCH_SQL);
+      binds.push(literalLike(term));
+    } else {
+      // Limit bound parameters below D1's 100-parameter ceiling, including filters and cursor.
+      const tokens=term.split(/\s+/u);
+      if(tokens.length>12)throw new InvalidInput("Too many search words");
+      for(const token of tokens) {
+        const pattern=literalLike(token);
+        const key=literalLike(token.normalize("NFKC").toLocaleLowerCase("it"));
+        const alias=aliasKey(token);
+        clauses.push(SEARCH_SQL);
+        binds.push(pattern,pattern,pattern,pattern,key,key,alias ? literalLike(alias) : null);
+      }
+    }
   }
   if (category) {
     clauses.push("category = ? COLLATE NOCASE");
@@ -147,6 +179,19 @@ export async function listCatalog(db, { limit, cursor, q, category, pollination,
   if (coldAtC !== null) {
     clauses.push(COLD_SQL);
     binds.push(coldAtC);
+  }
+  if (harvestMonth !== null) {
+    clauses.push("instr(',' || harvest_months || ',', ',' || ? || ',') > 0");
+    binds.push(harvestMonth);
+  }
+  if (potSuitability !== null) {
+    clauses.push("pot_suitability = ?");
+    binds.push(potSuitability);
+  }
+  if (catalogClass === "fruit") clauses.push(FRUIT_PRIORITY_SQL + " = 0");
+  else if (catalogClass !== null) {
+    clauses.push("catalog_class = ?");
+    binds.push(catalogClass);
   }
   if (cursor) {
     clauses.push(AFTER_SQL);

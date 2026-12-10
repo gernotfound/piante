@@ -368,3 +368,43 @@ test("cursore non più valido: ripartenza esplicita, filtri applicati e bozza co
     assert.equal(new URL(page.url()).searchParams.get("q"), "Pianta");
   } finally { await page.close(); }
 });
+
+test("filtri botanici combinati, cronologia e dettaglio a 320 pixel",async()=>{
+  const page=await browser.newPage({viewport:{width:320,height:700}});
+  const queries=[];
+  try {
+    await page.route("**/api/v1/catalog**",async route=>{
+      const parsed=new URL(route.request().url());
+      if(parsed.pathname.endsWith("/categories"))return route.fulfill(json({categories:[]}));
+      const item={...specimen(0),catalog_class:"fruit_tropical",pot_suitability:"conditional",pot_notes:"Considerare il portainnesto",harvest_months:[2,11],taxon_aliases:["Mélia"]};
+      if(parsed.pathname.endsWith("/"+item.id))return route.fulfill(json(item));
+      queries.push(Object.fromEntries(parsed.searchParams));
+      return route.fulfill(json({items:[item],nextCursor:null}));
+    });
+    await page.goto(url+"/?catalog_class=fruit&harvest_month=11&pot_suitability=conditional");
+    await page.locator(".plant-card").first().waitFor();
+    assert.equal(await page.locator("#class-filter").inputValue(),"fruit");
+    assert.equal(await page.locator("#harvest-filter").inputValue(),"11");
+    assert.equal(await page.locator("#pot-filter").inputValue(),"conditional");
+    assert.equal(queries[0].harvest_month,"11");
+    await page.locator("#harvest-filter").selectOption("2");
+    assert.equal(queries.length,1);
+    await page.locator("#catalog-filters button[type=submit]").click();
+    await page.waitForURL("**/*harvest_month=2**");
+    await page.waitForFunction(()=>!document.querySelector("#catalog-grid").matches('[aria-busy="true"]'));
+    assert.equal(queries.at(-1).harvest_month,"2");
+    assert.equal(queries.at(-1).pot_suitability,"conditional");
+    await page.locator(".plant-card button").first().click();
+    await page.getByText("Febbraio, Novembre",{exact:true}).waitFor();
+    assert.ok(await page.getByText("Considerare il portainnesto",{exact:true}).isVisible());
+    assert.ok(await page.getByText("Mélia",{exact:true}).isVisible());
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await page.locator("#close-dialog").click();
+    await page.goBack();
+    assert.equal(await page.locator("#harvest-filter").inputValue(),"11");
+    await page.locator("#clear-filters").click();
+    assert.equal(await page.locator("#class-filter").inputValue(),"");
+    assert.equal(await page.locator("#pot-filter").inputValue(),"");
+    assert.equal(await page.locator("#harvest-filter").inputValue(),"");
+  } finally {await page.close();}
+});

@@ -19,8 +19,8 @@ test("gestionale responsive: pannelli, bozze, filtri globali, dashboard e modifi
       return route.fulfill(json({items,nextCursor:null}));
     });
     await page.route("**/api/v1/admin/taxa?*",route=>route.fulfill(json({items:[{id:"t1",name:"Avocado",version:1}],nextCursor:null})));
-    await page.route("**/api/v1/admin/taxa/t1",route=>route.fulfill(json({id:"t1",name:"Avocado",kind:"species",version:1,growth_habit:"Arboreo",cold_min_c:0,harvest_months:[1,12]})));
-    await page.route("**/api/v1/admin/cultivars?*",route=>route.fulfill(json({items:[{id:"c1",taxon_id:"t1",name:"Bacon",fruit_notes:null,pollination:null,cold_min_c:0,cold_notes:null,cold_source_url:null,harvest_months:[7],version:cultivarVersion}]})));
+    await page.route("**/api/v1/admin/taxa/t1",route=>route.fulfill(json({id:"t1",name:"Avocado",kind:"species",version:1,growth_habit:"Arboreo",cold_min_c:0,harvest_months:[1,12],catalog_class:"fruit_tropical",pot_suitability:"conditional",pot_notes:null,aliases:["Aguacate"]})));
+    await page.route("**/api/v1/admin/cultivars?*",route=>route.fulfill(json({items:[{id:"c1",taxon_id:"t1",name:"Bacon",fruit_notes:null,pollination:null,cold_min_c:0,cold_notes:null,cold_source_url:null,harvest_months:[7],pot_suitability:null,pot_notes:null,version:cultivarVersion}]})));
     await page.route("**/api/v1/admin/cultivars/c1",route=>{
       assert.equal(route.request().method(),"PATCH");
       const body=route.request().postDataJSON();assert.equal(body.version,cultivarVersion);assert.equal(body.name,"Bacon");
@@ -30,6 +30,7 @@ test("gestionale responsive: pannelli, bozze, filtri globali, dashboard e modifi
       assert.equal(body.cold_notes,"Fonte sperimentale");
       assert.equal(body.cold_source_url,"https://example.test/studio");
       assert.deepEqual(body.harvest_months,[7,9]);
+      assert.equal(body.pot_suitability,"conditional");
       return route.fulfill(json({id:"c1",version:++cultivarVersion,harvest_months:body.harvest_months}));
     });
     await page.goto(url+"/admin.html");
@@ -86,6 +87,7 @@ test("gestionale responsive: pannelli, bozze, filtri globali, dashboard e modifi
     await page.locator("#cultivar-c1-cold_source_url").fill("https://example.test/studio");
     assert.equal(await page.locator('form[data-field-prefix="cultivar-c1"]').getByRole("checkbox",{name:"Luglio"}).isChecked(),true);
     await page.locator('form[data-field-prefix="cultivar-c1"]').getByRole("checkbox",{name:"Settembre"}).check();
+    await page.locator('form[data-field-prefix="cultivar-c1"] select[name="pot_suitability"]').selectOption("conditional");
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     await page.getByRole("button",{name:"Salva cultivar esistente"}).click();
     await page.getByText("Salvato correttamente.").waitFor();
