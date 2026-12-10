@@ -322,7 +322,7 @@ test("ricerca multi-parola materializzata conserva AND, alias, priorità e curso
     seed(sql, 4);
     sql.prepare("UPDATE taxa SET catalog_class='fruit',category='Fruttifere' WHERE id='taxon-1'").run();
     sql.prepare("INSERT INTO taxon_aliases(taxon_id,alias,alias_key) VALUES ('taxon-1','Mélia','melia'),('taxon-1','Ali_%!','ali_%!')").run();
-    sql.prepare("INSERT INTO taxa(id,kind,name,name_key,category,created_at,updated_at) VALUES ('other','species','Pianta fittizia','other-key','Fruttifere',?,?)").run(NOW,NOW);
+    sql.prepare("INSERT INTO taxa(id,kind,name,name_key,category,created_at,updated_at) VALUES ('other','species','Pianta fittizia altra','pianta fittizia altra','Fruttifere',?,?)").run(NOW,NOW);
     sql.prepare("INSERT INTO specimen_code_reservations(code,specimen_id,reserved_at) VALUES ('A00001','other-plant',?)").run(NOW);
     sql.prepare("INSERT INTO specimens(id,taxon_id,code,created_at,updated_at) VALUES ('other-plant','other','A00001',?,?)").run(NOW,NOW);
     sql.prepare("INSERT INTO public_listings(specimen_id,published_at,updated_at) VALUES ('other-plant',?,?)").run(NOW,NOW);
@@ -339,5 +339,15 @@ test("ricerca multi-parola materializzata conserva AND, alias, priorità e curso
     filters.delete("cursor");
     filters.set("q","Pianta melia assente");
     assert.deepEqual((await request("/api/v1/catalog?"+filters,{DB:db})).body,{items:[],nextCursor:null});
+    sql.prepare("INSERT INTO cultivars(id,taxon_id,name,name_key,created_at,updated_at) VALUES ('cv-test','taxon-1','Cultivar speciale','cultivar speciale',?,?)").run(NOW,NOW);
+    sql.prepare("UPDATE specimens SET cultivar_id='cv-test' WHERE id='plant-000'").run();
+    filters.set("q","Pianta melia speciale");
+    const cultivar = await request("/api/v1/catalog?"+filters,{DB:db});
+    assert.equal(cultivar.status,200);
+    assert.deepEqual(cultivar.body.items.map(item=>item.id),["plant-000"]);
+    filters.set("q","Pianta melia T00001");
+    const code = await request("/api/v1/catalog?"+filters,{DB:db});
+    assert.equal(code.status,200);
+    assert.deepEqual(code.body.items.map(item=>item.id),["plant-001"]);
   } finally { close(); }
 });
