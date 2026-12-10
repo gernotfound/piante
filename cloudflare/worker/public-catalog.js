@@ -33,10 +33,12 @@ function publicRow(row) {
 }
 
 // Only fixed fragments appear in SQL; user input always goes through bind().
-const ORDER_SQL = "ORDER BY published_at DESC, id DESC LIMIT ?";
+// Category is owner-declared; do not infer a fruiting plant from its name or habit.
+const FRUIT_PRIORITY_SQL = "CASE WHEN category COLLATE NOCASE IN ('Fruttifere', 'Piante da frutto') THEN 0 ELSE 1 END";
+const ORDER_SQL = "ORDER BY fruit_priority ASC, published_at DESC, id DESC LIMIT ?";
 const SEARCH_SQL = "(taxon_name LIKE ? ESCAPE '!' OR scientific_name LIKE ? ESCAPE '!' OR cultivar_name LIKE ? ESCAPE '!' OR code LIKE ? ESCAPE '!')";
 const CODE_SEARCH_SQL = "code LIKE ? ESCAPE '!'";
-const AFTER_SQL = "(published_at < ? OR (published_at = ? AND id < ?))";
+const AFTER_SQL = `(${FRUIT_PRIORITY_SQL} > ? OR (${FRUIT_PRIORITY_SQL} = ? AND (published_at < ? OR (published_at = ? AND id < ?))))`;
 // Match only explicitly entered canonical text. A linked cultivar never inherits the
 // taxon's pollination claim when its own value is missing.
 const POLLINATION_SQL = "trim(CASE WHEN cultivar_name IS NOT NULL THEN cultivar_pollination ELSE taxon_pollination END) = ? COLLATE NOCASE";
@@ -64,9 +66,9 @@ function parseCursor(raw) {
   if (!CURSOR_PATTERN.test(raw)) throw new InvalidInput("Invalid cursor");
   try {
     const decoded = JSON.parse(atob(raw.replaceAll("-", "+").replaceAll("_", "/")));
-    if (!Array.isArray(decoded) || decoded.length !== 2 ||
-        typeof decoded[0] !== "string" || decoded[0].length < 1 || decoded[0].length > 40 ||
-        typeof decoded[1] !== "string" || !ID_PATTERN.test(decoded[1])) {
+    if (!Array.isArray(decoded) || decoded.length !== 3 || ![0, 1].includes(decoded[0]) ||
+        typeof decoded[1] !== "string" || decoded[1].length < 1 || decoded[1].length > 40 ||
+        typeof decoded[2] !== "string" || !ID_PATTERN.test(decoded[2])) {
       throw new InvalidInput("Invalid cursor content");
     }
     return decoded;
@@ -76,7 +78,7 @@ function parseCursor(raw) {
 }
 
 function encodeCursor(row) {
-  return btoa(JSON.stringify([row.published_at, row.id]))
+  return btoa(JSON.stringify([row.fruit_priority, row.published_at, row.id]))
     .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 }
 
@@ -148,9 +150,9 @@ export async function listCatalog(db, { limit, cursor, q, category, pollination,
   }
   if (cursor) {
     clauses.push(AFTER_SQL);
-    binds.push(cursor[0], cursor[0], cursor[1]);
+    binds.push(cursor[0], cursor[0], cursor[1], cursor[1], cursor[2]);
   }
-  const sql = `SELECT ${PUBLIC_COLUMNS} FROM public_catalog
+  const sql = `SELECT ${PUBLIC_COLUMNS}, ${FRUIT_PRIORITY_SQL} AS fruit_priority FROM public_catalog
     ${clauses.length ? "WHERE " + clauses.join(" AND ") : ""}
     ${ORDER_SQL}`;
   const result = await db.prepare(sql).bind(...binds, limit + 1).all();
@@ -158,8 +160,12 @@ export async function listCatalog(db, { limit, cursor, q, category, pollination,
     throw new Error("Database returned an unexpected result");
   }
   const hasMore = result.results.length > limit;
-  const items = result.results.slice(0, limit).map(publicRow);
-  return { items, nextCursor: hasMore ? encodeCursor(items[items.length - 1]) : null };
+  const page = result.results.slice(0, limit);
+  const items = page.map(row => {
+    if (![0, 1].includes(row?.fruit_priority)) throw new Error("Database returned an invalid priority");
+    return publicRow(row);
+  });
+  return { items, nextCursor: hasMore ? encodeCursor(page[page.length - 1]) : null };
 }
 
 export async function listCategories(db) {

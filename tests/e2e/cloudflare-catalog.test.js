@@ -341,3 +341,30 @@ test("filtro freddo su mobile: URL, bozza non applicata, Indietro e azzeramento"
   } finally { await page.close(); }
 });
 
+
+test("cursore non più valido: ripartenza esplicita, filtri applicati e bozza conservati", async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 740 } });
+  const calls = [];
+  try {
+    await page.route("**/api/v1/catalog/categories", route => route.fulfill(json({ categories: [] })));
+    await page.route("**/api/v1/catalog?*", async route => {
+      const params = new URL(route.request().url()).searchParams;
+      calls.push({ q: params.get("q"), cursor: params.get("cursor") });
+      if (params.has("cursor")) return route.fulfill(json({ error: { code: "invalid_request" } }, 400));
+      return route.fulfill(json(calls.length === 1
+        ? { items: [specimen(0)], nextCursor: "old-cursor" }
+        : { items: [specimen(1)], nextCursor: null }));
+    });
+    await page.goto(url + "/?q=Pianta");
+    await page.locator(".plant-card .plant-code").getByText("#A00000").waitFor();
+    await page.locator("#search-query").fill("Bozza non applicata");
+    await page.getByRole("button", { name: "Mostra altre piante" }).click();
+    await page.getByRole("button", { name: "Ricarica risultati" }).waitFor();
+    assert.equal(await page.locator(".plant-card").count(), 1);
+    await page.getByRole("button", { name: "Ricarica risultati" }).click();
+    await page.locator(".plant-card .plant-code").getByText("#A00001").waitFor();
+    assert.deepEqual(calls, [{q:"Pianta",cursor:null},{q:"Pianta",cursor:"old-cursor"},{q:"Pianta",cursor:null}]);
+    assert.equal(await page.locator("#search-query").inputValue(), "Bozza non applicata");
+    assert.equal(new URL(page.url()).searchParams.get("q"), "Pianta");
+  } finally { await page.close(); }
+});

@@ -1,6 +1,6 @@
 # Piantee — ricerca botanica e filtri
 
-**Implementato:** ricerca testuale/codice `#`, categoria, impollinazione esplicitamente dichiarata (`autofertile|incrociata`) e filtro temperatura `cold_at_c` su API/UI, con URL e paginazione coerenti. **Da implementare:** mesi di raccolta e idoneità al vaso (requisiti già approvati). La priorità alle fruttifere rimane un obiettivo di UX da riallineare. Stato e lavori in [#37](https://github.com/gernotfound/piante/issues/37); contratto effettivo in [API](../architecture/cloudflare-api.md).
+**Implementato:** ricerca testuale/codice `#`, categoria, impollinazione esplicitamente dichiarata (`autofertile|incrociata`) e filtro temperatura `cold_at_c` su API/UI, con URL e paginazione coerenti. **Da implementare:** mesi di raccolta e idoneità al vaso (requisiti già approvati). La priorità globale alle fruttifere dichiarate usa le categorie esatte `Fruttifere` e `Piante da frutto` (NOCASE ASCII), poi data di pubblicazione e ID; la classificazione gerarchica resta da definire. Stato e lavori in [#37](https://github.com/gernotfound/piante/issues/37); contratto effettivo in [API](../architecture/cloudflare-api.md).
 
 ## Semantica botanica e dati assenti
 
@@ -14,7 +14,7 @@
 
 La query `q` usa nomi scientifici/comuni, cultivar e codice, con wildcard `LIKE` escapate; `#` limita al codice. La categoria è un filtro esatto secondo `NOCASE` SQLite (ASCII); la ricerca non usa dati privati, sinonimi automatici o correzione dei refusi. Alias botanici predisposti nel D1 non sono oggi indicizzati nella ricerca pubblica.
 
-**Classificazione proposta, non schema corrente:** «Piante da frutto» come gruppo prioritario (agrumi, tropicali/subtropicali, mediterranee, temperate, piccoli frutti); «Orto e tuberi»; «Altre piante». La forma di crescita (albero, arbusto, rampicante, erbacea, succulenta) è un asse indipendente: una succulenta può essere una fruttifera. Il D1 attuale dispone soltanto di `category` e `growth_habit`; queste etichette non vanno applicate automaticamente.
+**Classificazione proposta, non schema corrente:** «Piante da frutto» come gruppo prioritario (agrumi, tropicali/subtropicali, mediterranee, temperate, piccoli frutti); «Orto e tuberi»; «Altre piante». La forma di crescita (albero, arbusto, rampicante, erbacea, succulenta) è un asse indipendente: una succulenta può essere una fruttifera. Il D1 attuale dispone soltanto di `category` e `growth_habit`; queste etichette non vanno applicate automaticamente. La priorità corrente non deduce sottocategorie frutticole da testi liberi.
 
 ## Fonti e verifiche
 

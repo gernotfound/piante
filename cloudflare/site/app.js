@@ -27,7 +27,7 @@ const categoryHint = document.getElementById("category-hint");
 
 const state = {
   loading: false, items: [], nextCursor: null, hasLoaded: false,
-  error: false, seenIds: new Set(), seenCursors: new Set(),
+  error: false, restartRequired: false, seenIds: new Set(), seenCursors: new Set(),
   applied: { q: "", category: "", pollination: "", cold_at_c: "" }, revision: 0
 };
 let detailRequest = null;
@@ -41,7 +41,9 @@ function updateUi() {
   moreButton.disabled = state.loading;
   retryButton.hidden = !state.error;
   retryButton.disabled = state.loading;
+  retryButton.textContent = state.restartRequired ? "Ricarica risultati" : "Riprova";
   if (state.loading) status.textContent = state.items.length ? "Caricamento di altre piante…" : "Caricamento del catalogo…";
+  else if (state.restartRequired) status.textContent = "La pagina successiva non è più disponibile. Ricarica i risultati per continuare; i filtri in modifica verranno conservati.";
   else if (state.error) status.textContent = state.items.length
     ? "Non è stato possibile caricare altre piante. Puoi riprovare; quelle già caricate sono conservate."
     : "Il catalogo non è disponibile al momento. Riprova.";
@@ -77,6 +79,13 @@ async function loadPage() {
     const response = await fetch(url.href, {
       headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal
     });
+    // A deployment may change the opaque cursor format while this tab is open.
+    // Keep the current cards until the visitor explicitly reloads from page one.
+    if (response.status === 400 && cursor && revision === state.revision && !controller.signal.aborted) {
+      state.restartRequired = true;
+      state.error = true;
+      return;
+    }
     if (!response.ok) throw new Error("Catalog HTTP error");
     const body = await response.json();
     if (revision !== state.revision || controller.signal.aborted) return;
@@ -138,6 +147,7 @@ function applyFilters(filters, { writeHistory = false, syncControls = false } = 
   state.revision++;
   state.loading = false;
   state.error = false;
+  state.restartRequired = false;
   state.items = [];
   state.nextCursor = null;
   state.hasLoaded = false;
@@ -231,7 +241,10 @@ async function showDetails(id) {
 }
 
 moreButton.addEventListener("click", loadPage);
-retryButton.addEventListener("click", loadPage);
+retryButton.addEventListener("click", () => {
+  if (state.restartRequired) applyFilters(state.applied);
+  else loadPage();
+});
 filterForm.addEventListener("submit", event => {
   event.preventDefault();
   applyFilters({

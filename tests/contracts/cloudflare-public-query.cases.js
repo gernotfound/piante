@@ -187,3 +187,41 @@ test("cursor con filtri combinati non miscela pagine né duplica esemplari", asy
   } finally { close(); }
 });
 
+
+test("priorità globale alle fruttifere dichiarate, cursore su tutti i gruppi e nessuna inferenza", async () => {
+  const { db, sql, close } = syntheticDatabase();
+  try {
+    seed(sql, 6);
+    for (const [id, category, plant] of [
+      ["fruit-1", "Piante da frutto", "plant-002"],
+      ["fruit-2", "FRUTTIFERE", "plant-004"],
+      ["fruit-3", "fruttifere", "plant-005"],
+      ["other", "Tropicali", "plant-003"]
+    ]) {
+      sql.prepare("INSERT INTO taxa (id,kind,name,name_key,category,created_at,updated_at) VALUES (?,'species','Pianta fittizia',?,?,?,?)")
+        .run(id, id, category, NOW, NOW);
+      sql.prepare("UPDATE specimens SET taxon_id=? WHERE id=?").run(id, plant);
+    }
+    const seen = [];
+    let cursor = null;
+    do {
+      const params = new URLSearchParams({limit: "2", q: "Pianta"});
+      if (cursor) params.set("cursor", cursor);
+      const response = await request("/api/v1/catalog?" + params, { DB: db });
+      assert.equal(response.status, 200);
+      for (const row of response.body.items) {
+        assert.equal(Object.hasOwn(row, "fruit_priority"), false);
+        seen.push(row.id);
+      }
+      cursor = response.body.nextCursor;
+      assert.ok(seen.length <= 6, "Cursore non deve ripetere pagine");
+    } while (cursor);
+    assert.deepEqual(seen, ["plant-002", "plant-005", "plant-004", "plant-001", "plant-000", "plant-003"]);
+    const filtered = await request("/api/v1/catalog?category=fruttifere", { DB: db });
+    assert.deepEqual(filtered.body.items.map(row => row.id), ["plant-005", "plant-004"]);
+    for (const invalid of [[NOW,"plant-002"], [2,NOW,"plant-002"], ["0",NOW,"plant-002"]]) {
+      const old = Buffer.from(JSON.stringify(invalid)).toString("base64url");
+      assert.equal((await request("/api/v1/catalog?cursor=" + old, { DB: db })).status, 400);
+    }
+  } finally { close(); }
+});
