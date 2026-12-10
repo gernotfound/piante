@@ -22,3 +22,35 @@ test("workerd + D1: ripristinare il registro può riattivare un cookie revocato;
   assert.equal((await check(fresh)).status,200);
   assert.equal((await check(old)).status,403);
 });
+
+test("workerd + D1: ripristino isolato di ricevuta e righe, retry concorrenti senza duplicazioni", async t => {
+  const original=await setup(t,{owner:true});
+  const restored=await setup(t,{owner:true});
+  const oldCookie=await ownerSessionCookie(original.db), newCookie=await ownerSessionCookie(restored.db);
+  const write=(worker,Cookie,path,body)=>get(worker,"/api/v1/admin/"+path,{method:"POST",
+    headers:{Cookie,Origin:"https://piantee.example.test","Content-Type":"application/json"},body:JSON.stringify(body)});
+  const taxon=await write(original.worker,oldCookie,"taxa",{name:"Specie sintetica"});
+  assert.equal(taxon.status,201);
+  const request={id:crypto.randomUUID(),quantity:2,taxon_id:taxon.body.id};
+  const committed=await write(original.worker,oldCookie,"specimens",request);
+  assert.equal(committed.status,201);
+  // Local fixture only, restore the committed set together; never copy only the receipt.
+  const statements=[];
+  for(const table of ["taxa","cultivation_batches","specimen_code_reservations","specimens"]){
+    const rows=(await original.db.prepare("SELECT * FROM "+table).all()).results;
+    for(const row of rows){
+      const columns=Object.keys(row);
+      statements.push(restored.db.prepare("INSERT INTO "+table+"("+columns.join(",")+") VALUES ("+
+        columns.map(()=>"?").join(",")+")").bind(...Object.values(row)));
+    }
+  }
+  assert.ok((await restored.db.batch(statements)).every(result=>result.success===true));
+  const results=await Promise.all([write(restored.worker,newCookie,"specimens",request),
+    write(restored.worker,newCookie,"specimens",request)]);
+  assert.deepEqual(results.map(x=>x.status),[201,201]);
+  assert.deepEqual(results.map(x=>x.body),[committed.body,committed.body]);
+  for(const [table,count] of [["specimens",2],["specimen_code_reservations",2],["cultivation_batches",1]]){
+    assert.equal((await restored.db.prepare("SELECT count(*) AS n FROM "+table).first()).n,count);
+  }
+  assert.equal((await write(restored.worker,newCookie,"specimens",{...request,quantity:3})).status,409);
+});

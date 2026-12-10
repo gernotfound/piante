@@ -1,7 +1,9 @@
-import { readdirSync, readFileSync, realpathSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { pathToFileURL } from "node:url";
+
+class RecoveryError extends Error {}
 
 const migrations = new URL("../cloudflare/migrations/", import.meta.url);
 
@@ -20,14 +22,52 @@ export function expectedRecoverySchema() {
 }
 
 function objects(db) {
-  return db.prepare("SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name").all();
+  return db.prepare("SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name").all();
 }
 
 function checkDatabase(db, expected, label) {
-  if (!isDeepStrictEqual(objects(db), expected)) throw new Error(label + ": schema diverso dalle migration");
+  if (!isDeepStrictEqual(objects(db), expected)) throw new RecoveryError(label + ": schema diverso dalle migration");
   const integrity = db.prepare("PRAGMA integrity_check").all();
-  if (integrity.length !== 1 || integrity[0].integrity_check !== "ok") throw new Error(label + ": integrità non verificata");
-  if (db.prepare("PRAGMA foreign_key_check").get()) throw new Error(label + ": chiavi esterne non valide");
+  if (integrity.length !== 1 || integrity[0].integrity_check !== "ok") throw new RecoveryError(label + ": integrità non verificata");
+  if (db.prepare("PRAGMA foreign_key_check").get()) throw new RecoveryError(label + ": chiavi esterne non valide");
+  checkBatchReceipts(db, label);
+}
+
+// Receipts are permanent and their referenced records must survive together.
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const code = /^[A-HJ-NP-Z2-9]{6}$/;
+function checkBatchReceipts(db, label) {
+  const specimen = db.prepare("SELECT code FROM specimens WHERE id=?");
+  const reservation = db.prepare("SELECT specimen_id FROM specimen_code_reservations WHERE code=?");
+  const event = db.prepare("SELECT specimen_id,kind FROM cultivation_events WHERE id=?");
+  const bulkKinds = new Set(["watering","fertilization","pruning","treatment","pollination"]);
+  const fail = () => { throw new RecoveryError(label + ": ricevuta batch non coerente"); };
+  for (const row of db.prepare("SELECT id,kind,receipt_json FROM cultivation_batches").iterate()) {
+    let receipt;
+    try { receipt = JSON.parse(row.receipt_json); } catch { fail(); }
+    const items = receipt?.items;
+    if (!uuid.test(row.id) || receipt?.id !== row.id || !Array.isArray(items) ||
+        items.length !== receipt.quantity || items.length < 2 || items.length > 20 ||
+        items.some(item => !item || typeof item.id !== "string" || !uuid.test(item.id)) ||
+        new Set(items.map(item => item.id)).size !== items.length) fail();
+    if (row.kind === "specimens") {
+      if (new Set(items.map(item => item.code)).size !== items.length) fail();
+      for (const item of items) {
+        if (typeof item.code !== "string" || !code.test(item.code) || item.version !== 1 ||
+            specimen.get(item.id)?.code !== item.code ||
+            reservation.get(item.code)?.specimen_id !== item.id) fail();
+      }
+    } else {
+      const targets = items.map(item => item.specimen_id);
+      if (targets.some(target => typeof target !== "string") ||
+          new Set(targets).size !== targets.length ||
+          !isDeepStrictEqual(targets, [...targets].sort())) fail();
+      for (const item of items) {
+        const stored = event.get(item.id);
+        if (!stored || stored.specimen_id !== item.specimen_id || !bulkKinds.has(stored.kind)) fail();
+      }
+    }
+  }
 }
 
 function identifier(name) {
@@ -72,7 +112,7 @@ export function verifyRecovery(reference, candidate) {
       }
       const keys = expected.prepare("PRAGMA table_info(" + identifier(name) + ")").all()
         .filter(column => column.pk).sort((a,b) => a.pk-b.pk).map(column => column.name);
-      if (!keys.length) throw new Error("Tabella senza chiave primaria: " + name);
+      if (!keys.length) throw new RecoveryError("Tabella senza chiave primaria: " + name);
       if (!sameRows(reference, candidate, name, keys)) differences.push(name);
     }
     return differences;
@@ -83,14 +123,18 @@ export function verifyRecovery(reference, candidate) {
 
 function main() {
   const [referencePath, candidatePath, ...extra] = process.argv.slice(2);
-  if (!referencePath || !candidatePath || extra.length) throw new Error("Uso: node scripts/verify-d1-recovery.mjs RIFERIMENTO.sqlite CANDIDATO.sqlite");
-  if (realpathSync(referencePath) === realpathSync(candidatePath)) throw new Error("Servono due copie distinte");
+  if (!referencePath || !candidatePath || extra.length) throw new RecoveryError("Uso: node scripts/verify-d1-recovery.mjs RIFERIMENTO.sqlite CANDIDATO.sqlite");
+  const a = statSync(referencePath), b = statSync(candidatePath);
+  if (!a.isFile() || !b.isFile() || realpathSync(referencePath) === realpathSync(candidatePath) ||
+      (a.ino !== 0 && a.ino === b.ino && a.dev === b.dev)) throw new RecoveryError("Servono due file distinti");
   const reference = new DatabaseSync(referencePath, { readOnly: true });
   try {
     const candidate = new DatabaseSync(candidatePath, { readOnly: true });
     try {
+      reference.exec("BEGIN");
+      candidate.exec("BEGIN");
       const differences = verifyRecovery(reference, candidate);
-      if (differences.length) throw new Error("Riapertura non consentita: differenze in " + differences.join(", "));
+      if (differences.length) throw new RecoveryError("Riapertura non consentita: differenze in " + differences.join(", "));
       console.log("Schema, integrità, dati applicativi e registro sessioni verificati localmente.");
     } finally { candidate.close(); }
   } finally { reference.close(); }
@@ -98,9 +142,9 @@ function main() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try { main(); }
-  catch {
-    // SQLite errors can include SQL or record values. Only report controlled
-    // table-level differences from the verifier; never print database errors.
+  catch (error) {
+    // SQLite errors can include SQL or record values. Never print raw errors.
+    if (error instanceof RecoveryError) console.error(error.message);
     console.error("Verifica recovery non riuscita. Non riaprire il servizio.");
     process.exitCode = 1;
   }
