@@ -32,7 +32,7 @@ const categoryHint = document.getElementById("category-hint");
 
 const state = {
   loading: false, items: [], nextCursor: null, hasLoaded: false,
-  error: false, restartRequired: false, seenIds: new Set(), seenCursors: new Set(),
+  error: false, restartRequired: false, filterError: "", seenIds: new Set(), seenCursors: new Set(),
   applied: emptyFilters(), revision: 0
 };
 let detailRequest = null;
@@ -44,10 +44,11 @@ function updateUi() {
   grid.setAttribute("aria-busy", String(state.loading));
   moreButton.hidden = !showMore;
   moreButton.disabled = state.loading;
-  retryButton.hidden = !state.error;
+  retryButton.hidden = !state.error || Boolean(state.filterError);
   retryButton.disabled = state.loading;
   retryButton.textContent = state.restartRequired ? "Ricarica risultati" : "Riprova";
   if (state.loading) status.textContent = state.items.length ? "Caricamento di altre piante…" : "Caricamento del catalogo…";
+  else if (state.filterError) status.textContent = state.filterError;
   else if (state.restartRequired) status.textContent = "La pagina successiva non è più disponibile. Ricarica i risultati per continuare; i filtri in modifica verranno conservati.";
   else if (state.error) status.textContent = state.items.length
     ? "Non è stato possibile caricare altre piante. Puoi riprovare; quelle già caricate sono conservate."
@@ -60,9 +61,10 @@ function updateUi() {
 }
 
 async function loadPage() {
-  if (state.loading || (state.hasLoaded && !state.error && !state.nextCursor)) return;
+  if (state.filterError || state.loading || (state.hasLoaded && !state.error && !state.nextCursor)) return;
   const cursor = state.nextCursor;
   if (cursor && state.seenCursors.has(cursor)) {
+    state.restartRequired = true;
     state.error = true;
     updateUi();
     return;
@@ -83,9 +85,13 @@ async function loadPage() {
     });
     // A deployment may change the opaque cursor format while this tab is open.
     // Keep the current cards until the visitor explicitly reloads from page one.
-    if (response.status === 400 && cursor && revision === state.revision && !controller.signal.aborted) {
-      state.restartRequired = true;
-      state.error = true;
+    if (response.status === 400 && revision === state.revision && !controller.signal.aborted) {
+      if (cursor) {
+        state.restartRequired = true;
+        state.error = true;
+      } else {
+        state.filterError = "I filtri applicati non sono validi. Modificali o azzerali.";
+      }
       return;
     }
     if (!response.ok) throw new Error("Catalog HTTP error");
@@ -97,7 +103,9 @@ async function loadPage() {
       throw new Error("Invalid catalog response");
     }
     if (body.nextCursor && (body.nextCursor === cursor || state.seenCursors.has(body.nextCursor))) {
-      throw new Error("Repeated catalog cursor");
+      state.restartRequired = true;
+      state.error = true;
+      return;
     }
     const added = [];
     for (const item of body.items) {
@@ -134,25 +142,46 @@ function selectedCategory(value) {
   categoryFilter.value = match ? match.value : value;
 }
 
+function searchProblem(value) {
+  if (value.length > 80 || /[\u0000-\u001f\u007f]/u.test(value)) return "La ricerca deve contenere al massimo 80 caratteri e una sola riga.";
+  if (value === "#") return "Inserisci il codice dopo #.";
+  if (!value.startsWith("#") && value.split(/\s+/u).length > 12) return "Inserisci al massimo 12 parole.";
+  return "";
+}
+function categoryProblem(value) {
+  return value.length > 120 || /[\u0000-\u001f\u007f]/u.test(value) ? "Categoria non valida: selezionala di nuovo o azzera i filtri." : "";
+}
 function filtersFromUrl() {
   const params = new URL(location.href).searchParams;
-  return {
-    q: (params.get("q") || "").trim().slice(0, 80),
-    category: (params.get("category") || "").trim().slice(0, 120),
+  const filters = {
+    q: (params.get("q") || "").trim(),
+    category: (params.get("category") || "").trim(),
     pollination: POLLINATION_FILTERS.has(params.get("pollination")) ? params.get("pollination") : "",
     cold_at_c: normalizeCold(params.get("cold_at_c") || ""),
     catalog_class: Object.hasOwn(CLASS_LABELS,params.get("catalog_class")) ? params.get("catalog_class") : "",
     harvest_month: /^(?:[1-9]|1[0-2])$/.test(params.get("harvest_month")||"") ? params.get("harvest_month") : "",
     pot_suitability: Object.hasOwn(POT_LABELS,params.get("pot_suitability")) ? params.get("pot_suitability") : ""
   };
+  // Do not turn a malformed shared link into a broader catalog search.
+  // Empty fields are equivalent to no filter in a browser URL.
+  const duplicated=FILTER_KEYS.some(key=>params.getAll(key).length>1);
+  const invalid=["pollination","cold_at_c","catalog_class","harvest_month","pot_suitability"]
+    .some(key=>Boolean(params.get(key))&&!filters[key]);
+  return {filters,problem:duplicated||invalid?"Il link contiene filtri non validi o duplicati. Correggili e applicali, oppure azzerali.":""};
 }
 
-function applyFilters(filters, { writeHistory = false, syncControls = false } = {}) {
+function applyUrlFilters() {
+  const {filters,problem}=filtersFromUrl();
+  applyFilters(filters,{syncControls:true,urlProblem:problem});
+}
+
+function applyFilters(filters, { writeHistory = false, syncControls = false, urlProblem = "" } = {}) {
   if (catalogRequest) catalogRequest.abort();
   state.revision++;
   state.loading = false;
   state.error = false;
   state.restartRequired = false;
+  state.filterError = urlProblem || searchProblem(filters.q) || categoryProblem(filters.category);
   state.items = [];
   state.nextCursor = null;
   state.hasLoaded = false;
@@ -163,7 +192,7 @@ function applyFilters(filters, { writeHistory = false, syncControls = false } = 
   if (syncControls) {
     searchQuery.value = filters.q;
     searchQuery.setCustomValidity("");
-    selectedCategory(filters.category);
+    selectedCategory(categoryProblem(filters.category) ? "" : filters.category);
     pollinationFilter.value = filters.pollination;
     coldFilterInput.value = filters.cold_at_c;
     classFilter.value = filters.catalog_class;
@@ -262,13 +291,14 @@ searchQuery.addEventListener("input",()=>searchQuery.setCustomValidity(""));
 filterForm.addEventListener("submit", event => {
   event.preventDefault();
   const term=searchQuery.value.trim();
-  if(!term.startsWith("#")&&term.split(/\s+/u).length>12) {
-    searchQuery.setCustomValidity("Inserisci al massimo 12 parole.");
+  const problem=searchProblem(term);
+  if(problem) {
+    searchQuery.setCustomValidity(problem);
     searchQuery.reportValidity();
     return;
   }
   applyFilters({
-    q: searchQuery.value.trim(),
+    q: term,
     category: categoryFilter.value.trim(),
     pollination: pollinationFilter.value,
     cold_at_c: coldFilterInput.value === "" ? "" : normalizeCold(String(coldFilterInput.valueAsNumber)),
@@ -278,9 +308,7 @@ filterForm.addEventListener("submit", event => {
 clearFilters.addEventListener("click", () => {
   applyFilters(emptyFilters(), { writeHistory: true, syncControls: true });
 });
-window.addEventListener("popstate", () => {
-  applyFilters(filtersFromUrl(), { syncControls: true });
-});
+window.addEventListener("popstate", applyUrlFilters);
 closeDialog.addEventListener("click", () => dialog.close());
 dialog.addEventListener("close", () => {
   if (detailRequest) detailRequest.abort();
@@ -288,5 +316,5 @@ dialog.addEventListener("close", () => {
   dialogBody.replaceChildren();
 });
 
-applyFilters(filtersFromUrl(), { syncControls: true });
+applyUrlFilters();
 loadCategories();

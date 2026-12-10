@@ -44,7 +44,10 @@ function normalized(key,value,group) {
     return value===null&&key!=="taxon_id"?null:ident(value);
   if(key==="sown_on")return parseDate(value);
   if(key.endsWith("_url")||key==="image_url")return uri(value);
-  return text(value,group[key],key==="name");
+  const result=text(value,group[key],key==="name");
+  // A stored category must be representable by the public single-line filter.
+  if(key==="category"&&result!==null&&/[\r\n\t]/u.test(result))throw new Invalid();
+  return result;
 }
 function fields(source,group,extras=[]) {
   const allowed=[...Object.keys(group),...extras];
@@ -236,7 +239,11 @@ export async function adminMutation(request,db,url,now=new Date().toISOString())
     ![null,"same-origin"].includes(request.headers.get("Sec-Fetch-Site")))
     return respond({error:{code:"forbidden"}},403);
   try {
-    const data=await parseBody(request);
+    // A complete botanical profile can contain 13k+ UTF-16 code units.
+    // Allow their JSON-escaped representation, but retain a bounded stream and
+    // the smaller default for specimen/publication and other owner operations.
+    const profile=table==="taxa"||table==="cultivars";
+    const data=await parseBody(request,profile?96*1024:undefined);
     if(method==="POST"){
       if(table==="taxa")return await addTaxon(db,data,now);
       if(table==="cultivars")return await addCultivar(db,data,now);

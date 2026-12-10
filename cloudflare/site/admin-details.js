@@ -58,7 +58,9 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
     legend.textContent="Mesi indicativi di raccolta";
     const hint=document.createElement("p");
     hint.className="filter-hint";
-    hint.textContent="Seleziona solo mesi documentati per questo profilo. Nessuna selezione significa dato sconosciuto. Le raccolte effettive restano nel diario.";
+    hint.id=(form.dataset.fieldPrefix || "edit") + "-harvest-hint";
+    group.setAttribute("aria-describedby",hint.id);
+    hint.textContent="Seleziona solo mesi pubblicabili e documentati per questo profilo. Nessuna selezione significa dato sconosciuto. Le raccolte effettive restano nel diario.";
     const grid=document.createElement("div");
     grid.className="harvest-month-grid";
     const labels=["Gen","Feb","Mar","Apr","Mag","Giu","Lug","Ago","Set","Ott","Nov","Dic"];

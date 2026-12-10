@@ -57,6 +57,8 @@ test("API private sempre bloccate e metodi pubblici di scrittura negati", async 
 test("binding D1 assente, query fallita e risposta malformata non fanno trapelare errori", async () => {
   assert.equal((await request("/api/v1/catalog", {})).status, 503);
   assert.equal((await request("/api/v1/catalog?limit=0", {})).status, 400);
+  assert.equal((await request("/api/v1/catalog?q=%23", {})).status, 400);
+  assert.equal((await request("/api/v1/catalog?q="+Array(13).fill("a").join("+"), {})).status, 400);
   const failure = { prepare() { throw new Error("DB_SECRET 123"); } };
   const out = await request("/api/v1/catalog", { DB: failure });
   assert.equal(out.status, 503);
@@ -131,4 +133,23 @@ test("errori della lista categorie non vengono mascherati come lista vuota", asy
   const response = await request("/api/v1/catalog/categories", { DB: failure });
   assert.equal(response.status, 503);
   assert.equal(JSON.stringify(response.body).includes("PRIVATE_SQL_DETAILS"), false);
+});
+
+test("alias pubblicabili solo di taxa pubblicati e chiavi normalizzate mai serializzate",async()=>{
+  const {db,sql,close}=syntheticDatabase();
+  try {
+    seed(sql,1);
+    sql.prepare("INSERT INTO taxa(id,kind,name,name_key,created_at,updated_at) VALUES ('private-taxon','species','Privata','privata',?,?)").run("2026-01-01","2026-01-01");
+    sql.prepare("INSERT INTO taxon_aliases(taxon_id,alias,alias_key) VALUES ('private-taxon','SECRETOALIAS','secretoalias'),('taxon-1','Mélia','melia')").run();
+    const result=await request("/api/v1/catalog?q=melia",{DB:db});
+    assert.equal(result.status,200);
+    assert.equal(result.body.items.length,1);
+    assert.deepEqual(result.body.items[0].taxon_aliases,["Mélia"]);
+    for(const key of ["taxon_alias_keys","taxon_name_key","cultivar_name_key"]){
+      assert.equal(Object.hasOwn(result.body.items[0],key),false);
+    }
+    assert.equal((await request("/api/v1/catalog?q=secretoalias",{DB:db})).body.items.length,0);
+    sql.prepare("DELETE FROM public_listings").run();
+    assert.equal((await request("/api/v1/catalog?q=melia",{DB:db})).body.items.length,0);
+  }finally{close();}
 });

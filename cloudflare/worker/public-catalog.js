@@ -74,9 +74,10 @@ function parseCursor(raw) {
   if (!CURSOR_PATTERN.test(raw)) throw new InvalidInput("Invalid cursor");
   try {
     const decoded = JSON.parse(atob(raw.replaceAll("-", "+").replaceAll("_", "/")));
-    if (!Array.isArray(decoded) || decoded.length !== 3 || ![0, 1].includes(decoded[0]) ||
+    if (!Array.isArray(decoded) || decoded.length !== 4 || ![0, 1].includes(decoded[0]) ||
         typeof decoded[1] !== "string" || decoded[1].length < 1 || decoded[1].length > 40 ||
-        typeof decoded[2] !== "string" || !ID_PATTERN.test(decoded[2])) {
+        typeof decoded[2] !== "string" || !ID_PATTERN.test(decoded[2]) ||
+        typeof decoded[3] !== "string" || !/^[a-f0-9]{64}$/.test(decoded[3])) {
       throw new InvalidInput("Invalid cursor content");
     }
     return decoded;
@@ -85,8 +86,13 @@ function parseCursor(raw) {
   }
 }
 
-function encodeCursor(row) {
-  return btoa(JSON.stringify([row.fruit_priority, row.published_at, row.id]))
+// The digest binds continuation to the parsed filters, not to a user/session.
+async function filterFingerprint(filters) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(filters)));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+function encodeCursor(row, fingerprint) {
+  return btoa(JSON.stringify([row.fruit_priority, row.published_at, row.id, fingerprint]))
     .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 }
 
@@ -108,7 +114,7 @@ export function parseListParams(params) {
   return {
     limit: parseLimit(params),
     cursor: parseCursor(params.get("cursor")),
-    q: optionalFilter(params, "q", MAX_SEARCH_LENGTH),
+    q: optionalSearch(params),
     category: optionalFilter(params, "category", MAX_CATEGORY_LENGTH),
     pollination: params.has("pollination") ? optionalPollination(params.get("pollination")) : null,
     coldAtC: params.has("cold_at_c") ? optionalCold(params.get("cold_at_c")) : null,
@@ -118,6 +124,13 @@ export function parseListParams(params) {
   };
 }
 
+function optionalSearch(params) {
+  const value = optionalFilter(params, "q", MAX_SEARCH_LENGTH);
+  if (value === "#" || (value && !value.startsWith("#") && value.split(/\s+/u).length > 12)) {
+    throw new InvalidInput("Invalid search terms");
+  }
+  return value;
+}
 function optionalChoice(params,key,values) {
   if(!params.has(key))return null;
   const value=params.get(key);
@@ -146,6 +159,8 @@ function literalLike(value) {
 }
 
 export async function listCatalog(db, { limit, cursor, q, category, pollination, coldAtC, harvestMonth, potSuitability, catalogClass }) {
+  const fingerprint = await filterFingerprint([q, category, pollination, coldAtC, harvestMonth, potSuitability, catalogClass]);
+  if (cursor && cursor[3] !== fingerprint) throw new InvalidInput("Cursor belongs to different filters");
   const clauses = [];
   const binds = [];
   if (q) {
@@ -212,7 +227,7 @@ export async function listCatalog(db, { limit, cursor, q, category, pollination,
     if (![0, 1].includes(row?.fruit_priority)) throw new Error("Database returned an invalid priority");
     return publicRow(row);
   });
-  return { items, nextCursor: hasMore ? encodeCursor(page[page.length - 1]) : null };
+  return { items, nextCursor: hasMore ? encodeCursor(page[page.length - 1], fingerprint) : null };
 }
 
 export async function listCategories(db) {

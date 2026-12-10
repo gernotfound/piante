@@ -25,7 +25,7 @@ function version(value) {
 function text(value,max,required=false) {
   if(value===null&&!required)return null;
   if(typeof value!=="string"||value.length>max||
-      /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)) throw new Invalid();
+      /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\uD800-\uDFFF]/u.test(value)) throw new Invalid();
   const v=value.trim();
   if(required&&!v)throw new Invalid();
   return v||null;
@@ -39,7 +39,7 @@ function parseDate(value) {
   return value;
 }
 
-async function parseBody(request) {
+async function parseBody(request, maxBytes = 16384) {
   if(!/^application\/json(?:\s*;.*)?$/i.test(request.headers.get("Content-Type")||""))throw new Invalid();
   if(!request.body)throw new Invalid();
   const reader=request.body.getReader();
@@ -50,7 +50,7 @@ async function parseBody(request) {
       const {value,done}=await reader.read();
       if(done)break;
       total+=value.byteLength;
-      if(total>16384){await reader.cancel();throw new Invalid();}
+      if(total>maxBytes){await reader.cancel();throw new Invalid();}
       chunks.push(value);
     }
     if(total===0)throw new Invalid();

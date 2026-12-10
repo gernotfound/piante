@@ -247,3 +247,33 @@ test("mesi esatti e filtri combinati: 1 non equivale a 11, e classe esplicita pr
     }
   }finally{close();}
 });
+
+test("il cursore pubblico appartiene ai filtri applicati, ma non alla dimensione della pagina",async()=>{
+  const {db,sql,close}=syntheticDatabase();
+  try {
+    seed(sql,5);
+    sql.prepare("UPDATE taxa SET catalog_class='fruit_tropical',pot_suitability='conditional',category='Fruttifere',pollination='Autofertile',cold_min_c=-5 WHERE id='taxon-1'").run();
+    sql.prepare("INSERT INTO taxon_harvest_months (taxon_id,month) VALUES ('taxon-1',11)").run();
+    const params=new URLSearchParams({limit:"1",q:"Pianta",category:"Fruttifere",pollination:"autofertile",cold_at_c:"-5",catalog_class:"fruit",harvest_month:"11",pot_suitability:"conditional"});
+    const requestPage=p=>request("/api/v1/catalog?"+p,{DB:db});
+    const first=await requestPage(params);
+    assert.equal(first.status,200);
+    assert.ok(first.body.nextCursor);
+    params.set("cursor",first.body.nextCursor);
+    params.set("limit","2");
+    const second=await requestPage(params);
+    assert.equal(second.status,200);
+    assert.equal(second.body.items.length,2);
+    assert.ok(second.body.items.every(item=>item.id!==first.body.items[0].id));
+    const equivalent=new URLSearchParams(params);
+    equivalent.set("cold_at_c","-5.00");
+    assert.equal((await requestPage(equivalent)).status,200);
+    for(const [key,value] of Object.entries({q:"Altro",category:"Orto",pollination:"incrociata",cold_at_c:"0",catalog_class:"other",harvest_month:"1",pot_suitability:"suitable"})){
+      const altered=new URLSearchParams(params);
+      altered.set(key,value);
+      assert.equal((await requestPage(altered)).status,400,key);
+    }
+    const old=Buffer.from(JSON.stringify([0,NOW,"plant-000"])).toString("base64url");
+    assert.equal((await request("/api/v1/catalog?cursor="+old,{DB:db})).status,400);
+  }finally{close();}
+});
