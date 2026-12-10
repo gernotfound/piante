@@ -23,6 +23,8 @@ test("recovery lock rifiuta tutte le API prima di qualunque binding o chiamata K
 test("recovery lock non è una configurazione ordinaria e Publish lo rifiuta",()=>{
   const config=readFileSync(new URL("../../cloudflare.config.ts",import.meta.url),"utf8");
   const release=readFileSync(new URL("../../scripts/verify-live-release.mjs",import.meta.url),"utf8");
-  assert.doesNotMatch(config,/PIANTEE_RECOVERY_LOCK/);
-  assert.match(release,/!bindings\.some\(b => b\.name === "PIANTEE_RECOVERY_LOCK"\)/);
+  const state=readFileSync(new URL("../../scripts/maintenance-release-state.mjs",import.meta.url),"utf8");
+  assert.match(config,/mode === "maintenance" \? \{ PIANTEE_RECOVERY_LOCK: bindings\.text\("locked"\) \} : \{\}/);
+  assert.match(release,/async function liveVersion\(expectedLocked = false\)/);
+  assert.match(state,/if \(expectedLocked === false\) assert\.ok\(!locked, "Recovery attivo: pubblicazione vietata"\)/);
 });

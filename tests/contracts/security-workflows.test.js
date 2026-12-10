@@ -59,3 +59,21 @@ test("Il rilascio usa solo main verificato e lo stesso pacchetto, senza credenzi
   assert.doesNotMatch(deployment, /--force|secrets-file|migrations apply/);
   assert.doesNotMatch(sections[0], /PIANTEE_CLOUDFLARE_API_TOKEN/);
 });
+
+
+test("Manutenzione: dispatch esplicito, stesso gate, archivio distinto e divieto di override",()=>{
+  assert.match(ci,/options: \[publish, maintenance-enter, maintenance-exit\]/);
+  assert.match(ci,/default: publish/);
+  assert.match(ci,/node scripts\/verify-maintenance-packages\.mjs/);
+  assert.match(ci,/sha256sum -c piantee-maintenance\.sha256/);
+  const deploy=ci.split(/  deploy:\r?\n/)[1];
+  assert.match(deploy,/publish\|maintenance-exit\) archive=piantee-output\.tgz/);
+  assert.match(deploy,/maintenance-enter\) archive=piantee-maintenance\.tgz/);
+  assert.match(deploy,/test "\$GITHUB_EVENT_NAME" = workflow_dispatch/);
+  assert.match(deploy,/node scripts\/verify-live-release\.mjs maintenance-preflight/);
+  assert.match(deploy,/node scripts\/verify-live-release\.mjs maintenance-postdeploy/);
+  assert.ok(deploy.indexOf('!= "$verified_migrations_tree"')<deploy.indexOf("maintenance-preflight"));
+  assert.match(deploy,/test -z "\$EXPECTED_VERSION\$MAINTENANCE_CONFIRMATION"/);
+  assert.match(deploy,/buildContext\?\.mode.*= production/);
+  assert.doesNotMatch(deploy,/--force|secrets-file|migrations apply/);
+});

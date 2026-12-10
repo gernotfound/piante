@@ -24,6 +24,7 @@ test("cf: worker Piantee, D1 separato e API sempre worker-first", () => {
   }
   assert.deepEqual([...cf.matchAll(/^\s*(\w+): bindings\.\w+\(/gm)].map(match => match[1]).sort(),
     ["DB", ...secrets].sort());
+  assert.match(cf, /mode === "maintenance" \? \{ PIANTEE_RECOVERY_LOCK: bindings\.text\("locked"\) \} : \{\}/);
   assert.doesNotMatch(cf, /thelogbook|service[_-]?account/i);
 });
 
