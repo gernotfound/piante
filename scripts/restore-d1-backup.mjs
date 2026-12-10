@@ -53,12 +53,20 @@ function restrictDump(action, arg1, arg2, databaseName) {
   return sqlite.SQLITE_OK;
 }
 
+function validTimestamp(value) {
+  return typeof value==="string" && Number.isFinite(Date.parse(value)) &&
+    new Date(value).toISOString()===value;
+}
+
 export async function restoreLocal(directory) {
   const folder = await privateRoot(directory);
   const manifestPath=join(folder,"manifest.json"), dumpPath=join(folder,"backup.sql");
   const manifest=JSON.parse((await readBounded(manifestPath,16384)).toString("utf8"));
   if(manifest.format!=="piantee-d1-export-v1" || manifest.databaseId!==DATABASE_ID ||
      manifest.compatibility!=="d1" || manifest.file!=="backup.sql" ||
+     !/^[a-f0-9-]{1,256}$/.test(manifest.bookmark??"") ||
+     !validTimestamp(manifest.startedAt) || !validTimestamp(manifest.capturedAt) ||
+     Date.parse(manifest.capturedAt)<Date.parse(manifest.startedAt) ||
      !/^[a-f0-9]{64}$/.test(manifest.sha256??"") ||
      !Number.isSafeInteger(manifest.byteLength) || manifest.byteLength<=0) throw new Error("Manifest non valido");
   if(manifest.migrationSetSha256!==await migrationSetSha256()) throw new Error("Migration set diverso dal backup");
@@ -74,10 +82,11 @@ export async function restoreLocal(directory) {
   // must not leave a partially populated file under the final name.
   const stage=await mkdtemp(join(folder,".restore-"));
   const temporary=join(stage,"candidate.sqlite");
-  let db;
+  let db, file;
   try {
-    const file=await open(temporary,"wx",0o600);
-    await file.close();
+    // The staging directory is exclusive. Keep the created descriptor through
+    // validation and fsync instead of reopening the path after validation.
+    file=await open(temporary,"wx+",0o600);
     db=new DatabaseSync(temporary,{enableForeignKeyConstraints:false,allowExtension:false});
     db.exec("PRAGMA trusted_schema=OFF");
     db.setAuthorizer(restrictDump);
@@ -87,13 +96,16 @@ export async function restoreLocal(directory) {
     db.exec("PRAGMA foreign_keys=ON");
     validateBackup(db);
     db.close(); db=undefined;
-    const fileToSync=await open(temporary,"r+");
-    try { await fileToSync.sync(); } finally { await fileToSync.close(); }
+    await file.sync();
+    await file.close(); file=undefined;
     // Same-directory hard link is exclusive; never replace an existing result.
     await link(temporary,path);
     return path;
   } finally {
-    try { db?.close(); } finally { await rm(stage,{recursive:true,force:true}); }
+    try { db?.close(); }
+    finally {
+      try { await file?.close(); } finally { await rm(stage,{recursive:true,force:true}); }
+    }
   }
 }
 

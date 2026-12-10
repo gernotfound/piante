@@ -70,6 +70,10 @@ test("export: polling sul medesimo bookmark e download senza token, nessuna sovr
   await assert.rejects(restoreLocal(saved.folder),/EEXIST/);
   await writeFile(join(saved.folder,"manifest.json"),JSON.stringify({...saved.manifest,migrationSetSha256:"0".repeat(64)}));
   await assert.rejects(restoreLocal(saved.folder),/Migration set diverso/);
+  await writeFile(join(saved.folder,"manifest.json"),JSON.stringify({...saved.manifest,bookmark:""}));
+  await assert.rejects(restoreLocal(saved.folder),/Manifest non valido/);
+  await writeFile(join(saved.folder,"manifest.json"),JSON.stringify({...saved.manifest,capturedAt:"2020-01-01T00:00:00.000Z"}));
+  await assert.rejects(restoreLocal(saved.folder),/Manifest non valido/);
   await writeFile(join(saved.folder,"manifest.json"),JSON.stringify(saved.manifest));
   await writeFile(join(saved.folder,"backup.sql"),dump+"\n");
   await assert.rejects(restoreLocal(saved.folder),/Dump alterato/);

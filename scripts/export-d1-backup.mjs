@@ -44,7 +44,7 @@ export async function requestExport({accountId, token, fetcher=fetch, pause=slee
     const envelope = await response.json();
     const result = envelope?.result;
     requireValue(envelope?.success === true && result?.success === true && result.type === "export" &&
-      typeof result.at_bookmark === "string" && /^[a-f0-9-]+$/.test(result.at_bookmark) &&
+      typeof result.at_bookmark === "string" && /^[a-f0-9-]{1,256}$/.test(result.at_bookmark) &&
       (!bookmark || bookmark === result.at_bookmark), "Export non confermato");
     bookmark = result.at_bookmark;
     if (result.status === "complete") {
@@ -78,6 +78,7 @@ export async function saveBackup(directory, options) {
   const startedAt = new Date().toISOString();
   const exported = await requestExport(options);
   const capturedAt = new Date().toISOString();
+  requireValue(Date.parse(capturedAt)>=Date.parse(startedAt),"Orologio di acquisizione non coerente");
   const download = await (options.fetcher ?? fetch)(exported.url,{redirect:"error",
     signal:AbortSignal.timeout(900000)});
   requireValue(download.status===200 && download.body && !download.headers.has("Content-Range"),"Download non riuscito o parziale");
