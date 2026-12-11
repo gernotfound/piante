@@ -111,6 +111,10 @@ async function smoke() {
   const privateSession = await fetch(origin + "/api/v1/admin/session", { redirect: "error", cache: "no-store", signal: AbortSignal.timeout(20000) });
   assert.equal(privateSession.status, 403);
   assert.equal((await privateSession.json()).error?.code, "forbidden");
+  const privateBackup = await fetch(origin + "/api/v1/admin/backup",{method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(20000),headers:{Origin:origin}});
+  assert.equal(privateBackup.status,403);
+  assert.equal(privateBackup.headers.get("content-disposition"),null);
+  assert.equal((await privateBackup.json()).error?.code,"forbidden");
 }
 async function lockedSmoke() {
   await compareAssets(".cloudflare/output/v1/workers/default/assets",randomUUID());

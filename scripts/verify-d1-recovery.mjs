@@ -11,13 +11,17 @@ class RecoveryError extends Error {}
 
 const migrations = new URL("../cloudflare/migrations/", import.meta.url);
 
+export function applyRecoverySchema(db) {
+  db.exec("PRAGMA foreign_keys=ON");
+  for (const name of readdirSync(migrations).filter(name => /^\d{4}_.+\.sql$/.test(name)).sort()) {
+    db.exec(readFileSync(new URL(name, migrations), "utf8"));
+  }
+}
+
 export function expectedRecoverySchema() {
   const db = new DatabaseSync(":memory:");
   try {
-    db.exec("PRAGMA foreign_keys=ON");
-    for (const name of readdirSync(migrations).filter(name => /^\d{4}_.+\.sql$/.test(name)).sort()) {
-      db.exec(readFileSync(new URL(name, migrations), "utf8"));
-    }
+    applyRecoverySchema(db);
     return db;
   } catch (error) {
     db.close();

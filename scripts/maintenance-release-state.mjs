@@ -79,7 +79,7 @@ const routes = [
   ["GET","/api/v1/admin/session"],["GET","/api/v1/admin/specimens"],
   ["GET","/api/v1/admin/seed-lots"],["GET","/api/v1/admin/locations"],
   ["GET","/api/v1/admin/specimens/fixture/cultivation-events"],
-  ["POST","/api/v1/admin/taxa"],["POST","/api/v1/admin/specimens"],
+  ["POST","/api/v1/admin/backup"],["POST","/api/v1/admin/taxa"],["POST","/api/v1/admin/specimens"],
   ["POST","/api/v1/admin/cultivation-events/batch"],
   ["GET","/api/auth/login"],["GET","/api/auth/callback?code=synthetic&state=synthetic"],
   ["POST","/api/auth/logout"]

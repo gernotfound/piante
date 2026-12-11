@@ -29,6 +29,8 @@ Usare immagini autentiche del singolo esemplare, soltanto da URL HTTPS confermat
 - La creazione multipla usa le associazioni della scheda e richiede conferma del numero di piante (1–20; da 2, transazione unica e codici individuali). Gli interventi multipli permettono di selezionare 2–20 esemplari anche attraverso paginazione e filtri; mostrare l'elenco completo selezionato, specificare quantità per pianta, richiedere conferma, preservare la selezione in caso di esito incerto e verificare la ricevuta completa prima di azzerare il modulo.
 - Le navigazioni mobile/desktop e l'editor devono restare usabili senza hover, anche con campi lunghi e moduli in corso. Nessun autosalvataggio o eliminazione non implementata; nessuna garanzia sui browser obsoleti.
 
+- In Panoramica, il backup manuale è un'azione esplicita, con avviso di custodia privata e stato accessibile; errori e limiti non producono download parziali. La navigazione resta disponibile e il logout annulla le risposte pendenti.
+
 ## Verifiche
 
 I test browser isolati del [workflow](../../.github/workflows/ci.yml) coprono viewport da 320 a 1440 CSS px, reflow a larghezze ridotte, schermi bassi, conservazione bozze, overflow, dimensione dei controlli e tastiera. Il ridimensionamento del viewport CSS non equivale allo zoom nativo al 200%, alla rotazione fisica, alla tastiera virtuale, a Safari/iOS fisico o allo screen reader. Le prove owner e CRUD Production del 10/12/2026 sono attestate separatamente in [#38](https://github.com/gernotfound/piante/issues/38). Per il collaudo UX seguire la [#42](https://github.com/gernotfound/piante/issues/42), inclusi viewport 320/360/390/430/768/1024/1440, zoom, tastiera, rotazione, safe area, bozze, errori, URL e touch; dichiarare i controlli non eseguiti.
