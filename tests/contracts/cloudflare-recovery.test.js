@@ -195,3 +195,23 @@ test("recovery: impronta schema atteso confrontabile con il read-back provider",
     t.diagnostic("Recovery schema SHA-256: "+createHash("sha256").update(JSON.stringify(schema)).digest("hex"));
   }finally{db.close();}
 });
+
+
+test("recovery: un ID di creazione singola non può coincidere con il batch di esemplari",()=>{
+  const db=expectedRecoverySchema();
+  try{
+    seed(db);
+    validateBackup(db);
+    const trigger=db.prepare("SELECT sql FROM sqlite_schema WHERE name='specimen_id_not_batch'").get().sql;
+    db.prepare("INSERT INTO specimen_code_reservations VALUES (?,?,?)").run("JKL567",b1,now);
+    const insert=db.prepare("INSERT INTO specimens(id,taxon_id,code,created_at,updated_at) VALUES (?,'t','JKL567',?,?)");
+    assert.throws(()=>insert.run(b1,now,now),/Cultivation batch conflict/);
+    // Realistic dump ordering: rows can be loaded before the triggers exist.
+    db.exec("DROP TRIGGER specimen_id_not_batch");
+    insert.run(b1,now,now);
+    db.exec(trigger);
+    assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check,"ok");
+    assert.equal(db.prepare("PRAGMA foreign_key_check").all().length,0);
+    assert.throws(()=>validateBackup(db),/identificativo condiviso tra esemplare e batch/);
+  }finally{db.close();}
+});
