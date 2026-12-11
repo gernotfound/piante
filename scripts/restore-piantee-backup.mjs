@@ -6,8 +6,7 @@ import { privateRoot } from "./export-d1-backup.mjs";
 import { readBounded,publishLocalDatabase } from "./d1-local-restore.mjs";
 import { applyRecoverySchema,recoverySchema } from "./verify-d1-recovery.mjs";
 import { BACKUP_FORMAT,BACKUP_SCHEMA_VERSION,BACKUP_SCHEMA_SHA256,BACKUP_TABLES,
-  MAX_BACKUP_TABLE_ROWS,MAX_BACKUP_TABLE_BYTES,MAX_BACKUP_PAYLOAD_BYTES,MAX_BACKUP_FILE_BYTES,
-  backupTableQuery } from "../cloudflare/worker/backup-contract.js";
+  MAX_BACKUP_TABLE_ROWS,MAX_BACKUP_TABLE_BYTES,MAX_BACKUP_PAYLOAD_BYTES,MAX_BACKUP_FILE_BYTES } from "../cloudflare/worker/backup-contract.js";
 
 function hash(value){return createHash("sha256").update(value).digest("hex");}
 function requireValid(value){if(!value)throw new Error("Backup logico non valido");}
@@ -66,12 +65,22 @@ export function populateLogicalDatabase(db,snapshot){
       for(const row of snapshot.tables[i].rows)insert.run(...row.map((value,j)=>decode(value,table.columns[j].type)));
     }
     for(const trigger of triggers)db.exec(trigger.sql);
-    // Compare the entire reconstructed set with the downloaded data before
-    // publishing the local result. Lossy conversions and partial rows fail.
+    // Compare actual stored values, not the spelling produced by SQLite's
+    // printf: different SQLite releases can serialize the same REAL differently.
+    // Read INTEGERs as BigInt and quote TEXT in SQL to preserve embedded NULs
+    // on bindings that otherwise truncate strings at the first NUL.
     for(const [i,table] of BACKUP_TABLES.entries()){
-      const result=db.prepare(backupTableQuery(table)).get();
-      requireValid(result?.n===snapshot.tables[i].count&&typeof result.payload==="string"&&
-        isDeepStrictEqual(JSON.parse(result.payload),snapshot.tables[i].rows));
+      const projection=table.columns.map(({name,type})=>type==="T"?"json_quote("+name+") AS "+name:name);
+      const read=db.prepare("SELECT "+projection.join(",")+" FROM main."+table.name+
+        " ORDER BY "+table.primaryKey.join(","));
+      read.setReadBigInts(true);
+      const rows=read.all(), source=snapshot.tables[i];
+      requireValid(rows.length===source.count);
+      for(const [j,row] of rows.entries()){
+        const actual=table.columns.map(({name,type})=>type==="T"?JSON.parse(row[name]):row[name]);
+        const expected=source.rows[j].map((value,k)=>decode(value,table.columns[k].type));
+        requireValid(isDeepStrictEqual(actual,expected));
+      }
     }
     requireValid(db.prepare("SELECT count(*) AS n FROM main.owner_sessions").get().n===0);
     db.exec("COMMIT");
