@@ -1,9 +1,10 @@
 // Versioned logical export: explicit application tables and column order.
 // The schema hash and contract are checked against the migrations in CI.
-// Session records, provider tables, views and credentials are never exported.
+// Session records, the transient write grant, provider tables, views and credentials are never exported.
 export const BACKUP_FORMAT = "piantee-logical-backup-v1";
-export const BACKUP_SCHEMA_VERSION = 9;
-export const BACKUP_SCHEMA_SHA256 = "60adbe1d6f6162541ddce284dbe9e8a48592e6c803c766c1b8ae198c02b7bf32";
+export const BACKUP_SCHEMA_VERSION = 10;
+export const BACKUP_SCHEMA_OBJECTS = 116;
+export const BACKUP_SCHEMA_SHA256 = "1620d2575264fe03abbe6ff5b8da5b9f565ecfb69bfbf0f54e4034e40bcc75ea";
 export const MAX_BACKUP_TABLE_ROWS = 5000;
 export const MAX_BACKUP_TABLE_BYTES = 512_000;
 export const MAX_BACKUP_PAYLOAD_BYTES = 1_000_000;

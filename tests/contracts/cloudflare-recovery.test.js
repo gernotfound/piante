@@ -1,3 +1,4 @@
+import { fixtureWrite } from "../support/sqlite-fixture-grant.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -26,22 +27,22 @@ test("recovery SQLite isolato: copia completa, rollback divergente e revoca dell
   await backup(reference, oldPath);
   old = new DatabaseSync(oldPath);
   assert.deepEqual(verifyRecovery(reference, old), ["owner_sessions"]);
-  old.exec("DELETE FROM owner_sessions");
+  fixtureWrite(old,()=>old.exec("DELETE FROM owner_sessions"));
   assert.deepEqual(verifyRecovery(reference, old), []);
   // Changes committed after the snapshot must not disappear on a successful-looking restore.
-  reference.exec(`
+  fixtureWrite(reference,()=>reference.exec(`
     DELETE FROM public_listings WHERE specimen_id='${p1}';
     DELETE FROM owner_sessions;
     INSERT INTO specimen_code_reservations VALUES ('JKL567','deleted-specimen','${now}');
     UPDATE taxa SET description='Correzione',version=version+1 WHERE id='t';
-  `);
+  `));
   batch(reference,b2,[[p3,"DEF234"],[p4,"GHJ345"]]);
   assert.deepEqual(verifyRecovery(reference, old), [
     "cultivation_batches", "public_listings", "specimen_code_reservations", "specimens", "taxa"
   ]);
   const receipt = reference.prepare("SELECT * FROM cultivation_batches WHERE id=?").get(b2);
-  old.prepare("INSERT INTO cultivation_batches(id,kind,request_digest,receipt_json,created_at) VALUES (?,?,?,?,?)")
-    .run(receipt.id,receipt.kind,receipt.request_digest,receipt.receipt_json,receipt.created_at);
+  fixtureWrite(old,()=>old.prepare("INSERT INTO cultivation_batches(id,kind,request_digest,receipt_json,created_at) VALUES (?,?,?,?,?)")
+    .run(receipt.id,receipt.kind,receipt.request_digest,receipt.receipt_json,receipt.created_at));
   assert.throws(() => verifyRecovery(reference, old), /ricevuta batch non coerente/);
   const referencePath = join(directory,"reference.sqlite");
   await backup(reference, referencePath);
@@ -64,7 +65,8 @@ test("recovery SQLite isolato: copia completa, rollback divergente e revoca dell
 test("recovery: una FK violata non viene accettata neanche con schema identico", () => {
   const reference=expectedRecoverySchema(), candidate=expectedRecoverySchema();
   try {
-    candidate.exec("PRAGMA foreign_keys=OFF; INSERT INTO taxon_aliases VALUES ('missing','Alias','alias')");
+    candidate.exec("PRAGMA foreign_keys=OFF");
+    fixtureWrite(candidate,()=>candidate.exec("INSERT INTO taxon_aliases VALUES ('missing','Alias','alias')"));
     assert.throws(() => verifyRecovery(reference,candidate), /chiavi esterne/);
   } finally { reference.close(); candidate.close(); }
 });
@@ -87,7 +89,7 @@ test("recovery: vincoli storici dei trigger verificati anche dopo import senza t
     // normal write would have rejected. Schema and foreign keys still match.
     const trigger=candidate.prepare("SELECT sql FROM sqlite_schema WHERE name='cultivation_events_no_replace'").get().sql;
     candidate.exec("DROP TRIGGER cultivation_events_no_replace");
-    candidate.exec("INSERT INTO cultivation_events(id,specimen_id,kind,event_on,water_l,created_at,supersedes_id,sequence_at,sequence_id,voided) VALUES ('bad','"+p1+"','watering','2026-12-01',2,'"+now+"','e2','"+now+"','e',1)");
+    fixtureWrite(candidate,()=>candidate.exec("INSERT INTO cultivation_events(id,specimen_id,kind,event_on,water_l,created_at,supersedes_id,sequence_at,sequence_id,voided) VALUES ('bad','"+p1+"','watering','2026-12-01',2,'"+now+"','e2','"+now+"','e',1)"));
     candidate.exec(trigger);
     assert.equal(candidate.prepare("PRAGMA foreign_key_check").all().length,0);
     assert.throws(()=>verifyRecovery(reference,candidate),/storico non coerente in cultivation_events/);
@@ -98,7 +100,7 @@ test("recovery: ciclo di ubicazioni con chiavi esterne valide non è accettato",
   const db=expectedRecoverySchema();
   try{
     db.exec("PRAGMA foreign_keys=OFF");
-    db.exec("INSERT INTO cultivation_locations(id,parent_id,name,created_at,updated_at) VALUES ('a','b','A','2026-12-01','2026-12-01'),('b','a','B','2026-12-01','2026-12-01')");
+    fixtureWrite(db,()=>db.exec("INSERT INTO cultivation_locations(id,parent_id,name,created_at,updated_at) VALUES ('a','b','A','2026-12-01','2026-12-01'),('b','a','B','2026-12-01','2026-12-01')"));
     db.exec("PRAGMA foreign_keys=ON");
     assert.equal(db.prepare("PRAGMA foreign_key_check").all().length,0);
     assert.throws(()=>validateBackup(db),/storico non coerente in cultivation_locations/);
@@ -111,7 +113,7 @@ test("recovery: due ricevute non possono rivendicare gli stessi esemplari",()=>{
     seed(db);
     const row=db.prepare("SELECT * FROM cultivation_batches WHERE id=?").get(b1);
     const receipt=JSON.parse(row.receipt_json);receipt.id=b2;
-    db.prepare("INSERT INTO cultivation_batches VALUES (?,?,?,?,?)").run(b2,row.kind,row.request_digest,JSON.stringify(receipt),row.created_at);
+    fixtureWrite(db,()=>db.prepare("INSERT INTO cultivation_batches VALUES (?,?,?,?,?)").run(b2,row.kind,row.request_digest,JSON.stringify(receipt),row.created_at));
     assert.throws(()=>validateBackup(db),/ricevuta batch non coerente/);
   }finally{db.close();}
 });
@@ -151,12 +153,12 @@ test("recovery: un ID di creazione singola non può coincidere con il batch di e
     seed(db);
     validateBackup(db);
     const trigger=db.prepare("SELECT sql FROM sqlite_schema WHERE name='specimen_id_not_batch'").get().sql;
-    db.prepare("INSERT INTO specimen_code_reservations VALUES (?,?,?)").run("JKL567",b1,now);
+    fixtureWrite(db,()=>db.prepare("INSERT INTO specimen_code_reservations VALUES (?,?,?)").run("JKL567",b1,now));
     const insert=db.prepare("INSERT INTO specimens(id,taxon_id,code,created_at,updated_at) VALUES (?,'t','JKL567',?,?)");
-    assert.throws(()=>insert.run(b1,now,now),/Cultivation batch conflict/);
+    assert.throws(()=>fixtureWrite(db,()=>insert.run(b1,now,now)),/Cultivation batch conflict/);
     // Realistic dump ordering: rows can be loaded before the triggers exist.
     db.exec("DROP TRIGGER specimen_id_not_batch");
-    insert.run(b1,now,now);
+    fixtureWrite(db,()=>insert.run(b1,now,now));
     db.exec(trigger);
     assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check,"ok");
     assert.equal(db.prepare("PRAGMA foreign_key_check").all().length,0);

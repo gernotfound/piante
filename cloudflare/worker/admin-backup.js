@@ -1,5 +1,5 @@
 import { normalizedSchema } from "./d1-schema-tokens.js";
-import { BACKUP_FORMAT, BACKUP_SCHEMA_VERSION, BACKUP_SCHEMA_SHA256, BACKUP_TABLES,
+import { BACKUP_FORMAT, BACKUP_SCHEMA_VERSION, BACKUP_SCHEMA_SHA256, BACKUP_SCHEMA_OBJECTS, BACKUP_TABLES,
   MAX_BACKUP_TABLE_ROWS, MAX_BACKUP_TABLE_BYTES, MAX_BACKUP_PAYLOAD_BYTES,
   MAX_BACKUP_FILE_BYTES, BACKUP_SCHEMA_QUERY, backupTableQuery } from "./backup-contract.js";
 
@@ -15,19 +15,22 @@ export async function readAdminBackup(db) {
   const startedAt = new Date().toISOString();
   // D1 batch runs all statements in one SQLite transaction. Independent page
   // reads could mix a receipt or publication with a different committed state.
-  const results = await db.batch([db.prepare(BACKUP_SCHEMA_QUERY),
+  const results = await db.readBatch([db.prepare(BACKUP_SCHEMA_QUERY),
+    db.prepare("SELECT count(*) AS n FROM recovery_write_grant"),
     ...BACKUP_TABLES.map(table => db.prepare(backupTableQuery(table)))]);
   const capturedAt = new Date().toISOString();
-  if (!Array.isArray(results) || results.length !== BACKUP_TABLES.length+1 ||
+  if (!Array.isArray(results) || results.length !== BACKUP_TABLES.length+2 ||
       results.some(result => result?.success !== true || !Array.isArray(result.results)))
     throw new Error("backup_query_failed");
   const schema = results[0].results;
-  if (schema.length !== 58 || await digest(JSON.stringify(normalizedSchema(schema))) !== BACKUP_SCHEMA_SHA256)
+  if (schema.length !== BACKUP_SCHEMA_OBJECTS || await digest(JSON.stringify(normalizedSchema(schema))) !== BACKUP_SCHEMA_SHA256)
     throw new Error("backup_schema_mismatch");
+  if (results[1].results.length !== 1 || results[1].results[0]?.n !== 0)
+    throw new Error("backup_write_grant_present");
   const parts = [];
   let bytes = 0;
   for (const [index, table] of BACKUP_TABLES.entries()) {
-    const rows = results[index+1].results;
+    const rows = results[index+2].results;
     const row = rows[0];
     if (rows.length !== 1 || !Number.isSafeInteger(row?.n) || row.n < 0 ||
         !Number.isSafeInteger(row.bytes) || row.bytes < 2 || row.valid !== row.n)

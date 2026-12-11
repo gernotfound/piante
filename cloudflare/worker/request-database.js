@@ -1,10 +1,11 @@
-// An old request may outlive a deployment while awaiting Kinde, the body or
-// D1. Bound the admission of each new D1 operation, not just request entry.
-// This adds no D1 queries or writes; it is not cancellation of in-flight SQL.
+// An old invocation can outlive a deployment while awaiting Kinde, the body or
+// D1. A fixed request deadline is also enforced by the database inside every
+// mutation batch: network delay cannot renew it and old schemas are rejected.
 export const MAX_D1_REQUEST_AGE_MS = 120_000;
 
-export function requestEnvironment(env, clock = () => performance.now()) {
+export function requestEnvironment(env, clock = () => performance.now(), wallClock = () => Date.now()) {
   const started = clock();
+  const expiresAt = Math.floor((wallClock() + MAX_D1_REQUEST_AGE_MS) / 1000);
   let last = started, expired = false;
   function check() {
     const current = clock();
@@ -24,26 +25,45 @@ export function requestEnvironment(env, clock = () => performance.now()) {
     initialized = true;
     if (!db || typeof db.prepare !== "function") return (wrapped = db);
     const statements = new WeakMap();
+    function originals(batch) {
+      return batch.map(statement => {
+        if (!statements.has(statement)) throw new Error("unexpected_d1_statement");
+        return statements.get(statement);
+      });
+    }
+    async function writeBatch(batch) {
+      check();
+      if (!Number.isSafeInteger(expiresAt) || expiresAt <= 0) throw new Error("d1_request_expired");
+      // D1 batch is one transaction. A successful commit cannot leave the
+      // grant open, and errors roll back both the mutations and the grant.
+      // Keep result indexes and changes() between application statements.
+      const results = await db.batch([
+        db.prepare("INSERT INTO recovery_write_grant(id,expires_at) VALUES (1,?)").bind(expiresAt),
+        ...batch,
+        db.prepare("DELETE FROM recovery_write_grant WHERE id=1").bind()
+      ]);
+      if (!Array.isArray(results) || results.length !== batch.length + 2 ||
+          results.some(result => result?.success !== true) ||
+          results[0]?.meta?.changes !== 1 || results.at(-1)?.meta?.changes !== 1)
+        throw new Error("d1_write_grant_unconfirmed");
+      return results.slice(1, -1);
+    }
     function wrap(statement) {
       const facade = {
         bind(...args) { return wrap(statement.bind(...args)); },
         async first(...args) { check(); return statement.first(...args); },
         async all(...args) { check(); return statement.all(...args); },
-        async run(...args) { check(); return statement.run(...args); }
+        async run() { return (await writeBatch([statement]))[0]; }
       };
       statements.set(facade, statement);
       return facade;
     }
     wrapped = {
       prepare(sql) { check(); return wrap(db.prepare(sql)); },
-      async batch(batch) {
-        const original = batch.map(statement => {
-          if (!statements.has(statement)) throw new Error("unexpected_d1_statement");
-          return statements.get(statement);
-        });
-        check();
-        return db.batch(original);
-      }
+      async batch(batch) { return writeBatch(originals(batch)); },
+      // The backup uses an explicitly read-only batch. The SQL triggers still
+      // reject mutations made without a grant, even through this path.
+      async readBatch(batch) { check(); return db.batch(originals(batch)); }
     };
     return wrapped;
   } } });

@@ -38,6 +38,7 @@ function checkDatabase(db, expected, label) {
   if (db.prepare("PRAGMA database_list").all().some(row => !["main", "temp"].includes(row.name)) ||
       db.prepare("SELECT 1 FROM temp.sqlite_schema LIMIT 1").get()) throw new RecoveryError(label + ": schema temporaneo o allegato non consentito");
   if (!isDeepStrictEqual(recoverySchema(db), expected)) throw new RecoveryError(label + ": schema diverso dalle migration");
+  if (db.prepare("SELECT 1 FROM main.recovery_write_grant LIMIT 1").get()) throw new RecoveryError(label + ": grant di scrittura non vuoto");
   const integrity = db.prepare("PRAGMA main.integrity_check").all();
   if (integrity.length !== 1 || integrity[0].integrity_check !== "ok") throw new RecoveryError(label + ": integrità non verificata");
   if (db.prepare("PRAGMA main.foreign_key_check").get()) throw new RecoveryError(label + ": chiavi esterne non valide");

@@ -67,8 +67,8 @@ test("export: polling sul medesimo bookmark e download senza token, nessuna sovr
   assert.equal(proof.backupSha256,saved.manifest.sha256);
   assert.equal(proof.byteLength,saved.manifest.byteLength);
   assert.match(proof.schemaSha256,/^[a-f0-9]{64}$/);
-  assert.equal(proof.schemaObjects,58);
-  assert.equal(proof.tables,18);
+  assert.equal(proof.schemaObjects,116);
+  assert.equal(proof.tables,19);
   assert.deepEqual({...proof.counts},{specimens:1,reserved_codes:1,published:1,sessions:0});
   assert.equal(proof.integrity,"ok");
   assert.equal(proof.foreignKeys,"ok");

@@ -1,3 +1,4 @@
+import { fixtureWrite } from "../support/sqlite-fixture-grant.js";
 import { createHash } from "node:crypto";
 
 export const now = "2026-12-01T10:00:00Z";
@@ -12,6 +13,7 @@ export function batch(db,id,items) {
     life_stage:null,propagation_method:null,source_details:null,private_location:null,
     internal_notes:"Privato",image_url:null,sown_on:null};
   const digest=createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
+  fixtureWrite(db,()=>{
   db.prepare("INSERT INTO cultivation_batches(id,kind,request_digest,receipt_json,created_at) VALUES (?,'specimens',?,?,?)")
     .run(id,digest,JSON.stringify({id,quantity:2,items:items.map(([id,code])=>({id,code,version:1}))}),now);
   for (const [id,code] of items) {
@@ -19,9 +21,10 @@ export function batch(db,id,items) {
     db.prepare("INSERT INTO specimens(id,taxon_id,cultivar_id,seed_lot_id,code,internal_notes,created_at,updated_at) VALUES (?,'t','c','l',?,'Privato',?,?)")
       .run(id,code,now,now);
   }
+  });
 }
 export function seed(db) {
-  db.exec(`
+  fixtureWrite(db,()=>db.exec(`
     INSERT INTO taxa(id,kind,name,name_key,created_at,updated_at,catalog_class,pot_suitability)
       VALUES ('t','species','Avocado','avocado','${now}','${now}','fruit_tropical','conditional');
     INSERT INTO taxon_aliases VALUES ('t','Avocato','avocato');
@@ -31,9 +34,9 @@ export function seed(db) {
     INSERT INTO cultivar_harvest_months VALUES ('c',11);
     INSERT INTO seed_lots(id,taxon_id,label,created_at,updated_at)
       VALUES ('l','t','Lotto','${now}','${now}');
-  `);
+  `));
   batch(db,b1,[[p1,"ABC234"],[p2,"BCD234"]]);
-  db.exec(`
+  fixtureWrite(db,()=>db.exec(`
     INSERT INTO journal_entries(id,specimen_id,origin,kind,note,event_on,created_at)
       VALUES ('j','${p1}','manual','Osservazione','Nota','2026-12-01','${now}');
     INSERT INTO public_listings(specimen_id,summary,published_at,updated_at)
@@ -52,5 +55,5 @@ export function seed(db) {
     INSERT INTO cultivation_events(id,specimen_id,kind,event_on,water_l,created_at,supersedes_id,sequence_at,sequence_id)
       VALUES ('e2','${p1}','watering','2026-12-01',1,'${now}','e','${now}','e');
     INSERT INTO owner_sessions VALUES ('${"b".repeat(64)}',2000000000);
-  `);
+  `));
 }

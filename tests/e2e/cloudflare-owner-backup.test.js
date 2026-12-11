@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { browser,url,json,registerTestEnvironment } from "./support.js";
-import { BACKUP_TABLES,BACKUP_SCHEMA_SHA256 } from "../../cloudflare/worker/backup-contract.js";
+import { BACKUP_TABLES,BACKUP_SCHEMA_SHA256,BACKUP_SCHEMA_VERSION } from "../../cloudflare/worker/backup-contract.js";
 registerTestEnvironment();
 
 function file(){
   const time="2026-12-11T10:00:00.000Z";
-  const payload=JSON.stringify({schemaVersion:9,schemaSha256:BACKUP_SCHEMA_SHA256,
+  const payload=JSON.stringify({schemaVersion:BACKUP_SCHEMA_VERSION,schemaSha256:BACKUP_SCHEMA_SHA256,
     startedAt:time,capturedAt:time,sessionsIncluded:false,
     tables:BACKUP_TABLES.map(t=>({name:t.name,count:0,rows:[]}))});
   return {format:"piantee-logical-backup-v1",payload,sha256:createHash("sha256").update(payload).digest("hex")};

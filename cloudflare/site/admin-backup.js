@@ -51,7 +51,7 @@ export function bindBackup({button,link,status,api,sessionStamp,isCurrent,isBusy
           new Date(time).toISOString() !== time || snapshot.sessionsIncluded !== false ||
           !Array.isArray(snapshot.tables) || snapshot.tables.length !== 17 ||
           new Set(snapshot.tables.map(t=>t.name)).size !== 17 ||
-          snapshot.tables.some(t => t.name === "owner_sessions" || !Array.isArray(t.rows) ||
+          snapshot.tables.some(t => ["owner_sessions", "recovery_write_grant"].includes(t.name) || !Array.isArray(t.rows) ||
             !Number.isSafeInteger(t.count) || t.count !== t.rows.length))
         throw Error("invalid_backup");
       if(!available(ticket,stamp)) return;
