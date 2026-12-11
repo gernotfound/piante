@@ -119,3 +119,36 @@ test("backup: errore D1, deriva dello schema e limiti non producono copie parzia
     await assert.rejects(readAdminBackup(adapter(db)),BackupTooLarge);
   }finally{db.close();}
 });
+
+
+test("backup: confronto REAL indipendente dalla versione SQLite, INTEGER esatti e TEXT con NUL",async t=>{
+  const dir=await mkdtemp(join(tmpdir(),"piantee-logical-roundtrip-"));
+  const reference=expectedRecoverySchema();
+  t.after(async()=>{reference.close();await rm(dir,{recursive:true,force:true});});
+  seed(reference);
+  const largeVersion=9007199254740993n;
+  const note="prima\0dopo";
+  reference.prepare("UPDATE cultivars SET cold_min_c=?,pot_notes=?,version=? WHERE id='c'")
+    .run(3.4,note,largeVersion);
+  const out=await readAdminBackup(adapter(reference));
+  const table=BACKUP_TABLES.find(t=>t.name==="cultivars");
+  const cold=table.columns.findIndex(c=>c.name==="cold_min_c");
+  // Both spellings represent exactly the same IEEE-754 value; at least one
+  // differs from the formatter on any particular SQLite release.
+  for(const [index,spelling] of ["3.4","3.3999999999999999"].entries()){
+    const raw=edited(out.body,s=>s.tables.find(t=>t.name==="cultivars").rows[0][cold]=spelling);
+    const path=join(dir,"backup-"+index+".json");
+    await writeFile(path,raw,{mode:0o600});
+    const result=await restoreLogicalBackup(path);
+    const db=new DatabaseSync(result.path,{readOnly:true});
+    try{
+      const read=db.prepare("SELECT cold_min_c,hex(CAST(pot_notes AS BLOB)) AS note_hex,version FROM cultivars WHERE id='c'");
+      read.setReadBigInts(true);
+      const actual=read.get();
+      assert.equal(actual.cold_min_c,3.4);
+      assert.equal(actual.note_hex,Buffer.from(note).toString("hex").toUpperCase());
+      assert.equal(actual.version,largeVersion);
+      assert.deepEqual(verifyRecovery(reference,db),[]);
+    }finally{db.close();}
+  }
+});
