@@ -106,6 +106,9 @@ test("backup: errore D1, deriva dello schema e limiti non producono copie parzia
     await assert.rejects(readAdminBackup(adapter(db,r=>{r[1].success=false;return r;})),/backup_query_failed/);
     await assert.rejects(readAdminBackup(adapter(db,r=>{r[1].results[0].n=MAX_BACKUP_TABLE_ROWS+1;r[1].results[0].valid=MAX_BACKUP_TABLE_ROWS+1;return r;})),BackupTooLarge);
     await assert.rejects(readAdminBackup(adapter(db,r=>{r[1].results[0].bytes=MAX_BACKUP_TABLE_BYTES+1;return r;})),BackupTooLarge);
+    // The provider-owned metadata names are the only explicit exclusions.
+    db.exec("CREATE TABLE _cf_METADATA(id TEXT); CREATE TABLE _cf_KV(id TEXT)");
+    await readAdminBackup(adapter(db));
     db.exec("CREATE TABLE unexpected(id TEXT)");
     await assert.rejects(readAdminBackup(adapter(db)),/backup_schema_mismatch/);
     db.exec("DROP TABLE unexpected");

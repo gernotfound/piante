@@ -36,7 +36,9 @@ export const BACKUP_TABLES = Object.freeze([
   table("taxon_harvest_months", "taxon_id month:I", "taxon_id month"),
 ]);
 
-export const BACKUP_SCHEMA_QUERY = "SELECT type,name,tbl_name,sql FROM main.sqlite_schema WHERE name NOT GLOB 'sqlite_*' AND name <> '_cf_KV' ORDER BY type,name";
+// D1 Production and native workerd may expose these reserved provider tables.
+// Exclude only the two observed internal names, never arbitrary application DDL.
+export const BACKUP_SCHEMA_QUERY = "SELECT type,name,tbl_name,sql FROM main.sqlite_schema WHERE name NOT GLOB 'sqlite_*' AND name NOT IN ('_cf_KV','_cf_METADATA') ORDER BY type,name";
 
 export function backupTableQuery(table) {
   // All identifiers come from the reviewed constant above, never a request.
@@ -49,12 +51,14 @@ export function backupTableQuery(table) {
     ? "CAST("+name+" AS TEXT)"
     : type === "R" ? "CASE WHEN "+name+" IS NULL THEN NULL ELSE printf('%!.17g',"+name+") END"
     : name).join(",");
-  // A bounded sample detects overflow, not a truncated successful export.
-  // Return at most one small JSON array per table; skip aggregate construction
-  // if the sample contains invalid types or would exceed its byte budget.
-  return "WITH sample AS MATERIALIZED (SELECT CASE WHEN "+allowed+" THEN json_array("+values+") ELSE NULL END AS row_json FROM main."+table.name+
-    " ORDER BY "+table.primaryKey.join(",")+" LIMIT "+(MAX_BACKUP_TABLE_ROWS+1)+
-    "), stats AS (SELECT count(*) AS n, count(row_json) AS valid, coalesce(sum(length(CAST(row_json AS BLOB))+1),0)+2 AS bytes FROM sample) "+
+  // Materialize only byte counts, never thousands of potentially large rows.
+  // The aggregate is evaluated only if the entire table fits both budgets;
+  // both reads are in the same statement/snapshot. Explicit aggregate order
+  // makes the offline round-trip independent of the planner's scan order.
+  const row = "json_array("+values+")";
+  return "WITH sample AS MATERIALIZED (SELECT CASE WHEN "+allowed+" THEN length(CAST("+row+" AS BLOB)) ELSE NULL END AS row_bytes FROM main."+table.name+
+    " LIMIT "+(MAX_BACKUP_TABLE_ROWS+1)+
+    "), stats AS (SELECT count(*) AS n, count(row_bytes) AS valid, coalesce(sum(row_bytes+1),0)+2 AS bytes FROM sample) "+
     "SELECT n, valid, bytes, CASE WHEN n <= "+MAX_BACKUP_TABLE_ROWS+" AND valid=n AND bytes <= "+MAX_BACKUP_TABLE_BYTES+
-    " THEN (SELECT json_group_array(json(row_json)) FROM sample) ELSE NULL END AS payload FROM stats";
+    " THEN (SELECT json_group_array("+row+" ORDER BY "+table.primaryKey.join(",")+") FROM main."+table.name+") ELSE NULL END AS payload FROM stats";
 }

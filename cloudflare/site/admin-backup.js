@@ -61,7 +61,10 @@ export function bindBackup({button,link,status,api,sessionStamp,isCurrent,isBusy
       link.dataset.session = String(stamp);
       link.hidden = false;
       status.textContent = "Backup preparato e impronta verificata. Controlla che il download sia completato; se necessario premi Salva il file.";
-      timer = setTimeout(clearLink,60_000);
+      timer = setTimeout(()=>{
+        clearLink();
+        if(available(ticket,stamp)) status.textContent = "Backup preparato e impronta verificata. Se il download non è completato, premi Scarica backup per riprovare.";
+      },60_000);
       link.click();
     } catch (error) {
       if(!available(ticket,stamp)) return;
