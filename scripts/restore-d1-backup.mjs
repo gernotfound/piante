@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DatabaseSync, constants as sqlite } from "node:sqlite";
 import { DATABASE_ID, privateRoot } from "./export-d1-backup.mjs";
-import { validateBackup } from "./verify-d1-recovery.mjs";
+import { validateBackup, recoverySchema } from "./verify-d1-recovery.mjs";
 import { migrationSetSha256 } from "./d1-backup-schema.mjs";
 
 // The local SQLite rehearsal reads the dump into memory. Larger dumps need a
@@ -59,6 +59,7 @@ function validTimestamp(value) {
 }
 
 export async function restoreLocal(directory) {
+  const started = performance.now();
   const folder = await privateRoot(directory);
   const manifestPath=join(folder,"manifest.json"), dumpPath=join(folder,"backup.sql");
   const manifest=JSON.parse((await readBounded(manifestPath,16384)).toString("utf8"));
@@ -95,12 +96,26 @@ export async function restoreLocal(directory) {
     if(db.isTransaction) throw new Error("Transazione import incompleta");
     db.exec("PRAGMA foreign_keys=ON");
     validateBackup(db);
+    const schema = recoverySchema(db);
+    // A shareable report contains evidence of this isolated import, never row
+    // values, session hashes, local paths, signed URLs or credentials.
+    const evidence = {
+      format: "piantee-d1-import-evidence-v1",
+      backupSha256: manifest.sha256,
+      byteLength: manifest.byteLength,
+      schemaSha256: createHash("sha256").update(JSON.stringify(schema)).digest("hex"),
+      schemaObjects: schema.length,
+      tables: schema.filter(object => object.type === "table").length,
+      counts: db.prepare("SELECT (SELECT count(*) FROM main.specimens) AS specimens, (SELECT count(*) FROM main.specimen_code_reservations) AS reserved_codes, (SELECT count(*) FROM main.public_listings) AS published, (SELECT count(*) FROM main.owner_sessions) AS sessions").get(),
+      integrity: "ok", foreignKeys: "ok", invariants: "ok",
+      reconciliation: "not_verified", liveRestore: "not_performed"
+    };
     db.close(); db=undefined;
     await file.sync();
     await file.close(); file=undefined;
     // Same-directory hard link is exclusive; never replace an existing result.
     await link(temporary,path);
-    return path;
+    return {path,evidence:{...evidence,importVerificationMs:Math.round(performance.now()-started)}};
   } finally {
     try { db?.close(); }
     finally {
@@ -113,8 +128,9 @@ if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
   try {
     const [directory,...extra]=process.argv.slice(2);
     if(!directory||extra.length)throw new Error("Uso: node scripts/restore-d1-backup.mjs CARTELLA_EXPORT");
-    await restoreLocal(directory);
+    const {evidence}=await restoreLocal(directory);
     console.log("Import locale e integrità verificati; non autorizza la riapertura né prova la riconciliazione post-snapshot.");
+    console.log(JSON.stringify(evidence,null,2));
   }catch{
     console.error("Import locale non verificato. Il dump originale resta invariato; non ripristinare in produzione.");
     process.exitCode=1;

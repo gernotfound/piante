@@ -62,7 +62,21 @@ test("export: polling sul medesimo bookmark e download senza token, nessuna sovr
   assert.match(saved.manifest.migrationSetSha256,/^[a-f0-9]{64}$/);
   assert.ok(Date.parse(saved.manifest.capturedAt)>=Date.parse(saved.manifest.startedAt));
   const restored=await restoreLocal(saved.folder);
-  const candidate=new DatabaseSync(restored,{readOnly:true});
+  const proof=restored.evidence;
+  assert.equal(proof.format,"piantee-d1-import-evidence-v1");
+  assert.equal(proof.backupSha256,saved.manifest.sha256);
+  assert.equal(proof.byteLength,saved.manifest.byteLength);
+  assert.match(proof.schemaSha256,/^[a-f0-9]{64}$/);
+  assert.equal(proof.schemaObjects,58);
+  assert.equal(proof.tables,18);
+  assert.deepEqual({...proof.counts},{specimens:1,reserved_codes:1,published:1,sessions:0});
+  assert.equal(proof.integrity,"ok");
+  assert.equal(proof.foreignKeys,"ok");
+  assert.equal(proof.reconciliation,"not_verified");
+  assert.equal(proof.liveRestore,"not_performed");
+  assert.ok(Number.isInteger(proof.importVerificationMs)&&proof.importVerificationMs>=0);
+  assert.doesNotMatch(JSON.stringify(proof),/ABC234|Avocado|Pubblica|piantee-export-|Signature|synthetic/);
+  const candidate=new DatabaseSync(restored.path,{readOnly:true});
   try {
     assert.equal(candidate.prepare("SELECT version FROM specimens WHERE id='p'").get().version,5);
     assert.equal(candidate.prepare("SELECT count(*) AS n FROM public_catalog").get().n,1);

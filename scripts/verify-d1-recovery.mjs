@@ -46,6 +46,10 @@ function checkDatabase(db, expected, label) {
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const code = /^[A-HJ-NP-Z2-9]{6}$/;
 function checkBatchReceipts(db, label) {
+  // Dump import can install triggers after the rows. Recheck the disjoint
+  // single-create/bulk-create identifiers enforced by migration 0007.
+  if (db.prepare("SELECT 1 FROM main.cultivation_batches b JOIN main.specimens s ON s.id=b.id WHERE b.kind='specimens' LIMIT 1").get())
+    throw new RecoveryError(label + ": identificativo condiviso tra esemplare e batch");
   const specimen = db.prepare("SELECT code,created_at FROM main.specimens WHERE id=?");
   const reservation = db.prepare("SELECT specimen_id,reserved_at FROM main.specimen_code_reservations WHERE code=?");
   const event = db.prepare("SELECT * FROM main.cultivation_events WHERE id=?");

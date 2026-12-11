@@ -117,9 +117,12 @@ if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
   try {
     const [directory,...extra]=process.argv.slice(2);
     requireValue(directory && !extra.length,"Uso: node scripts/export-d1-backup.mjs DIRECTORY_PRIVATA_CIFRATA");
+    const started=performance.now();
     const result=await saveBackup(directory,{accountId:process.env.CLOUDFLARE_ACCOUNT_ID,
       token:process.env.CLOUDFLARE_API_TOKEN});
     console.log("Export scaricato, non ancora collaudato. Cartella:",result.folder);
+    console.log(JSON.stringify({format:"piantee-d1-export-evidence-v1",backupSha256:result.manifest.sha256,
+      byteLength:result.manifest.byteLength,exportDownloadMs:Math.round(performance.now()-started)},null,2));
   } catch {
     // Provider errors may contain signed URLs or other private details.
     console.error("Backup non completato. Verificare directory, credenziali D1 e stato provider senza ristampare URL o token.");
