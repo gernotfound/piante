@@ -1,6 +1,7 @@
 // Worker-side API only. This module must never be copied into public static assets.
 import { verifyKindeOwner, handleKindeAuth } from "./kinde-auth.js";
 import { requestEnvironment } from "./request-database.js";
+import { readAdminBackup, BackupTooLarge } from "./admin-backup.js";
 import { InvalidAdminQuery, isAdminInventoryPath, readAdminInventory } from "./admin-inventory.js";
 import { adminMutation } from "./admin-writes.js";
 import { adminCultivation } from "./admin-cultivation.js";
@@ -68,6 +69,25 @@ export default {
         }
         const db=dbFromEnv(env);
         if(!db) return failure(503,"service_unavailable");
+        if (path === "/api/v1/admin/backup") {
+          if (request.method !== "POST") return failure(405, "method_not_allowed", {Allow:"POST"});
+          if (url.search) return failure(400, "invalid_request");
+          if (request.headers.get("Origin") !== url.origin ||
+              ![null,"same-origin"].includes(request.headers.get("Sec-Fetch-Site")))
+            return failure(403, "forbidden");
+          try {
+            const backup = await readAdminBackup(db);
+            // Do not release private data if logout/revocation happened during
+            // the snapshot. The second read is independent of the export batch.
+            if (!(await verifyKindeOwner(request,env))) return failure(403,"forbidden");
+            return new Response(backup.body,{headers:{...RESPONSE_HEADERS,
+              "Content-Disposition":'attachment; filename="'+backup.filename+'"',
+              "Cross-Origin-Resource-Policy":"same-origin"}});
+          } catch (error) {
+            return error instanceof BackupTooLarge ? failure(413,"backup_too_large") :
+              failure(503,"service_unavailable");
+          }
+        }
         const mutation=await adminMutation(request,db,url);
         if(mutation) return mutation;
         const cultivation=await adminCultivation(request,db,url);

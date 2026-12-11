@@ -87,6 +87,13 @@
             </button>
           </div>
         </section>
+        <section class="admin-quick-actions" aria-labelledby="backup-title">
+          <h3 id="backup-title">Backup dei dati</h3>
+          <p>Scarica una copia dei dati salvati, inclusi gli storici. Le sessioni di accesso non sono incluse. Il file contiene dati privati in chiaro: conservalo in un luogo protetto.</p>
+          <button type="button" class="button button-secondary" id="download-backup">Scarica backup</button>
+          <a id="save-backup" class="button button-secondary" hidden>Salva il file</a>
+          <p id="backup-status" role="status" aria-live="polite" class="admin-status"></p>
+        </section>
       </section>
       <section id="create-panel" aria-labelledby="admin-create-title" hidden>
         <div class="admin-panel-heading">

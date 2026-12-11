@@ -1,3 +1,4 @@
+import { bindBackup } from "./admin-backup.js";
 import { createAdminDetails } from "./admin-details.js";
 import { createAdminEditor } from "./admin-editor.js";
 import { renderMeasurements } from "./admin-measurements.js";
@@ -43,6 +44,9 @@ const editor = createAdminEditor({
   showPanel, selectType, onWriteStateChange: syncInventoryInteraction
 });
 const { sendWrite, refreshTaxa, syncAssociationControls, writeMessage } = editor;
+const cancelBackup = bindBackup({button:$("download-backup"),link:$("save-backup"),status:$("backup-status"),api,
+  sessionStamp:()=>sessionRevision,isCurrent:stamp=>authenticated&&!loggingOut&&stamp===sessionRevision,
+  isBusy:()=>editor.writing||loggingOut});
 
 const { renderTaxonCultivars, renderEditForms, renderJournal } = createAdminDetails({
   $, details, detailBaselines, api,
@@ -372,6 +376,7 @@ for (const link of document.querySelectorAll('.admin-site-header a[href="/"]')) 
 
 function sessionExpired() {
   sessionRevision++;
+  cancelBackup();
   authenticated = false;
   owner.hidden = true;
   guest.hidden = true;
@@ -407,6 +412,7 @@ async function api(path, options) {
       }
       throw new Error(authenticated && sessionAtRequest !== sessionRevision ? "request_forbidden" : "access_denied");
     }
+    if (response.status === 413 && path === "/api/v1/admin/backup") throw new Error("backup_too_large");
     if (response.status === 409) throw new Error("conflict");
     if (response.status === 400) throw new Error("invalid_request");
     throw new Error("server_unavailable");
@@ -624,6 +630,7 @@ $("logout").addEventListener("click", async () => {
   if (!window.confirm("Vuoi uscire dal gestionale? Le modifiche non salvate andranno perse.")) return;
   loggingOut = true;
   sessionRevision++;
+  cancelBackup();
   $("logout").disabled = true;
   syncInventoryInteraction();
   try {

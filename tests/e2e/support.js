@@ -12,6 +12,7 @@ const MIME = {
   "/admin.html": ["admin.html", "text/html; charset=utf-8"],
   "/admin.css": ["admin.css", "text/css; charset=utf-8"],
   "/admin.js": ["admin.js", "text/javascript; charset=utf-8"],
+  "/admin-backup.js": ["admin-backup.js", "text/javascript; charset=utf-8"],
   "/admin-details.js": ["admin-details.js", "text/javascript; charset=utf-8"],
   "/admin-editor.js": ["admin-editor.js", "text/javascript; charset=utf-8"],
   "/admin-events.js": ["admin-events.js", "text/javascript; charset=utf-8"],
