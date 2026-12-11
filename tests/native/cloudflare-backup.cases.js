@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { setup,seed,get,ownerSessionCookie } from "./support.js";
-import { BACKUP_TABLES,BACKUP_SCHEMA_SHA256 } from "../../cloudflare/worker/backup-contract.js";
+import { readAdminBackup,BackupTooLarge } from "../../cloudflare/worker/admin-backup.js";
+import { BACKUP_TABLES,BACKUP_SCHEMA_SHA256,BACKUP_SCHEMA_QUERY } from "../../cloudflare/worker/backup-contract.js";
 import { parseLogicalBackup,populateLogicalDatabase } from "../../scripts/restore-piantee-backup.mjs";
 
 const origin="https://piantee.example.test",path="/api/v1/admin/backup";
@@ -20,6 +21,10 @@ test("workerd D1: backup owner, snapshot atomico, import offline e rifiuto sessi
   assert.equal((await call(worker,Cookie,{headers:{Cookie,Origin:"https://other.example.test"}})).status,403);
   assert.equal((await call(worker,Cookie,{headers:{Cookie,Origin:origin,"Sec-Fetch-Site":"cross-site"}})).status,403);
   assert.equal((await worker.dispatchFetch(origin+path+"?x=1",{method:"POST",headers:{Cookie,Origin:origin}})).status,400);
+  // Exercise the same export against the native binding to surface errors in synthetic fixtures only.
+  const schema=await db.prepare(BACKUP_SCHEMA_QUERY).all();
+  assert.equal(schema.results.length,58,"Unexpected objects: "+schema.results.map(r=>r.name).join(","));
+  await readAdminBackup(db);
   const before=await db.prepare("SELECT name FROM taxa WHERE id='taxon-1'").first();
   const stamp="2026-12-11T00:00:00.000Z";
   const [response]=await Promise.all([call(worker,Cookie),db.batch([
@@ -63,6 +68,7 @@ test("workerd D1: backup bloccato in manutenzione, limite byte e schema divergen
   await seed(db);
   const Cookie=await ownerSessionCookie(db);
   await db.prepare("UPDATE taxa SET description=? WHERE id='taxon-1'").bind("x".repeat(512000)).run();
+  await assert.rejects(readAdminBackup(db),BackupTooLarge);
   const tooLarge=await call(worker,Cookie);
   assert.equal(tooLarge.status,413);
   assert.deepEqual(await tooLarge.json(),{error:{code:"backup_too_large"}});
