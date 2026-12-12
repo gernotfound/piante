@@ -1,6 +1,6 @@
 import {captureBotanicalBackup} from "./admin-backup.js";
 import {BACKUP_SCHEMA_OBJECTS,BACKUP_SCHEMA_SHA256} from "./backup-contract.js";
-import {normalizedSchema} from "./d1-schema-tokens.js";
+import {normalizedSchema,sqlTokens} from "./d1-schema-tokens.js";
 import {PHOTO_BACKUP_BUDGET_SQL} from "./photo-backup-parts.js";
 import {photoDigest,validatePhotoBackupStart} from "../site/photo-backup-format.js";
 
@@ -11,9 +11,19 @@ const ADDED_NAMES=new Set(["idx_specimen_photos_cover","idx_specimen_photos_hist
 export const PHOTO_SCHEMA_ADDITION_SHA256="93f1cedc329a5a257312365a368abb1bf279721ab01fb017842493d91277fa7f";
 
 export async function verifyPhotoCandidateSchema(schema) {
-  const original=schema.filter(o=>!ADDED_NAMES.has(o.name));
-  const added=schema.filter(o=>ADDED_NAMES.has(o.name));
-  const hash=rows=>photoDigest(new TextEncoder().encode(JSON.stringify(normalizedSchema(rows))));
+  const normalized=normalizedSchema(schema);
+  const added=normalized.filter(o=>ADDED_NAMES.has(o.name));
+  // Migration 0011 changes exactly one projection in the original view.
+  // Require the new token sequence and reconstruct the former projection
+  // solely to compare every remaining token against the pinned schema 10.
+  const projection=sqlTokens("COALESCE((SELECT '/api/v1/catalog/photos/' || p.id || '/' || p.version || '/thumbnail'\n           FROM specimen_photos AS p WHERE p.specimen_id=l.specimen_id AND p.kind='cover' AND p.is_public=1),l.photo_url) AS photo_url");
+  const original=normalized.filter(o=>!ADDED_NAMES.has(o.name)).map(o=>{
+    if(o.name!=="public_catalog")return o;
+    const i=o.sql.findIndex((_,index)=>projection.every((t,k)=>o.sql[index+k]===t));
+    if(i<0)throw new Error("backup_schema_mismatch");
+    return {...o,sql:[...o.sql.slice(0,i),...sqlTokens("l.photo_url AS photo_url"),...o.sql.slice(i+projection.length)]};
+  });
+  const hash=rows=>photoDigest(new TextEncoder().encode(JSON.stringify(rows)));
   if(original.length!==BACKUP_SCHEMA_OBJECTS||added.length!==ADDED_NAMES.size||
     await hash(original)!==BACKUP_SCHEMA_SHA256||await hash(added)!==PHOTO_SCHEMA_ADDITION_SHA256)
     throw new Error("backup_schema_mismatch");

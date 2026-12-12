@@ -1,5 +1,4 @@
--- CANDIDATE ONLY: move into migrations after the binary backup and restore
--- contract is integrated. Never apply this file directly to Production.
+-- Photo storage is additive; existing botanical records and publication versions are preserved.
 -- The two WebP variants fit below D1's 2 MB row limit together.
 CREATE TABLE specimen_photo_budget (
   id INTEGER PRIMARY KEY CHECK (id=1),
@@ -153,3 +152,41 @@ BEGIN
   UPDATE specimen_photos SET is_public=0,version=version+1
     WHERE specimen_id=OLD.specimen_id AND kind='cover' AND is_public=1;
 END;
+
+-- Only an explicitly authorized cover gets an internal versioned URL.
+-- Keep the existing public URL fallback and every other public field.
+DROP VIEW public_catalog;
+CREATE VIEW public_catalog AS
+SELECT l.specimen_id AS id,
+       s.code AS code,
+       t.name AS taxon_name,
+       t.scientific_name AS scientific_name,
+       t.kind AS taxon_kind,
+       t.category AS category,
+       t.description AS taxon_description,
+       t.growth_habit AS growth_habit,
+       t.light AS light,
+       t.water AS water,
+       t.pollination AS taxon_pollination,
+       t.cold_min_c AS taxon_cold_min_c,
+       c.name AS cultivar_name,
+       c.fruit_notes AS cultivar_fruit_notes,
+       c.cold_min_c AS cultivar_cold_min_c,
+       c.pollination AS cultivar_pollination,
+       l.summary AS summary,
+       COALESCE((SELECT '/api/v1/catalog/photos/' || p.id || '/' || p.version || '/thumbnail'
+           FROM specimen_photos AS p WHERE p.specimen_id=l.specimen_id AND p.kind='cover' AND p.is_public=1),l.photo_url) AS photo_url,
+       l.published_at AS published_at,
+       t.catalog_class AS catalog_class,
+       CASE WHEN c.id IS NULL THEN t.pot_suitability ELSE c.pot_suitability END AS pot_suitability,
+       CASE WHEN c.id IS NULL THEN t.pot_notes ELSE c.pot_notes END AS pot_notes,
+       CASE WHEN c.id IS NULL THEN (SELECT group_concat(month) FROM taxon_harvest_months WHERE taxon_id=t.id)
+            ELSE (SELECT group_concat(month) FROM cultivar_harvest_months WHERE cultivar_id=c.id) END AS harvest_months,
+       (SELECT json_group_array(alias) FROM taxon_aliases WHERE taxon_id=t.id) AS taxon_aliases,
+       (SELECT json_group_array(alias_key) FROM taxon_aliases WHERE taxon_id=t.id) AS taxon_alias_keys,
+       t.name_key AS taxon_name_key,
+       c.name_key AS cultivar_name_key
+FROM public_listings AS l
+JOIN specimens AS s ON s.id = l.specimen_id
+JOIN taxa AS t ON t.id = s.taxon_id
+LEFT JOIN cultivars AS c ON c.id = s.cultivar_id;
