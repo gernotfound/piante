@@ -11,17 +11,17 @@ class RecoveryError extends Error {}
 
 const migrations = new URL("../cloudflare/migrations/", import.meta.url);
 
-export function applyRecoverySchema(db) {
+export function applyRecoverySchema(db,{through=Infinity}={}) {
   db.exec("PRAGMA foreign_keys=ON");
-  for (const name of readdirSync(migrations).filter(name => /^\d{4}_.+\.sql$/.test(name)).sort()) {
+  for (const name of readdirSync(migrations).filter(name => /^\d{4}_.+\.sql$/.test(name)&&Number(name.slice(0,4))<=through).sort()) {
     db.exec(readFileSync(new URL(name, migrations), "utf8"));
   }
 }
 
-export function expectedRecoverySchema() {
+export function expectedRecoverySchema(options) {
   const db = new DatabaseSync(":memory:");
   try {
-    applyRecoverySchema(db);
+    applyRecoverySchema(db,options);
     return db;
   } catch (error) {
     db.close();
@@ -45,6 +45,20 @@ function checkDatabase(db, expected, label) {
   const invalid = invalidHistory(db);
   if (invalid) throw new RecoveryError(label + ": storico non coerente in " + invalid);
   checkBatchReceipts(db, label);
+  if(expected.some(o=>o.name==="specimen_photos"&&o.type==="table"))checkPhotos(db,label);
+}
+
+// Restore can load rows before triggers; verify the photo invariants separately.
+function checkPhotos(db,label){
+  const fail=()=>{throw new RecoveryError(label+": archivio fotografico incoerente");};
+  const budget=db.prepare("SELECT id,bytes_used,photo_count,revision FROM main.specimen_photo_budget").all();
+  const totals=db.prepare("SELECT count(*) AS photo_count,coalesce(sum(byte_count),0) AS bytes_used,coalesce(sum(version),0) AS revision FROM main.specimen_photos").get();
+  if(budget.length!==1||budget[0].id!==1||["photo_count","bytes_used","revision"].some(key=>budget[0][key]!==totals[key]))fail();
+  if(db.prepare("SELECT 1 FROM main.specimen_photos p WHERE p.is_public=1 AND NOT EXISTS (SELECT 1 FROM main.public_listings l WHERE l.specimen_id=p.specimen_id) LIMIT 1").get())fail();
+  for(const row of db.prepare("SELECT image,sha256,thumbnail,thumb_sha256 FROM main.specimen_photos ORDER BY id").iterate()){
+    if(createHash("sha256").update(row.image).digest("hex")!==row.sha256||
+      (row.thumbnail!==null&&createHash("sha256").update(row.thumbnail).digest("hex")!==row.thumb_sha256))fail();
+  }
 }
 
 // Receipts are permanent and their referenced records must survive together.
@@ -97,8 +111,8 @@ function checkBatchReceipts(db, label) {
 }
 
 // A single snapshot can be structurally valid but still omit newer commits.
-export function validateBackup(db) {
-  const expected = expectedRecoverySchema();
+export function validateBackup(db,options) {
+  const expected = expectedRecoverySchema(options);
   try { checkDatabase(db, recoverySchema(expected), "Backup"); }
   finally { expected.close(); }
 }
@@ -131,8 +145,8 @@ function sameRows(reference, candidate, table, keys) {
 // The reference must be the independently verified desired state, not the
 // same old snapshot twice. Equality is deliberately stricter than a guessed
 // merge: receipts, versions and withdrawn listings must not silently regress.
-export function verifyRecovery(reference, candidate) {
-  const expected = expectedRecoverySchema();
+export function verifyRecovery(reference, candidate,options) {
+  const expected = expectedRecoverySchema(options);
   try {
     const schema = recoverySchema(expected);
     checkDatabase(reference, schema, "Riferimento");

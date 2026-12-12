@@ -22,6 +22,9 @@
 | `specimen_cultivation_state` | Vista privata derivata, non scritta: ultime collocazioni e ubicazione del vaso, ultima altezza non NULL, ultimo stato sanitario, data di morte registrata, prima germinazione registrata. Esclude gli eventi e gli spostamenti sostituiti o annullati; non inferisce età o salute da valori mancanti. |
 | `cultivation_batches` | Ricevute private immutabili delle operazioni multiple: UUID, tipo, digest SHA-256 del payload normalizzato, esito con ID/codici e data. Inserite atomicamente con gli esemplari o eventi; non duplicano note/dettagli privati. |
 | `public_listings` | Atto esplicito di pubblicazione e relativo riepilogo/foto |
+| `specimen_photos` | Foto private per esemplare; copertina unica e archivio cronologico, BLOB e miniature, versione e consenso esplicito |
+| `specimen_photo_budget` | Singleton transazionale di byte, numero foto e revisione |
+| `public_specimen_photos` | Vista binaria limitata a copertine autorizzate di piante pubblicate, senza note o dati privati |
 | `public_catalog` | **Vista SQL pubblica** limitata ai campi consentiti; esclude lotto, provenienza, posizione, note interne e diario |
 
 **Profili botanici pubblicabili:** `taxa.catalog_class`, `taxa/cultivars.pot_suitability` e `pot_notes` sono nullable; categorie specifiche e portamento restano distinti. La vista `public_catalog` proietta mesi del profilo applicabile, idoneità e note sul vaso, classe e alias pubblici; chiavi di ricerca sono interne alla vista e non serializzate. `PATCH` taxon/cultivar aggiorna mesi e alias (solo taxon) con CAS e batch atomico insieme ai campi del profilo. Nessuna eredità di mesi/vaso/freddo/impollinazione dal taxon per una cultivar associata; valori mancanti non producono corrispondenze nei filtri. Vedere [contratto API](cloudflare-api.md).
@@ -48,3 +51,7 @@ Test SQLite/workerd e Chrome E2E con dati fittizi **non** provano persistenza re
 ### Barriera di scrittura per recovery (0010)
 
 La migration 0010 aggiunge la tabella transitoria recovery_write_grant e trigger di protezione su tutte le 18 tabelle precedenti, comprese le sessioni. Ogni batch mutante apre e chiude il grant nella stessa transazione; il vincolo FK differito impedisce di confermare una transazione con grant residuo. D1 rifiuta grant scaduti e scritture prive di grant. Le letture non aprono grant. Schema 10: 116 oggetti, 19 tabelle; il backup logico conserva le 17 tabelle dati ed esclude sessioni e grant. Lo stato live va verificato separatamente.
+
+### Fotografie (0011)
+
+La migration 0011 aggiunge due tabelle e la vista binaria pubblica; 136 oggetti e 21 tabelle applicative attese. Modifica soltanto la proiezione `photo_url` della vista del catalogo, senza riscrivere anagrafiche, codici, pubblicazioni o storico. Le nuove tabelle sono protette dalla barriera 0010. La contabilità transazionale limita byte e numero foto; la revisione è la somma delle versioni perché le foto non sono cancellabili. Il recovery verifica SHA-256 dei BLOB, FK e consenso oltre ai vincoli botanici. Vedere [contratto fotografie](../design/fotografie.md); stato live separato nel registro provider.

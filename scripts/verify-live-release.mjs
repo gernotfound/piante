@@ -115,6 +115,14 @@ async function smoke() {
   assert.equal(privateBackup.status,403);
   assert.equal(privateBackup.headers.get("content-disposition"),null);
   assert.equal((await privateBackup.json()).error?.code,"forbidden");
+  const anonymousPhoto=await fetch(origin+"/api/v1/admin/specimens/fixture/photos",{redirect:"error",cache:"no-store",signal:AbortSignal.timeout(20000)});
+  assert.equal(anonymousPhoto.status,403);
+  const anonymousPhotoBackup=await fetch(origin+"/api/v1/admin/photo-backup/start",{method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(20000),headers:{Origin:origin}});
+  assert.equal(anonymousPhotoBackup.status,403);
+  assert.equal(anonymousPhotoBackup.headers.get("content-disposition"),null);
+  const unknownPhoto=await fetch(origin+"/api/v1/catalog/photos/"+randomUUID()+"/1/thumbnail",{redirect:"error",cache:"no-store",signal:AbortSignal.timeout(20000)});
+  assert.equal(unknownPhoto.status,404);
+  assert.equal((await unknownPhoto.json()).error?.code,"not_found");
 }
 async function lockedSmoke() {
   await compareAssets(".cloudflare/output/v1/workers/default/assets",randomUUID());

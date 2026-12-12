@@ -7,6 +7,7 @@ import { adminMutation } from "./admin-writes.js";
 import { adminCultivation } from "./admin-cultivation.js";
 import { adminPlaces } from "./admin-places.js";
 import { adminEvents } from "./admin-events.js";
+import { adminPhotoRoute,publicPhotoRoute } from "./photo-routes.js";
 import { InvalidInput, parseListParams, listCatalog, listCategories, getCatalogItem } from "./public-catalog.js";
 
 const OWNER_SESSION_PATH = "/api/v1/admin/session";
@@ -88,6 +89,8 @@ export default {
               failure(503,"service_unavailable");
           }
         }
+        const photos=await adminPhotoRoute(request,db,url,()=>verifyKindeOwner(request,env));
+        if(photos)return photos;
         const mutation=await adminMutation(request,db,url);
         if(mutation) return mutation;
         const cultivation=await adminCultivation(request,db,url);
@@ -107,6 +110,12 @@ export default {
           // Never expose private fields, SQL or D1 failure details in errors.
           return failure(503, "service_unavailable");
         }
+      }
+      if(path.startsWith("/api/v1/catalog/photos/")){
+        const db=dbFromEnv(env);
+        if(!db)return failure(503,"service_unavailable");
+        const photo=await publicPhotoRoute(request,db,url);
+        return photo??failure(404,"not_found");
       }
       const isList = path === CATALOG_PATH;
       const isCategories = path === CATEGORIES_PATH;

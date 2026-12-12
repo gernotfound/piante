@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { privateRoot } from "./export-d1-backup.mjs";
 import { readBounded,publishLocalDatabase } from "./d1-local-restore.mjs";
-import { applyRecoverySchema,recoverySchema } from "./verify-d1-recovery.mjs";
+import { applyRecoverySchema,recoverySchema,validateBackup } from "./verify-d1-recovery.mjs";
 import { BACKUP_FORMAT,BACKUP_SCHEMA_VERSION,BACKUP_SCHEMA_SHA256,BACKUP_TABLES,
   MAX_BACKUP_TABLE_ROWS,MAX_BACKUP_TABLE_BYTES,MAX_BACKUP_PAYLOAD_BYTES,MAX_BACKUP_FILE_BYTES } from "../cloudflare/worker/backup-contract.js";
 
@@ -53,7 +53,7 @@ export function populateLogicalDatabase(db,snapshot){
   // Use only reviewed migration DDL and parameterized inserts into fixed tables.
   // Never run SQL supplied by a backup. Install historical/publication triggers
   // after loading rows so restored versions and timestamps cannot be incremented.
-  applyRecoverySchema(db);
+  applyRecoverySchema(db,{through:BACKUP_SCHEMA_VERSION});
   requireValid(hash(JSON.stringify(recoverySchema(db)))===BACKUP_SCHEMA_SHA256);
   const triggers=db.prepare("SELECT name,sql FROM main.sqlite_schema WHERE type='trigger' ORDER BY name").all();
   db.exec("BEGIN; PRAGMA defer_foreign_keys=ON");
@@ -95,7 +95,7 @@ export async function restoreLogicalBackup(filePath){
   const bytes=await readBounded(join(folder,name),MAX_BACKUP_FILE_BYTES);
   const snapshot=parseLogicalBackup(bytes);
   return publishLocalDatabase(folder,name+".restored.sqlite",db=>populateLogicalDatabase(db,snapshot),
-    {backupSha256:hash(bytes),byteLength:bytes.length,started});
+    {backupSha256:hash(bytes),byteLength:bytes.length,started,validate:db=>validateBackup(db,{through:BACKUP_SCHEMA_VERSION})});
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){

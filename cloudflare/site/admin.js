@@ -1,4 +1,5 @@
 import { bindBackup } from "./admin-backup.js";
+import { renderPhotos } from "./admin-photos.js";
 import { createAdminDetails } from "./admin-details.js";
 import { createAdminEditor } from "./admin-editor.js";
 import { renderMeasurements } from "./admin-measurements.js";
@@ -316,7 +317,7 @@ function clearDetails() {
   details.hidden = true;
   $("inventory-detail-status").textContent = "";
   detailFields.replaceChildren();
-  for (const element of details.querySelectorAll(".admin-edit-form, .admin-journal")) element.remove();
+  for (const element of details.querySelectorAll(".admin-edit-form, .admin-journal, .admin-photo-section")) element.remove();
   if(wasBulk)renderInventory();
 }
 function toggleBulkTarget(item){
@@ -385,8 +386,9 @@ function sessionExpired() {
   status.textContent = "Sessione scaduta: accesso sospeso. I campi compilati restano in questa scheda.";
 }
 
-async function api(path, options) {
+async function api(path, options, responseType="json") {
   const sessionAtRequest = sessionRevision;
+  const photoRequest=path.startsWith("/api/v1/admin/photo-backup/")||/^\/api\/v1\/admin\/specimens\/[^/]+\/photos(?:[/?]|$)/.test(path);
   const response = await fetch(path, { ...options, credentials: "same-origin",
     cache: "no-store", headers: { Accept: "application/json", ...(options?.headers || {}) } });
   if (!response.ok) {
@@ -412,12 +414,25 @@ async function api(path, options) {
       }
       throw new Error(authenticated && sessionAtRequest !== sessionRevision ? "request_forbidden" : "access_denied");
     }
-    if (response.status === 413 && path === "/api/v1/admin/backup") throw new Error("backup_too_large");
+    if(photoRequest){
+      if(response.status===404)throw new Error("not_found");
+      if(response.status===409){
+        let code;try{code=(await response.json())?.error?.code;}catch{/* Generic conflict. */}
+        if(["photo_budget_exceeded","photo_archive_too_large","specimen_not_published","photo_backup_snapshot_changed"].includes(code))throw new Error(code);
+      }
+    }
+    if (response.status === 413 && (path === "/api/v1/admin/backup"||path.startsWith("/api/v1/admin/photo-backup/"))) throw new Error("backup_too_large");
     if (response.status === 409) throw new Error("conflict");
     if (response.status === 400) throw new Error("invalid_request");
     throw new Error("server_unavailable");
   }
-  return response.json();
+  let result;
+  if(responseType==="blob"){
+    if(response.headers.get("content-type")!=="image/webp")throw new Error("invalid_response");
+    result=await response.blob();
+  }else result=await response.json();
+  if(photoRequest&&(!authenticated||loggingOut||sessionAtRequest!==sessionRevision))throw new Error("access_denied");
+  return result;
 }
 
 $("reauth-check").addEventListener("click", async () => {
@@ -473,6 +488,9 @@ async function showDetail(id, type) {
     else renderEditForms(data, type);
     if(["specimens","containers"].includes(type))renderPlacementHistory(placeOptions);
     if (type === "specimens") {
+      renderPhotos({details,specimen:data,api,runPhotoWrite:editor.runPhotoWrite,
+        isBusy:()=>editor.writing||loggingOut,sessionStamp:()=>sessionRevision,
+        isCurrent:stamp=>authenticated&&!loggingOut&&stamp===sessionRevision,formSnapshot,detailBaselines});
       renderMeasurements({details, specimen:data, api, sendWrite, formSnapshot, detailBaselines,
         isBusy:()=>editor.writing||loggingOut,refreshSpecimenInventory});
       renderCultivationEvents({details,specimen:data,api,sendWrite,formSnapshot,detailBaselines,

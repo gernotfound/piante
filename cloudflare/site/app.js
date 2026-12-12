@@ -255,7 +255,7 @@ async function showDetails(id) {
     if (!item || item.id !== id) throw new Error("Invalid detail response");
     if (!dialog.open || controller.signal.aborted || detailRequest !== controller) return;
     const contents = document.createDocumentFragment();
-    contents.append(plantImage(item), node("h3", "", text(item.taxon_name) || "Nome non disponibile"));
+    contents.append(plantImage(item,true), node("h3", "", text(item.taxon_name) || "Nome non disponibile"));
     for (const [label, value] of [
       ["Nome scientifico", item.scientific_name],
       ["Cultivar", item.cultivar_name],

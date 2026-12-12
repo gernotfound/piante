@@ -27,6 +27,7 @@ test("export: polling sul medesimo bookmark e download senza token, nessuna sovr
   try{
     const objects=db.prepare("SELECT type,sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 WHEN 'trigger' THEN 2 ELSE 3 END,name").all();
     const data=[
+      "INSERT INTO specimen_photo_budget(id,bytes_used,photo_count,revision) VALUES (1,0,0,0);",
       "INSERT INTO taxa(id,kind,name,name_key,created_at,updated_at) VALUES ('t','species','Avocado','avocado','2026-12-01','2026-12-01');",
       "INSERT INTO specimen_code_reservations VALUES ('ABC234','p','2026-12-01');",
       "INSERT INTO specimens(id,taxon_id,code,created_at,updated_at,version) VALUES ('p','t','ABC234','2026-12-01','2026-12-01',5);",
@@ -67,8 +68,8 @@ test("export: polling sul medesimo bookmark e download senza token, nessuna sovr
   assert.equal(proof.backupSha256,saved.manifest.sha256);
   assert.equal(proof.byteLength,saved.manifest.byteLength);
   assert.match(proof.schemaSha256,/^[a-f0-9]{64}$/);
-  assert.equal(proof.schemaObjects,116);
-  assert.equal(proof.tables,19);
+  assert.equal(proof.schemaObjects,136);
+  assert.equal(proof.tables,21);
   assert.deepEqual({...proof.counts},{specimens:1,reserved_codes:1,published:1,sessions:0});
   assert.equal(proof.integrity,"ok");
   assert.equal(proof.foreignKeys,"ok");

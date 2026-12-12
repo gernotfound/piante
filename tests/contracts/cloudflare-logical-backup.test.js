@@ -37,7 +37,7 @@ function edited(file,mutate){
 }
 
 test("backup: contratto completo di tutte le colonne, tipi e PK dalle migration",()=>{
-  const db=expectedRecoverySchema();
+  const db=expectedRecoverySchema({through:10});
   try{
     assert.equal(sha(JSON.stringify(recoverySchema(db))),BACKUP_SCHEMA_SHA256);
     const names=recoverySchema(db).filter(o=>o.type==="table"&&!["owner_sessions","recovery_write_grant"].includes(o.name)).map(o=>o.name);
@@ -53,7 +53,7 @@ test("backup: contratto completo di tutte le colonne, tipi e PK dalle migration"
 
 test("backup: tutte le tabelle, storico, versioni, codici e ricevute ricostruiti; sessioni escluse",async t=>{
   const dir=await mkdtemp(join(tmpdir(),"piantee-logical-"));
-  const reference=expectedRecoverySchema();
+  const reference=expectedRecoverySchema({through:10});
   t.after(async()=>{reference.close();await rm(dir,{recursive:true,force:true});});
   seed(reference);
   // A precision-sensitive REAL and strings with characters that must stay data.
@@ -69,7 +69,7 @@ test("backup: tutte le tabelle, storico, versioni, codici e ricevute ricostruiti
   const result=await restoreLogicalBackup(path);
   const db=new DatabaseSync(result.path,{readOnly:true});
   try{
-    assert.deepEqual(verifyRecovery(reference,db),[]);
+    assert.deepEqual(verifyRecovery(reference,db,{through:10}),[]);
     assert.equal(db.prepare("SELECT version FROM specimens WHERE id=?").get(p1).version,
       reference.prepare("SELECT version FROM specimens WHERE id=?").get(p1).version);
     assert.equal(result.evidence.counts.sessions,0);
@@ -82,7 +82,7 @@ test("backup: tutte le tabelle, storico, versioni, codici e ricevute ricostruiti
 
 test("backup: hash, formato, tabelle e tipi errati rifiutati; FK rotte non pubblicano il file",async t=>{
   const dir=await mkdtemp(join(tmpdir(),"piantee-logical-invalid-"));
-  const reference=expectedRecoverySchema();
+  const reference=expectedRecoverySchema({through:10});
   t.after(async()=>{reference.close();await rm(dir,{recursive:true,force:true});});
   seed(reference);
   const out=await readAdminBackup(adapter(reference));
@@ -101,7 +101,7 @@ test("backup: hash, formato, tabelle e tipi errati rifiutati; FK rotte non pubbl
 });
 
 test("backup: errore D1, deriva dello schema e limiti non producono copie parziali",async()=>{
-  const db=expectedRecoverySchema();
+  const db=expectedRecoverySchema({through:10});
   try{
     await assert.rejects(readAdminBackup(adapter(db,r=>r.slice(1))),/backup_query_failed/);
     await assert.rejects(readAdminBackup(adapter(db,r=>{r[1].success=false;return r;})),/backup_query_failed/);
@@ -124,7 +124,7 @@ test("backup: errore D1, deriva dello schema e limiti non producono copie parzia
 
 test("backup: confronto REAL indipendente dalla versione SQLite, INTEGER esatti e TEXT con NUL",async t=>{
   const dir=await mkdtemp(join(tmpdir(),"piantee-logical-roundtrip-"));
-  const reference=expectedRecoverySchema();
+  const reference=expectedRecoverySchema({through:10});
   t.after(async()=>{reference.close();await rm(dir,{recursive:true,force:true});});
   seed(reference);
   const largeVersion=9007199254740993n;
@@ -149,7 +149,7 @@ test("backup: confronto REAL indipendente dalla versione SQLite, INTEGER esatti 
       assert.equal(actual.cold_min_c,3.4);
       assert.equal(actual.note_hex,Buffer.from(note).toString("hex").toUpperCase());
       assert.equal(actual.version,largeVersion);
-      assert.deepEqual(verifyRecovery(reference,db),[]);
+      assert.deepEqual(verifyRecovery(reference,db,{through:10}),[]);
     }finally{db.close();}
   }
 });

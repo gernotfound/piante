@@ -8,3 +8,5 @@ import "./cloudflare-inventory-state.cases.js";
 import "./cloudflare-batch.cases.js";
 import "./cloudflare-recovery.cases.js";
 import "./cloudflare-backup.cases.js";
+import "./cloudflare-photo-backup.cases.js";
+import "./cloudflare-photo-api.cases.js";
