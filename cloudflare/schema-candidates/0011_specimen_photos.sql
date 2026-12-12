@@ -113,6 +113,8 @@ BEGIN
      OR NEW.thumb_height IS NOT OLD.thumb_height OR NEW.thumb_sha256 IS NOT OLD.thumb_sha256
      OR NEW.is_public=OLD.is_public)
     THEN RAISE(ABORT,'Invalid cover change') END;
+  SELECT CASE WHEN NEW.is_public=1 AND NOT EXISTS (SELECT 1 FROM public_listings WHERE specimen_id=NEW.specimen_id)
+    THEN RAISE(ABORT,'Specimen is not published') END;
   SELECT CASE WHEN NEW.kind='archive' AND (NEW.byte_count>OLD.byte_count OR max(NEW.width,NEW.height)>max(OLD.width,OLD.height))
     THEN RAISE(ABORT,'Archive cannot increase photo size') END;
   SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM specimen_photo_budget WHERE id=1 AND bytes_used>=OLD.byte_count AND bytes_used-OLD.byte_count+NEW.byte_count<=250000000)
@@ -141,4 +143,12 @@ CREATE TRIGGER specimen_photo_budget_update BEFORE UPDATE ON specimen_photo_budg
 WHEN NEW.id IS NOT OLD.id OR NEW.revision<>OLD.revision+1
 BEGIN
   SELECT RAISE(ABORT,'Photo budget revision conflict');
+END;
+
+-- Withdrawing a listing also withdraws its photo consent. Publishing the same
+-- specimen again must not expose the old cover without a new owner decision.
+CREATE TRIGGER specimen_photos_withdraw AFTER DELETE ON public_listings
+BEGIN
+  UPDATE specimen_photos SET is_public=0,version=version+1
+    WHERE specimen_id=OLD.specimen_id AND kind='cover' AND is_public=1;
 END;

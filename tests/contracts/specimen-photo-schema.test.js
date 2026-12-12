@@ -43,16 +43,17 @@ test("candidate photo schema: explicit owner publication, archive, and public wi
   assert.deepEqual(db.prepare("PRAGMA table_info(public_specimen_photos)").all().map(x=>x.name),["id","specimen_id","version","image","thumbnail"]);
   fixtureWrite(db,()=>db.prepare("DELETE FROM public_listings WHERE specimen_id=?").run(p1));
   assert.equal(db.prepare("SELECT count(*) n FROM public_specimen_photos").get().n,0);
+  assert.throws(()=>fixtureWrite(db,()=>db.prepare("UPDATE specimen_photos SET is_public=1,version=4 WHERE id=?").run(id1)),/Specimen is not published/);
   fixtureWrite(db,()=>db.prepare("INSERT INTO public_listings(specimen_id,published_at,updated_at) VALUES (?,?,?)").run(p1,now,now));
-  assert.equal(db.prepare("SELECT count(*) n FROM public_specimen_photos").get().n,1);
-  assert.equal(fixtureWrite(db,()=>archive(db,id1,1)).changes,0);
-  assert.equal(fixtureWrite(db,()=>archive(db,id1,2)).changes,1);
   assert.equal(db.prepare("SELECT count(*) n FROM public_specimen_photos").get().n,0);
-  assert.deepEqual(budget(db),{bytes_used:100,revision:3});
+  assert.equal(fixtureWrite(db,()=>archive(db,id1,2)).changes,0);
+  assert.equal(fixtureWrite(db,()=>archive(db,id1,3)).changes,1);
+  assert.equal(db.prepare("SELECT count(*) n FROM public_specimen_photos").get().n,0);
+  assert.deepEqual(budget(db),{bytes_used:100,revision:4});
   const stored=db.prepare("SELECT kind,version,note,taken_on,length(image) n,thumbnail FROM specimen_photos WHERE id=?").get(id1);
-  assert.equal(stored.kind,"archive");assert.equal(stored.version,3);assert.equal(stored.note,"nota privata");assert.equal(stored.taken_on,"2026-12-01");assert.equal(stored.n,100);assert.equal(stored.thumbnail,null);
+  assert.equal(stored.kind,"archive");assert.equal(stored.version,4);assert.equal(stored.note,"nota privata");assert.equal(stored.taken_on,"2026-12-01");assert.equal(stored.n,100);assert.equal(stored.thumbnail,null);
   fixtureWrite(db,()=>cover(db,id2));
-  assert.deepEqual(budget(db),{bytes_used:1180,revision:4});
+  assert.deepEqual(budget(db),{bytes_used:1180,revision:5});
   assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
 });
 
