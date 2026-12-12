@@ -83,6 +83,7 @@ export function populateLogicalDatabase(db,snapshot){
       }
     }
     requireValid(db.prepare("SELECT count(*) AS n FROM main.owner_sessions").get().n===0);
+    requireValid(db.prepare("SELECT count(*) AS n FROM main.recovery_write_grant").get().n===0);
     db.exec("COMMIT");
   }catch(error){if(db.isTransaction)db.exec("ROLLBACK");throw error;}
 }

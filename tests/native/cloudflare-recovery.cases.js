@@ -1,3 +1,4 @@
+import { fixtureWrite } from "../support/sqlite-fixture-grant.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setup, get, ownerSessionCookie } from "./support.js";
@@ -83,10 +84,10 @@ test("workerd + D1: blocco recovery indipendente dallo snapshot, prima di Kinde 
 });
 
 test("workerd + D1: un callback o una scrittura sospesi non possono inviare una query tardiva",async t=>{
-  const {db}=await setup(t);
+  const {db,rawDb}=await setup(t);
   const {requestEnvironment,MAX_D1_REQUEST_AGE_MS}=await import("../../cloudflare/worker/request-database.js");
   let clock=1;
-  const guarded=requestEnvironment({DB:db},()=>clock).DB;
+  const guarded=requestEnvironment({DB:rawDb},()=>clock).DB;
   const sql="INSERT INTO taxa(id,kind,name,name_key,created_at,updated_at) VALUES (?,'species','Sintetica','sintetica','2026-12-10','2026-12-10')";
   const pending=guarded.prepare(sql).bind("late");
   await guarded.prepare("SELECT count(*) AS n FROM taxa").first();
@@ -94,7 +95,7 @@ test("workerd + D1: un callback o una scrittura sospesi non possono inviare una 
   await assert.rejects(pending.run(),/d1_request_expired/);
   await assert.rejects(guarded.batch([pending]),/d1_request_expired/);
   assert.equal((await db.prepare("SELECT count(*) AS n FROM taxa").first()).n,0);
-  const fresh=requestEnvironment({DB:db},()=>clock).DB;
+  const fresh=requestEnvironment({DB:rawDb},()=>clock).DB;
   assert.equal((await fresh.prepare(sql).bind("fresh").run()).meta.changes,1);
 });
 
@@ -116,15 +117,44 @@ test("workerd + D1: verifica offline del digest di eventi batch realmente prodot
     for(const table of ["taxa","cultivation_batches","specimen_code_reservations","specimens","cultivation_events"]){
       for(const row of (await db.prepare("SELECT * FROM "+table).all()).results){
         const columns=Object.keys(row);
-        local.prepare("INSERT INTO "+table+"("+columns.join(",")+") VALUES ("+
-          columns.map(()=>"?").join(",")+")").run(...Object.values(row));
+        fixtureWrite(local,()=>local.prepare("INSERT INTO "+table+"("+columns.join(",")+") VALUES ("+
+          columns.map(()=>"?").join(",")+")").run(...Object.values(row)));
       }
     }
     validateBackup(local);
     const trigger=local.prepare("SELECT sql FROM sqlite_schema WHERE name='cultivation_events_no_update'").get().sql;
     local.exec("DROP TRIGGER cultivation_events_no_update");
-    local.prepare("UPDATE cultivation_events SET water_l=2.5 WHERE id=?").run(batch.body.items[0].id);
+    fixtureWrite(local,()=>local.prepare("UPDATE cultivation_events SET water_l=2.5 WHERE id=?").run(batch.body.items[0].id));
     local.exec(trigger);
     assert.throws(()=>validateBackup(local),/ricevuta batch non coerente/);
   }finally{local.close();}
+});
+
+test("workerd + D1: il fence SQL nega legacy, grant persistente, grant scaduto e batch parziali",async t=>{
+  const {db,rawDb}=await setup(t);
+  const {requestEnvironment,MAX_D1_REQUEST_AGE_MS}=await import("../../cloudflare/worker/request-database.js");
+  const sql="INSERT INTO taxa(id,kind,name,name_key,created_at,updated_at) VALUES (?,'species','Sintetica',?,'2026-12-10','2026-12-10')";
+  const count=async table=>(await rawDb.prepare("SELECT count(*) AS n FROM "+table).first()).n;
+  const grant=deadline=>rawDb.prepare("INSERT INTO recovery_write_grant(id,expires_at) VALUES (1,?)").bind(deadline);
+  const clear=()=>rawDb.prepare("DELETE FROM recovery_write_grant WHERE id=1");
+  const now=Math.floor(Date.now()/1000);
+  await assert.rejects(rawDb.prepare(sql).bind("legacy","legacy").run(),/Recovery write grant required/);
+  await assert.rejects(grant(now+60).run(),/FOREIGN KEY/);
+  await assert.rejects(rawDb.batch([grant(now+60),rawDb.prepare(sql).bind("unfinished","unfinished")]),/FOREIGN KEY/);
+  assert.equal(await count("taxa"),0);
+  assert.equal(await count("recovery_write_grant"),0);
+  // A stale Worker clock is still within its own monotonic budget, but D1
+  // evaluates the original absolute deadline when the write actually arrives.
+  const stale=requestEnvironment({DB:rawDb},()=>1,()=>Date.now()-MAX_D1_REQUEST_AGE_MS-5000).DB;
+  await assert.rejects(stale.prepare(sql).bind("stale","stale").run(),/Recovery write grant expired/);
+  await assert.rejects(rawDb.batch([grant(now+3600),rawDb.prepare(sql).bind("future","future"),clear()]),/Recovery write grant expired/);
+  await assert.rejects(db.batch([db.prepare(sql).bind("dup","dup"),db.prepare(sql).bind("dup","dup")]),/UNIQUE/);
+  assert.equal(await count("taxa"),0);
+  assert.equal(await count("recovery_write_grant"),0);
+  assert.equal((await db.prepare(sql).bind("valid","valid").run()).meta.changes,1);
+  await assert.rejects(rawDb.prepare("UPDATE taxa SET name='legacy' WHERE id='valid'").run(),/Recovery write grant required/);
+  await assert.rejects(rawDb.prepare("DELETE FROM taxa WHERE id='valid'").run(),/Recovery write grant required/);
+  assert.equal((await db.prepare("DELETE FROM taxa WHERE id='valid'").run()).meta.changes,1);
+  assert.equal(await count("taxa"),0);
+  assert.equal(await count("recovery_write_grant"),0);
 });

@@ -1,3 +1,4 @@
+import { fixtureWrite } from "../support/sqlite-fixture-grant.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fixture } from "./cloudflare-owner-support.js";
@@ -65,6 +66,6 @@ test("diario: inserimento manuale append-only, lettura privata, vincolo esemplar
     kind:"Nota",event_on:"2026-11-18"})).status,409);
   assert.equal(f.sql.prepare("SELECT count(*) AS n FROM journal_entries").get().n,2);
   assert.equal((await f.call("GET","/api/v1/catalog")).body.items.length,0);
-  assert.throws(()=>f.sql.prepare("DELETE FROM journal_entries").run(),/append-only/);
+  assert.throws(()=>fixtureWrite(f.sql,()=>f.sql.prepare("DELETE FROM journal_entries").run()),/append-only/);
 });
 

@@ -1,3 +1,4 @@
+import { fixtureWrite } from "../support/sqlite-fixture-grant.js";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../../cloudflare/worker/index.js";
@@ -9,7 +10,7 @@ export const OWNER="kp_owner_test_12345678";
 export function database(){
   const sql=new DatabaseSync(":memory:");
   sql.exec("PRAGMA foreign_keys=ON;");
-  sql.exec([v1,v2,readFileSync(new URL("../../cloudflare/migrations/0003_specimen_measurements.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0004_cultivation_places.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0005_cultivation_events.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0006_specimen_inventory_state.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0007_cultivation_batches.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0008_public_botanical_profiles.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0009_owner_sessions.sql",import.meta.url),"utf8")].join("\n"));
+  sql.exec([v1,v2,readFileSync(new URL("../../cloudflare/migrations/0003_specimen_measurements.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0004_cultivation_places.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0005_cultivation_events.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0006_specimen_inventory_state.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0007_cultivation_batches.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0008_public_botanical_profiles.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0009_owner_sessions.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0010_recovery_write_fence.sql",import.meta.url),"utf8")].join("\n"));
   const executors=new WeakMap();
   const d1={
     prepare(text){
@@ -54,7 +55,7 @@ export async function fixture(t){
   const id=Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
   const expires=now+600;
   const hash=Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(id))).toString("hex");
-  db.sql.prepare("INSERT INTO owner_sessions(session_hash,expires_at) VALUES (?,?)").run(hash,expires);
+  fixtureWrite(db.sql,()=>db.sql.prepare("INSERT INTO owner_sessions(session_hash,expires_at) VALUES (?,?)").run(hash,expires));
   const payload=Buffer.from(JSON.stringify({purpose:"session",sub:OWNER,iat:now-2,exp:expires,id})).toString("base64url");
   const key=await crypto.subtle.importKey("raw",Buffer.alloc(32,7),
     {name:"HMAC",hash:"SHA-256"},false,["sign"]);

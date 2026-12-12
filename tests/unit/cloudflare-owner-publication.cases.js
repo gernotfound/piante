@@ -1,3 +1,4 @@
+import { fixtureWrite } from "../support/sqlite-fixture-grant.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fixture } from "./cloudflare-owner-support.js";
@@ -13,7 +14,7 @@ test("la ricevuta di pubblicazione appartiene alla transazione anche se un edit 
     if(!interleave)return;
     interleave=false;
     interleavings++;
-    f.sql.prepare("UPDATE specimens SET version=version+1,display_label=? WHERE id=?").run("Edit successivo",id);
+    fixtureWrite(f.sql,()=>f.sql.prepare("UPDATE specimens SET version=version+1,display_label=? WHERE id=?").run("Edit successivo",id));
   };
   // Inject a committed concurrent edit at the boundary of the D1 call. The
   // former run()+first() path reads the later version, while batch() already
@@ -55,9 +56,10 @@ test("il ritiro conserva la cronologia degli aggiornamenti e il 409 non tocca il
   const plant=await f.call("POST",base+"specimens",{taxon_id:taxon.body.id});
   const id=plant.body.id,old="2020-01-01T00:00:00.000Z";
   const edited="2024-06-01T00:00:00.000Z";
-  f.sql.prepare("INSERT INTO public_listings(specimen_id,summary,published_at,updated_at) VALUES (?,?,?,?)")
-    .run(id,"Pubblicata",old,old);
-  f.sql.prepare("UPDATE specimens SET updated_at=?,version=version+1 WHERE id=?").run(edited,id);
+  fixtureWrite(f.sql,()=>{
+    f.sql.prepare("INSERT INTO public_listings(specimen_id,summary,published_at,updated_at) VALUES (?,?,?,?)").run(id,"Pubblicata",old,old);
+    f.sql.prepare("UPDATE specimens SET updated_at=?,version=version+1 WHERE id=?").run(edited,id);
+  });
   const before=f.sql.prepare("SELECT version,updated_at FROM specimens WHERE id=?").get(id);
   assert.equal(before.version,3);
   assert.equal(before.updated_at,edited);

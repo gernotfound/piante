@@ -1,3 +1,4 @@
+import { fixtureWrite } from "../support/sqlite-fixture-grant.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -18,7 +19,7 @@ const sha=value=>createHash("sha256").update(value).digest("hex");
 function adapter(db,modify=x=>x){
   return {
     prepare:sql=>sql,
-    async batch(statements){
+    async readBatch(statements){
       db.exec("BEGIN");
       try{
         const results=statements.map(sql=>({success:true,results:db.prepare(sql).all()}));
@@ -39,7 +40,7 @@ test("backup: contratto completo di tutte le colonne, tipi e PK dalle migration"
   const db=expectedRecoverySchema();
   try{
     assert.equal(sha(JSON.stringify(recoverySchema(db))),BACKUP_SCHEMA_SHA256);
-    const names=recoverySchema(db).filter(o=>o.type==="table"&&o.name!=="owner_sessions").map(o=>o.name);
+    const names=recoverySchema(db).filter(o=>o.type==="table"&&!["owner_sessions","recovery_write_grant"].includes(o.name)).map(o=>o.name);
     assert.deepEqual(BACKUP_TABLES.map(t=>t.name),names);
     for(const table of BACKUP_TABLES){
       const columns=db.prepare("PRAGMA table_info("+table.name+")").all();
@@ -56,8 +57,8 @@ test("backup: tutte le tabelle, storico, versioni, codici e ricevute ricostruiti
   t.after(async()=>{reference.close();await rm(dir,{recursive:true,force:true});});
   seed(reference);
   // A precision-sensitive REAL and strings with characters that must stay data.
-  reference.prepare("UPDATE cultivars SET cold_min_c=?,pot_notes=? WHERE id='c'").run(-1.2345678901234567,"🪴 \"\\\n SQL: DROP TABLE taxa;");
-  reference.prepare("INSERT INTO specimen_code_reservations VALUES ('JKL567','deleted-specimen',?)").run(now);
+  fixtureWrite(reference,()=>reference.prepare("UPDATE cultivars SET cold_min_c=?,pot_notes=? WHERE id='c'").run(-1.2345678901234567,"🪴 \"\\\n SQL: DROP TABLE taxa;"));
+  fixtureWrite(reference,()=>reference.prepare("INSERT INTO specimen_code_reservations VALUES ('JKL567','deleted-specimen',?)").run(now));
   const out=await readAdminBackup(adapter(reference));
   assert.match(out.filename,/^piantee-backup-.*\.json$/);
   assert.doesNotMatch(out.body,/owner_sessions|session_hash|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/);
@@ -104,8 +105,8 @@ test("backup: errore D1, deriva dello schema e limiti non producono copie parzia
   try{
     await assert.rejects(readAdminBackup(adapter(db,r=>r.slice(1))),/backup_query_failed/);
     await assert.rejects(readAdminBackup(adapter(db,r=>{r[1].success=false;return r;})),/backup_query_failed/);
-    await assert.rejects(readAdminBackup(adapter(db,r=>{r[1].results[0].n=MAX_BACKUP_TABLE_ROWS+1;r[1].results[0].valid=MAX_BACKUP_TABLE_ROWS+1;return r;})),BackupTooLarge);
-    await assert.rejects(readAdminBackup(adapter(db,r=>{r[1].results[0].bytes=MAX_BACKUP_TABLE_BYTES+1;return r;})),BackupTooLarge);
+    await assert.rejects(readAdminBackup(adapter(db,r=>{r[2].results[0].n=MAX_BACKUP_TABLE_ROWS+1;r[2].results[0].valid=MAX_BACKUP_TABLE_ROWS+1;return r;})),BackupTooLarge);
+    await assert.rejects(readAdminBackup(adapter(db,r=>{r[2].results[0].bytes=MAX_BACKUP_TABLE_BYTES+1;return r;})),BackupTooLarge);
     // The provider-owned metadata names are the only explicit exclusions.
     db.exec("CREATE TABLE _cf_METADATA(id TEXT); CREATE TABLE _cf_KV(id TEXT)");
     await readAdminBackup(adapter(db));
@@ -113,7 +114,7 @@ test("backup: errore D1, deriva dello schema e limiti non producono copie parzia
     await assert.rejects(readAdminBackup(adapter(db)),/backup_schema_mismatch/);
     db.exec("DROP TABLE unexpected");
     seed(db);
-    db.prepare("UPDATE taxa SET description=? WHERE id='t'").run("x".repeat(MAX_BACKUP_TABLE_BYTES));
+    fixtureWrite(db,()=>db.prepare("UPDATE taxa SET description=? WHERE id='t'").run("x".repeat(MAX_BACKUP_TABLE_BYTES)));
     const query=db.prepare(backupTableQuery(BACKUP_TABLES.find(t=>t.name==="taxa"))).get();
     assert.equal(query.payload,null);
     await assert.rejects(readAdminBackup(adapter(db)),BackupTooLarge);
@@ -128,8 +129,8 @@ test("backup: confronto REAL indipendente dalla versione SQLite, INTEGER esatti 
   seed(reference);
   const largeVersion=9007199254740993n;
   const note="prima\0dopo";
-  reference.prepare("UPDATE cultivars SET cold_min_c=?,pot_notes=?,version=? WHERE id='c'")
-    .run(3.4,note,largeVersion);
+  fixtureWrite(reference,()=>reference.prepare("UPDATE cultivars SET cold_min_c=?,pot_notes=?,version=? WHERE id='c'")
+    .run(3.4,note,largeVersion));
   const out=await readAdminBackup(adapter(reference));
   const table=BACKUP_TABLES.find(t=>t.name==="cultivars");
   const cold=table.columns.findIndex(c=>c.name==="cold_min_c");

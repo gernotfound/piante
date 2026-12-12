@@ -1,3 +1,4 @@
+import { fixtureWrite } from "../support/sqlite-fixture-grant.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fixture, SITE, ISSUER, OWNER } from "./cloudflare-kinde-support.js";
@@ -114,7 +115,7 @@ test("Kinde: cookie firmati scaduti, origin alternativi e D1 assente restano chi
   const good = { purpose: "session", sub: OWNER, iat: now - 2, exp: now + 600,
     id: Buffer.alloc(32, 19).toString("base64url") };
   const hash = Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(good.id))).toString("hex");
-  f.sql.prepare("INSERT INTO owner_sessions(session_hash,expires_at) VALUES (?,?)").run(hash,good.exp);
+  fixtureWrite(f.sql,()=>f.sql.prepare("INSERT INTO owner_sessions(session_hash,expires_at) VALUES (?,?)").run(hash,good.exp));
   const valid = await makeCookie(good);
   const request = (cookie, site = SITE) => new Request(site + "/api/v1/admin/session",
     { headers: { Cookie: cookie } });
@@ -246,7 +247,7 @@ test("Kinde: nuovo login nello stesso browser revoca la sessione sostituita e pu
   const f = await fixture(t);
   const first = await f.finish(await f.start());
   const old = first.headers.getSetCookie().find(c=>c.startsWith("__Host-piantee_session=")).split(";")[0];
-  f.sql.prepare("INSERT INTO owner_sessions(session_hash,expires_at) VALUES (?,?)").run("f".repeat(64),1);
+  fixtureWrite(f.sql,()=>f.sql.prepare("INSERT INTO owner_sessions(session_hash,expires_at) VALUES (?,?)").run("f".repeat(64),1));
   const flow = await f.start();
   const response = await f.dispatch("/api/auth/callback?code=valid_abc.123&state="+encodeURIComponent(f.state()),{headers:{Cookie:flow+"; "+old}});
   assert.equal(response.status,303);
@@ -263,16 +264,9 @@ test("Kinde: perdita della ricevuta di revoca non rende riutilizzabile una sessi
   const response = await f.finish(await f.start());
   const cookie = response.headers.getSetCookie().find(c=>c.startsWith("__Host-piantee_session=")).split(";")[0];
   const db = f.env.DB;
-  f.env.DB = {prepare(sql) {
-    const statement = db.prepare(sql);
-    return {bind(...args) {
-      const bound = statement.bind(...args);
-      if (sql.startsWith("DELETE FROM owner_sessions")) return {async run() {
-        await bound.run();
-        throw new Error("synthetic response lost after commit");
-      }};
-      return bound;
-    }};
+  f.env.DB = {prepare:db.prepare.bind(db),async batch(statements) {
+    await db.batch(statements);
+    throw new Error("synthetic response lost after commit");
   }};
   const logout = () => f.dispatch("/api/auth/logout",{method:"POST",headers:{Cookie:cookie,Origin:SITE}});
   const ambiguous = await logout();

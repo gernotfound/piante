@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { setup,seed,get,ownerSessionCookie } from "./support.js";
 import { readAdminBackup,BackupTooLarge } from "../../cloudflare/worker/admin-backup.js";
-import { BACKUP_TABLES,BACKUP_SCHEMA_SHA256,BACKUP_SCHEMA_QUERY } from "../../cloudflare/worker/backup-contract.js";
+import { BACKUP_TABLES,BACKUP_SCHEMA_SHA256,BACKUP_SCHEMA_QUERY,BACKUP_SCHEMA_OBJECTS } from "../../cloudflare/worker/backup-contract.js";
 import { parseLogicalBackup,populateLogicalDatabase } from "../../scripts/restore-piantee-backup.mjs";
 
 const origin="https://piantee.example.test",path="/api/v1/admin/backup";
@@ -23,7 +23,7 @@ test("workerd D1: backup owner, snapshot atomico, import offline e rifiuto sessi
   assert.equal((await worker.dispatchFetch(origin+path+"?x=1",{method:"POST",headers:{Cookie,Origin:origin}})).status,400);
   // Exercise the same export against the native binding to surface errors in synthetic fixtures only.
   const schema=await db.prepare(BACKUP_SCHEMA_QUERY).all();
-  assert.equal(schema.results.length,58,"Unexpected objects: "+schema.results.map(r=>r.name).join(","));
+  assert.equal(schema.results.length,BACKUP_SCHEMA_OBJECTS,"Unexpected objects: "+schema.results.map(r=>r.name).join(","));
   await readAdminBackup(db);
   const before=await db.prepare("SELECT name FROM taxa WHERE id='taxon-1'").first();
   const stamp="2026-12-11T00:00:00.000Z";
