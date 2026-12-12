@@ -36,7 +36,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Configura Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24.22.0'
       - name: Verifica sintassi
@@ -55,7 +55,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Configura Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24.22.0'
       - name: Installa dipendenze
@@ -78,7 +78,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Configura Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24.22.0'
       - name: Installa runtime workerd isolato
@@ -95,7 +95,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Configura Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24.22.0'
       - name: Installa toolchain senza credenziali
@@ -193,7 +193,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Configura Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24.22.0'
       - name: Installa CLI fissata dal repository, senza credenziali
