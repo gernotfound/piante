@@ -13,6 +13,7 @@
 | [Template issue](../.github/ISSUE_TEMPLATE/attivita.md) | Obiettivo, lavoro residuo, responsabilità e accettazione |
 | [Deployment automatico](operations/automatic-deploy.md) | CI, condizioni di pubblicazione e recupero autorizzato |
 | [Backup e recovery D1](operations/d1-recovery.md) | Copie indipendenti, verifica isolata, arresto e riconciliazione |
+| [Fotografie](design/fotografie.md) | Preparazione locale, visibilità, archiviazione, budget e recovery delle immagini |
 | [Mobile First](design/mobile-first.md) | Linee guida di layout e accessibilità |
 | [Ricerca fruttifere](design/ricerca-fruttifere.md) | Regole agronomiche e dei filtri |
 

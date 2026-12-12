@@ -106,3 +106,30 @@ test("photo HTTP: reject malformed bytes, bounded backup owner and archive chron
   assert.equal(restored.manifest.photos.length,3);
   for await(const p of restored.readPhotos())assert.deepEqual(Buffer.from(p.image),archive);
 });
+
+test("D1 native: maximum-sized synthetic BLOB and thumbnail through private/public read, no truncation",async t=>{
+  const {call,db}=await setupPhoto(t);
+  const image=new Uint8Array(1400000).map((_,i)=>i%251);
+  const thumbBytes=new Uint8Array(80000).fill(127);
+  const digest=async bytes=>Buffer.from(await crypto.subtle.digest("SHA-256",bytes)).toString("hex");
+  const [imageHash,thumbHash]=await Promise.all([digest(image),digest(thumbBytes)]);
+  // Storage fixture only, not a decoded image. Exercise the exact maximum
+  // BLOB sizes separately from the real browser codec tests.
+  const written=await db.prepare(`INSERT INTO specimen_photos
+    (id,specimen_id,kind,created_at,width,height,sha256,image,thumb_width,thumb_height,thumb_sha256,thumbnail,byte_count)
+    VALUES (?,'plant-1','cover','2026-12-01T10:00:00Z',3840,2880,?,?,640,480,?,?,?)`)
+    .bind(id,imageHash,image.buffer,thumbHash,thumbBytes.buffer,image.length+thumbBytes.length).run();
+  assert.equal(written.success,true);
+  const start=performance.now();
+  const privateResponse=await call(root+"/"+id+"/image");
+  assert.equal(privateResponse.status,200);
+  assert.equal(await digest(await privateResponse.arrayBuffer()),imageHash);
+  await db.prepare("UPDATE specimen_photos SET is_public=1,version=2 WHERE id=?").bind(id).run();
+  const publicResponse=await call(publicPath(2),{auth:false});
+  assert.equal(publicResponse.status,200);
+  assert.equal(await digest(await publicResponse.arrayBuffer()),imageHash);
+  const thumbnailResponse=await call(publicPath(2,"thumbnail"),{auth:false});
+  assert.equal(thumbnailResponse.status,200);
+  assert.equal(await digest(await thumbnailResponse.arrayBuffer()),thumbHash);
+  t.diagnostic(JSON.stringify({fixtureBytes:image.length+thumbBytes.length,readWallMs:Math.round(performance.now()-start)}));
+});
