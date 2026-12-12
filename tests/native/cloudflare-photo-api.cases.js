@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {setup,seed,ownerSessionCookie} from "./support.js";
-import {applyPhotoCandidate} from "./photo-candidate-fixture.js";
 import {photoUploadBody} from "../../cloudflare/site/photo-upload-format.js";
 import {createPhotoBackup,inspectPhotoBackup} from "../../cloudflare/site/photo-backup-format.js";
 
@@ -18,8 +17,8 @@ const id2="30000000-0000-4000-8000-000000000002";
 const id3="30000000-0000-4000-8000-000000000003";
 const publicPath=(version,variant="image")=>"/api/v1/catalog/photos/"+id+"/"+version+"/"+variant;
 async function setupPhoto(t){
-  const {worker,db,rawDb}=await setup(t,{owner:true});
-  await seed(db);await applyPhotoCandidate(rawDb);
+  const {worker,db}=await setup(t,{owner:true});
+  await seed(db);
   const cookie=await ownerSessionCookie(db);
   const call=(path,{method="GET",body,auth=true,site=origin,contentType}={})=>worker.dispatchFetch(origin+path,{
     method,headers:{...(auth?{Cookie:cookie}:{}),...(method==="GET"?{}:{Origin:site}),
@@ -52,6 +51,11 @@ test("owner photo HTTP: upload, retry, private bytes, explicit consent, withdraw
   assert.equal(own.status,200);assert.equal(own.headers.get("content-type"),"image/webp");
   assert.deepEqual(Buffer.from(await own.arrayBuffer()),cover);
   assert.equal((await call(root+"/"+id+"/visibility",{method:"PUT",body:json({version:1,is_public:true}),contentType:"application/json"})).status,200);
+  const listing=await body(await call("/api/v1/catalog/plant-1",{auth:false}),200);
+  assert.equal(listing.photo_url,publicPath(2,"thumbnail"));
+  const catalog=await body(await call("/api/v1/catalog",{auth:false}),200);
+  assert.equal(catalog.items.find(p=>p.id==="plant-1").photo_url,publicPath(2,"thumbnail"));
+  assert.equal(JSON.stringify(catalog).includes("Nota privata"),false);
   const published=await call(publicPath(2),{auth:false});
   assert.equal(published.status,200);assert.equal(published.headers.get("cache-control"),"no-store, max-age=0");
   assert.deepEqual(Buffer.from(await published.arrayBuffer()),cover);

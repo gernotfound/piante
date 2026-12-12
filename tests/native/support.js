@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
+import {applyPhotoCandidate} from "./photo-candidate-fixture.js";
 import { requestEnvironment } from "../../cloudflare/worker/request-database.js";
 
 const workerPath = fileURLToPath(new URL("../../cloudflare/worker/index.js", import.meta.url));
@@ -40,7 +41,7 @@ function simulator({ withDb = true, owner = false, fetchMock, recoveryLock } = {
   });
 }
 
-export async function setup(t, { withDb = true, owner = false, fetchMock, recoveryLock } = {}) {
+export async function setup(t, { withDb = true, owner = false, fetchMock, recoveryLock, withPhotos=true } = {}) {
   const worker = simulator({ withDb, owner, fetchMock, recoveryLock });
   t.after(() => worker.dispose());
   if (!withDb) return { worker };
@@ -59,6 +60,7 @@ export async function setup(t, { withDb = true, owner = false, fetchMock, recove
     db.prepare(statement.replace(/\r?\n/g, " "))));
   assert.equal(applied.length, statements.length);
   assert.ok(applied.every(result => result.success === true));
+  if(withPhotos)await applyPhotoCandidate(db);
   // Fixture SQL writes use the same guarded batch contract as the Worker.
   return { worker, db:requestEnvironment({DB:db}).DB, rawDb:db };
 }

@@ -13,7 +13,7 @@ function call(worker,Cookie,options={}){
 }
 
 test("workerd D1: backup owner, snapshot atomico, import offline e rifiuto sessioni revocate",async t=>{
-  const {worker,db}=await setup(t,{owner:true});
+  const {worker,db}=await setup(t,{owner:true,withPhotos:false});
   await seed(db);
   const Cookie=await ownerSessionCookie(db);
   assert.equal((await call(worker,"")).status,403);
@@ -64,7 +64,7 @@ test("workerd D1: backup bloccato in manutenzione, limite byte e schema divergen
   const denied=await call(locked.worker,lockedCookie);
   assert.equal(denied.status,503);
   assert.deepEqual(await denied.json(),{error:{code:"maintenance"}});
-  const {worker,db}=await setup(t,{owner:true});
+  const {worker,db}=await setup(t,{owner:true,withPhotos:false});
   await seed(db);
   const Cookie=await ownerSessionCookie(db);
   await db.prepare("UPDATE taxa SET description=? WHERE id='taxon-1'").bind("x".repeat(512000)).run();

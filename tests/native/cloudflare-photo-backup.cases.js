@@ -10,7 +10,7 @@ const id="30000000-0000-4000-8000-000000000001";
 const digest="a".repeat(64);
 
 test("native D1: candidate photo migration, bounded BLOB backup and revision invalidation",async t=>{
-  const {db,rawDb}=await setup(t);
+  const {db,rawDb}=await setup(t,{withPhotos:false});
   await seed(db);
   await applyPhotoCandidate(rawDb);
   const image=new Uint8Array(PHOTO_BACKUP_PART_BYTES+17).fill(42);
