@@ -35,7 +35,7 @@ export async function restorePhotoVariant(descriptor,readPart) {
 
 export const PHOTO_BACKUP_MAX_COUNT=10000;
 export const PHOTO_BACKUP_MAX_BYTES=250000000;
-export const PHOTO_BACKUP_MAX_MANIFEST_BYTES=18000000;
+export const PHOTO_BACKUP_MAX_MANIFEST_BYTES=32000000;
 export const PHOTO_BACKUP_MAGIC="PIANTEE-PHOTO-BACKUP-V1\n";
 
 function requireBackup(ok){if(!ok)throw new Error("invalid_photo_backup_manifest");}
