@@ -32,7 +32,7 @@ const MANIFEST_PAGE_SIZE=100;
 
 // Capture this revision and bytes_used in the same readBatch as the botanical
 // snapshot. Subsequent metadata pages and chunks must all match the revision.
-export const PHOTO_BACKUP_BUDGET_SQL="SELECT revision,bytes_used FROM specimen_photo_budget WHERE id=1";
+export const PHOTO_BACKUP_BUDGET_SQL="SELECT revision,bytes_used,photo_count FROM specimen_photo_budget WHERE id=1";
 
 export async function readPhotoBackupPage(db,{revision,after=null}) {
   if(!Number.isSafeInteger(revision)||revision<0||(after!==null&&(typeof after!=="string"||!PHOTO_ID.test(after))))

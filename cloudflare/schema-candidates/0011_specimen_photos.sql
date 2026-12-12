@@ -4,12 +4,13 @@
 CREATE TABLE specimen_photo_budget (
   id INTEGER PRIMARY KEY CHECK (id=1),
   bytes_used INTEGER NOT NULL CHECK (typeof(bytes_used)='integer' AND bytes_used BETWEEN 0 AND 250000000),
+  photo_count INTEGER NOT NULL CHECK (typeof(photo_count)='integer' AND photo_count BETWEEN 0 AND 10000),
   revision INTEGER NOT NULL CHECK (typeof(revision)='integer' AND revision BETWEEN 0 AND 9007199254740991)
 );
-INSERT INTO specimen_photo_budget VALUES (1,0,0);
+INSERT INTO specimen_photo_budget VALUES (1,0,0,0);
 
 CREATE TABLE specimen_photos (
-  id TEXT PRIMARY KEY NOT NULL CHECK (length(id)=36 AND id NOT GLOB '*[^0-9a-f-]*'),
+  id TEXT PRIMARY KEY NOT NULL CHECK (length(id)=36 AND id GLOB '????????-????-4???-[89ab]???-????????????' AND length(replace(id,'-',''))=32 AND id NOT GLOB '*[^0-9a-f-]*'),
   specimen_id TEXT NOT NULL REFERENCES specimens(id) ON DELETE RESTRICT,
   kind TEXT NOT NULL CHECK (kind IN ('cover','archive')),
   is_public INTEGER NOT NULL DEFAULT 0 CHECK (typeof(is_public)='integer' AND is_public IN (0,1)),
@@ -90,13 +91,13 @@ BEGIN
     THEN RAISE(ABORT,'New photo must be private version 1') END;
   SELECT CASE WHEN EXISTS (SELECT 1 FROM specimen_photos WHERE id=NEW.id OR (NEW.kind='cover' AND kind='cover' AND specimen_id=NEW.specimen_id))
     THEN RAISE(ABORT,'Photo already recorded') END;
-  SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM specimen_photo_budget WHERE id=1 AND bytes_used+NEW.byte_count<=250000000)
+  SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM specimen_photo_budget WHERE id=1 AND bytes_used+NEW.byte_count<=250000000 AND photo_count<10000)
     THEN RAISE(ABORT,'Photo budget exceeded') END;
 END;
 
 CREATE TRIGGER specimen_photos_insert_budget AFTER INSERT ON specimen_photos
 BEGIN
-  UPDATE specimen_photo_budget SET bytes_used=bytes_used+NEW.byte_count,revision=revision+1 WHERE id=1;
+  UPDATE specimen_photo_budget SET bytes_used=bytes_used+NEW.byte_count,photo_count=photo_count+1,revision=revision+1 WHERE id=1;
 END;
 
 -- A cover can change visibility, or be converted once to an archive photo.
