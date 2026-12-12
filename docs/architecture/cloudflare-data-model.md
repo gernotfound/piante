@@ -42,7 +42,7 @@ Campi botanici o agronomici non verificati rimangono `NULL`; `taxa.kind='unverif
 
 ## Verifiche e operazioni remote
 
-Test SQLite/workerd e Chrome E2E con dati fittizi **non** provano persistenza remota, comportamento multi-device, backup o restore. Il D1 produttivo non va popolato per collaudi senza mandato specifico. Prima di affidare al gestionale dati non ricreabili, completare e far accettare dal proprietario il piano di protezione/recupero, inclusi restore isolato e riconciliazione dei codici ([CF-08 #41](https://github.com/gernotfound/piante/issues/41)). La sola esplorazione con dati ricreabili e i collaudi autorizzati non sono bloccati. Per il primo uso e le verifiche mancanti: [CF-09 #42](https://github.com/gernotfound/piante/issues/42).
+Test SQLite/workerd e Chrome E2E con dati fittizi **non** provano persistenza remota, comportamento multi-device, backup o restore. Il D1 produttivo non va popolato per collaudi senza mandato specifico. Durante lo sviluppo il backup indipendente e il confronto con copie esterne non sono gate per lavori ordinari o migration. Prima di affidare al gestionale dati non ricreabili riesaminare la protezione e il piano di recupero con il proprietario secondo il [runbook D1](../operations/d1-recovery.md). Le verifiche dirette di integrità e conservazione dei dati, quando previste, restano distinte dal backup. Per il primo uso e le verifiche mancanti: [CF-09 #42](https://github.com/gernotfound/piante/issues/42).
 
 ## Registro privato delle sessioni owner
 
