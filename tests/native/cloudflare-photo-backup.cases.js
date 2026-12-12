@@ -4,6 +4,8 @@ import {readFileSync} from "node:fs";
 import {setup,seed} from "./support.js";
 import {readPhotoBackupPart,readPhotoBackupPage,PHOTO_BACKUP_PART_BYTES} from "../../cloudflare/worker/photo-backup-parts.js";
 
+import {readPhotoBackupStart} from "../../cloudflare/worker/photo-backup-snapshot.js";
+
 const migration=readFileSync(new URL("../../cloudflare/schema-candidates/0011_specimen_photos.sql",import.meta.url),"utf8");
 const id="30000000-0000-4000-8000-000000000001";
 const digest="a".repeat(64);
@@ -25,6 +27,9 @@ test("native D1: candidate photo migration, bounded BLOB backup and revision inv
   const args=[id,digest,image.buffer,digest,thumbnail.buffer,image.byteLength+thumbnail.byteLength];
   await assert.rejects(rawDb.prepare(insert).bind(...args).run(),/Recovery write grant required/);
   assert.equal((await db.prepare(insert).bind(...args).run()).success,true);
+  const start=await readPhotoBackupStart(db);
+  assert.equal(start.revision,1);assert.equal(start.photoCount,1);
+  assert.equal(start.bytesUsed,image.byteLength+thumbnail.byteLength);
   const page=await readPhotoBackupPage(db,{revision:1});
   assert.equal(page.items.length,1);
   assert.equal(page.items[0].image_bytes,image.byteLength);

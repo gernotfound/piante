@@ -1,0 +1,111 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {mkdtemp,writeFile,readFile,readdir,rm} from "node:fs/promises";
+import {join} from "node:path";
+import {tmpdir} from "node:os";
+import {DatabaseSync} from "node:sqlite";
+import {expectedRecoverySchema} from "../../scripts/verify-d1-recovery.mjs";
+import {fixtureWrite} from "../support/sqlite-fixture-grant.js";
+import {seed,p1,p2,now} from "./cloudflare-recovery-fixture.js";
+import {readPhotoBackupStart} from "../../cloudflare/worker/photo-backup-snapshot.js";
+import {readPhotoBackupPage,readPhotoBackupPart} from "../../cloudflare/worker/photo-backup-parts.js";
+import {createPhotoBackup,inspectPhotoBackup,photoDigest,PHOTO_BACKUP_PART_BYTES} from "../../cloudflare/site/photo-backup-format.js";
+import {restorePhotoBackup} from "../../scripts/restore-piantee-photo-backup.mjs";
+
+const migration=readFileSync(new URL("../../cloudflare/schema-candidates/0011_specimen_photos.sql",import.meta.url),"utf8");
+const id="30000000-0000-4000-8000-000000000001";
+const archiveId="30000000-0000-4000-8000-000000000002";
+const image=new Uint8Array(PHOTO_BACKUP_PART_BYTES+17).map((_,i)=>i%256);
+const thumb=new Uint8Array(80).fill(17);
+const archive=new Uint8Array(120).fill(55);
+const hashes=await Promise.all([image,thumb,archive].map(photoDigest));
+
+function adapter(db) {
+  const statement=(sql,args=[])=>({
+    bind:(...values)=>statement(sql,values),
+    async first(){return db.prepare(sql).get(...args)??null;},
+    async all(){return {success:true,results:db.prepare(sql).all(...args)};}
+  });
+  return {prepare:sql=>statement(sql),async readBatch(queries){
+    db.exec("BEGIN");
+    try{const rows=await Promise.all(queries.map(q=>q.all()));db.exec("COMMIT");return rows;}
+    catch(error){if(db.isTransaction)db.exec("ROLLBACK");throw error;}
+  }};
+}
+function setup(t,{empty=false}={}){
+  const db=expectedRecoverySchema();
+  t.after(()=>db.close());
+  seed(db);db.exec(migration);
+  if(!empty)fixtureWrite(db,()=>{
+    const insert=db.prepare(`INSERT INTO specimen_photos
+      (id,specimen_id,kind,taken_on,note,created_at,width,height,sha256,image,thumb_width,thumb_height,thumb_sha256,thumbnail,byte_count)
+      VALUES (?,?,?,'2026-12-01','nota privata',?,?,?,?,?,?,?,?,?,?)`);
+    insert.run(id,p1,"cover",now,3840,2880,hashes[0],image,640,480,hashes[1],thumb,image.length+thumb.length);
+    insert.run(archiveId,p2,"archive",now,1600,1200,hashes[2],archive,null,null,null,null,archive.length);
+    db.prepare("UPDATE specimen_photos SET version=2,is_public=1 WHERE id=?").run(id);
+  });
+  const a=adapter(db);
+  const readPage=query=>readPhotoBackupPage(a,query);
+  const readPart=query=>readPhotoBackupPart(a,query);
+  return {db,a,readPage,readPart};
+}
+
+test("complete candidate photo backup: botanical snapshot, cover, archive, bytes and exclusive offline restore",async t=>{
+  const {db,a,readPage,readPart}=setup(t);
+  const dir=await mkdtemp(join(tmpdir(),"piantee-photo-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const start=await readPhotoBackupStart(a);
+  assert.equal(start.revision,3);assert.equal(start.photoCount,2);assert.equal(start.bytesUsed,image.length+thumb.length+archive.length);
+  const blob=await createPhotoBackup(start,{readPage,readPart});
+  const file=join(dir,"backup.piantee"),bytes=Buffer.from(await blob.arrayBuffer());
+  await writeFile(file,bytes,{mode:0o600});
+  const restored=await restorePhotoBackup(file);
+  assert.equal(restored.evidence.integrity,"ok");
+  const dest=new DatabaseSync(restored.path,{readOnly:true});
+  try{
+    for(const table of ["specimen_photos","specimen_photo_budget","specimens","public_listings","cultivation_events","cultivation_batches"]){
+      const sql="SELECT * FROM "+table+" ORDER BY 1";
+      assert.deepEqual(dest.prepare(sql).all(),db.prepare(sql).all());
+    }
+    assert.equal(dest.prepare("SELECT count(*) n FROM owner_sessions").get().n,0);
+    assert.equal(dest.prepare("SELECT count(*) n FROM public_specimen_photos").get().n,1);
+  }finally{dest.close();}
+  await assert.rejects(restorePhotoBackup(file),/EEXIST/);
+  assert.deepEqual(await readFile(file),bytes);
+  const bad=join(dir,"corrupt.piantee");
+  const altered=Buffer.from(bytes);altered[altered.length-1]^=1;
+  await writeFile(bad,altered,{mode:0o600});
+  await assert.rejects(restorePhotoBackup(bad),/invalid_photo_backup_manifest/);
+  assert.deepEqual((await readdir(dir)).sort(),["backup.piantee","backup.piantee.restored.sqlite","corrupt.piantee"].sort());
+  await assert.rejects(inspectPhotoBackup(blob.slice(0,blob.size-1)),/invalid_photo_backup_manifest/);
+  await assert.rejects(inspectPhotoBackup(new Blob([blob,new Uint8Array(1)])),/invalid_photo_backup_manifest/);
+});
+
+test("photo backup fails closed for concurrent changes, omitted photos, cancellation, and schema drift",async t=>{
+  const {db,a,readPage,readPart}=setup(t);
+  const start=await readPhotoBackupStart(a);
+  await assert.rejects(createPhotoBackup(start,{readPage:async q=>({...await readPage(q),items:[]}),readPart}),/invalid_photo_backup_manifest/);
+  await assert.rejects(createPhotoBackup(start,{readPage,readPart,isCurrent:()=>false}),/photo_backup_cancelled/);
+  let mutated=false;
+  await assert.rejects(createPhotoBackup(start,{readPage,readPart:async q=>{
+    const result=await readPart(q);
+    if(!mutated){
+      mutated=true;
+      fixtureWrite(db,()=>db.prepare("UPDATE specimen_photos SET version=3,is_public=0 WHERE id=?").run(id));
+    }
+    return result;
+  }}),/photo_backup_snapshot_changed/);
+  db.exec("CREATE TABLE unexpected(id TEXT)");
+  await assert.rejects(readPhotoBackupStart(a),/backup_schema_mismatch/);
+});
+
+test("empty photo archive remains a verified complete backup",async t=>{
+  const {a,readPage,readPart}=setup(t,{empty:true});
+  const start=await readPhotoBackupStart(a);
+  assert.equal(start.revision,0);assert.equal(start.photoCount,0);
+  const blob=await createPhotoBackup(start,{readPage,readPart});
+  const backup=await inspectPhotoBackup(blob);
+  assert.deepEqual(backup.manifest.photos,[]);
+  for await(const _ of backup.readPhotos())assert.fail("Unexpected photo");
+});

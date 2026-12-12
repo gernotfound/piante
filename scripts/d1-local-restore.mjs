@@ -31,7 +31,7 @@ export async function readBounded(path, maximum) {
 }
 
 
-export async function publishLocalDatabase(folder,filename,populate,{backupSha256,byteLength,started=performance.now()}) {
+export async function publishLocalDatabase(folder,filename,populate,{backupSha256,byteLength,started=performance.now(),validate=validateBackup}) {
   const path=join(folder,filename);
   // Publish only a closed, validated database. An interruption during import
   // must not leave a partially populated file under the final name.
@@ -44,10 +44,10 @@ export async function publishLocalDatabase(folder,filename,populate,{backupSha25
     file=await open(temporary,"wx+",0o600);
     db=new DatabaseSync(temporary,{enableForeignKeyConstraints:false,allowExtension:false});
     db.exec("PRAGMA trusted_schema=OFF");
-    populate(db);
+    await populate(db);
     if(db.isTransaction) throw new Error("Transazione import incompleta");
     db.exec("PRAGMA foreign_keys=ON");
-    validateBackup(db);
+    await validate(db);
     const schema = recoverySchema(db);
     // A shareable report contains evidence of this isolated import, never row
     // values, session hashes, local paths, signed URLs or credentials.
