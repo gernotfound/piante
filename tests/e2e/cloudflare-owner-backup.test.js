@@ -75,7 +75,7 @@ test("backup browser: risposta tardiva dopo logout o revoca non scarica dati",as
     await waiting;
     page.once("dialog",dialog=>dialog.accept());
     await page.getByRole("button",{name:"Esci",exact:true}).click();
-    await page.getByText("Sessione Piantee terminata; uscita da Kinde non confermata.").waitFor();
+    await page.getByText("Sessione Piantee terminata; uscita dal servizio di accesso non confermata.").waitFor();
     release();
     await page.waitForResponse(r=>r.url().endsWith("/api/v1/admin/photo-backup/start"));
     assert.equal(downloads,0);

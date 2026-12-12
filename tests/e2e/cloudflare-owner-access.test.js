@@ -12,9 +12,12 @@ test("area privata: guest bloccato, owner legge solo dati protetti anche su 320p
     await page.route("**/api/v1/admin/session", route =>
       route.fulfill(json({ error: { code: "forbidden" } }, 403)));
     await page.goto(url + "/admin.html");
-    await page.getByRole("link", { name: "Accedi con Kinde" }).waitFor();
+    await page.getByRole("link", { name: "Accedi" }).waitFor();
     assert.equal(await page.locator("#admin-owner").isVisible(), false);
-    assert.equal(await page.getByRole("link", { name: "Accedi con Kinde" }).getAttribute("href"),
+    assert.equal(await page.getByRole("heading", { name: "Accedi al gestionale" }).isVisible(), true);
+    assert.equal(await page.getByRole("heading", { name: "Il tuo vivaio" }).isVisible(), false);
+    assert.equal(await page.getByRole("button", { name: "Verifica di nuovo" }).isVisible(), false);
+    assert.equal(await page.getByRole("link", { name: "Accedi" }).getAttribute("href"),
       "/api/auth/login");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 
@@ -229,7 +232,7 @@ test("logout: risposta persa dopo cancellazione cookie non lascia il gestionale 
     await page.getByText("Accesso verificato.").waitFor();
     page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: "Esci" }).click();
-    await page.getByText(/Sessione Piantee terminata; uscita da Kinde non confermata/).waitFor();
+    await page.getByText(/Sessione Piantee terminata; uscita dal servizio di accesso non confermata/).waitFor();
     assert.equal(await page.locator("#admin-owner").isVisible(), false);
     assert.equal(await page.locator("#admin-guest").isVisible(), true);
   } finally { await page.close(); }
@@ -248,7 +251,7 @@ test("logout: destinazione Kinde inattesa non consente redirect esterno o riaper
     await page.getByText("Accesso verificato.").waitFor();
     page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: "Esci" }).click();
-    await page.getByText(/Sessione Piantee terminata; uscita da Kinde non confermata/).waitFor();
+    await page.getByText(/Sessione Piantee terminata; uscita dal servizio di accesso non confermata/).waitFor();
     assert.equal(new URL(page.url()).origin, url);
     assert.equal(await page.locator("#admin-owner").isVisible(), false);
   } finally { await page.close(); }
@@ -260,11 +263,11 @@ test("owner: errore OAuth nel browser mostra solo un nuovo login e rimuove il ma
     await page.route("**/api/v1/admin/session", route =>
       route.fulfill(json({ error: { code: "forbidden" } }, 403)));
     await page.goto(url + "/admin.html?auth=failed");
-    await page.getByText("Accesso non completato. Riprova con Kinde.").waitFor();
+    await page.getByText("Accesso non completato. Riprova.").waitFor();
     assert.equal(new URL(page.url()).search, "");
     assert.equal(await page.locator("#admin-owner").isVisible(), false);
     assert.equal(await page.locator("#admin-reauth").isVisible(), false);
-    assert.equal(await page.getByRole("link", { name: "Accedi con Kinde" }).getAttribute("href"),
+    assert.equal(await page.getByRole("link", { name: "Accedi" }).getAttribute("href"),
       "/api/auth/login");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   } finally { await page.close(); }
@@ -296,5 +299,72 @@ test("owner: 403 della scrittura con sessione ancora valida non forza un nuovo l
     assert.equal(await page.locator("#admin-reauth").isVisible(), false);
     assert.equal(await page.getByLabel("Nome comune").inputValue(), "Guava");
     assert.ok(checked >= 2, "Read-back distinguishes authorization from expired authentication");
+  } finally { await page.close(); }
+});
+
+
+test("login dedicato: verifica iniziale, errore recuperabile e ripristino senza login inutile", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  let release, started, attempts = 0, privateReads = 0;
+  const waiting = new Promise(resolve => { started = resolve; });
+  const held = new Promise(resolve => { release = resolve; });
+  try {
+    await page.route("**/api/v1/admin/session", async route => {
+      attempts++;
+      if (attempts === 1) {
+        started();
+        await held;
+        return route.fulfill(json({ error: { code: "service_unavailable" } }, 503));
+      }
+      return route.fulfill(json({ authenticated: true }));
+    });
+    await page.route("**/api/v1/admin/specimens?*", route => {
+      privateReads++;
+      return route.fulfill(json({ items: [], nextCursor: null }));
+    });
+    await page.goto(url + "/admin.html");
+    await waiting;
+    await page.getByText("Verifica accesso…").waitFor();
+    assert.equal(await page.locator("#admin-owner").isVisible(), false);
+    assert.equal(await page.getByRole("link", { name: "Accedi", exact: true }).isVisible(), false);
+    assert.equal(privateReads, 0);
+    release();
+    await page.getByText("Non è stato possibile verificare l’accesso. Riprova.").waitFor();
+    const card = page.locator(".admin-access-panel");
+    const bounds = await card.boundingBox();
+    assert.ok(bounds && bounds.width <= 460 && Math.abs(bounds.x + bounds.width / 2 - 720) <= 2);
+    assert.equal(await page.locator("#admin-owner").isVisible(), false);
+    assert.equal(privateReads, 0);
+    assert.doesNotMatch(await page.locator("body").innerText(), /kinde/i);
+    await page.getByRole("button", { name: "Verifica di nuovo" }).click();
+    await page.getByText("Accesso verificato.").waitFor();
+    await page.getByRole("heading", { name: "Il tuo vivaio" }).waitFor();
+    assert.equal(await page.locator("#admin-guest").isVisible(), false);
+    assert.equal(await page.getByRole("heading", { name: "Accedi al gestionale" }).isVisible(), false);
+    assert.equal(attempts, 2);
+    await page.waitForFunction(() => document.querySelector("#admin-owner").hidden === false);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  } finally { release(); await page.close(); }
+});
+
+test("login su 320px: azione di accesso raggiungibile da tastiera anche con schermo basso", async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 400 } });
+  try {
+    await page.route("**/api/v1/admin/session", route =>
+      route.fulfill(json({ error: { code: "forbidden" } }, 403)));
+    await page.route("**/api/auth/login", route => {
+      assert.equal(route.request().method(), "GET");
+      return route.fulfill({ contentType: "text/html", body: "<h1>Accesso simulato</h1>" });
+    });
+    await page.goto(url + "/admin.html");
+    const login = page.getByRole("link", { name: "Accedi", exact: true });
+    await login.waitFor();
+    assert.ok((await login.boundingBox()).height >= 44);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    assert.doesNotMatch(await page.locator("body").innerText(), /kinde/i);
+    await login.focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("heading", { name: "Accesso simulato" }).waitFor();
+    assert.equal(new URL(page.url()).pathname, "/api/auth/login");
   } finally { await page.close(); }
 });
