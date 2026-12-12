@@ -5,27 +5,42 @@ const MAX_HEADER=4096,MAX_UPLOAD=1480000+MAX_HEADER+4;
 function requireInput(ok){if(!ok)throw new Invalid();}
 function matches(bytes,offset,ascii){return [...ascii].every((c,i)=>bytes[offset+i]===c.charCodeAt(0));}
 
-// Accept only the simple, still WebP container produced by the browser canvas.
-// Do not accept EXIF/XMP, animation, SVG, arbitrary RIFF chunks or trailing data.
-// The Worker checks the container and dimensions, not decompressed pixels.
+// Accept still WebP from a canvas. Chromium emits a VP8X/ICCP wrapper
+// for its generated sRGB profile; retaining that profile preserves colors.
+// No EXIF/XMP, animation, unknown chunks or trailing data are accepted.
+// The Worker checks structure and dimensions, not decompressed pixels.
 export function webpDimensions(bytes){
   requireInput(bytes instanceof Uint8Array&&bytes.length>=26&&matches(bytes,0,"RIFF")&&matches(bytes,8,"WEBP"));
   const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
   requireInput(v.getUint32(4,true)===bytes.length-8);
-  const chunk=v.getUint32(16,true);
-  requireInput(chunk>5&&20+chunk+(chunk%2)===bytes.length&&(! (chunk%2)||bytes.at(-1)===0));
-  let width,height;
-  if(matches(bytes,12,"VP8 ")){
-    requireInput(chunk>10&&(bytes[20]&1)===0&&bytes[23]===0x9d&&bytes[24]===1&&bytes[25]===0x2a);
-    width=v.getUint16(26,true)&0x3fff;height=v.getUint16(28,true)&0x3fff;
-  }else if(matches(bytes,12,"VP8L")){
-    requireInput(bytes[20]===0x2f);
-    const bits=v.getUint32(21,true);
-    requireInput((bits>>>29)===0);
-    width=(bits&0x3fff)+1;height=((bits>>>14)&0x3fff)+1;
-  }else throw new Invalid();
-  requireInput(width>0&&height>0);
-  return {width,height};
+  let position=12,extended=null,icc=false,frame=null;
+  while(position<bytes.length){
+    requireInput(!frame&&position+8<=bytes.length);
+    const size=v.getUint32(position+4,true),start=position+8,end=start+size,next=end+(size%2);
+    requireInput(size>0&&next<=bytes.length&&(!(size%2)||bytes[end]===0));
+    if(matches(bytes,position,"VP8X")){
+      requireInput(position===12&&size===10&&[0,32].includes(bytes[start])&&
+        bytes[start+1]===0&&bytes[start+2]===0&&bytes[start+3]===0);
+      const u24=i=>bytes[i]+bytes[i+1]*256+bytes[i+2]*65536;
+      extended={icc:bytes[start]===32,width:u24(start+4)+1,height:u24(start+7)+1};
+    }else if(matches(bytes,position,"ICCP")){
+      requireInput(extended?.icc&&!icc&&size>=128&&size<=65536&&
+        v.getUint32(start)===size&&matches(bytes,start+36,"acsp"));
+      icc=true;
+    }else if(matches(bytes,position,"VP8 ")){
+      requireInput(size>10&&(bytes[start]&1)===0&&bytes[start+3]===0x9d&&bytes[start+4]===1&&bytes[start+5]===0x2a);
+      frame={width:v.getUint16(start+6,true)&0x3fff,height:v.getUint16(start+8,true)&0x3fff};
+    }else if(matches(bytes,position,"VP8L")){
+      requireInput(size>5&&bytes[start]===0x2f);
+      const bits=v.getUint32(start+1,true);
+      requireInput((bits>>>29)===0);
+      frame={width:(bits&0x3fff)+1,height:((bits>>>14)&0x3fff)+1};
+    }else throw new Invalid();
+    position=next;
+  }
+  requireInput(position===bytes.length&&frame&&frame.width>0&&frame.height>0&&
+    (!extended||(extended.icc===icc&&extended.width===frame.width&&extended.height===frame.height)));
+  return frame;
 }
 async function boundedBody(request){
   requireInput(request.headers.get("Content-Type")==="application/octet-stream"&&request.body);

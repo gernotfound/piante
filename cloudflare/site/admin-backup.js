@@ -1,3 +1,4 @@
+import {createPhotoBackup,validatePhotoBackupStart} from "./photo-backup-format.js";
 // Keep the private file in memory only, with a short-lived URL for browsers
 // that require a second, explicit click to save an asynchronous download.
 export function bindBackup({button,link,status,api,sessionStamp,isCurrent,isBusy}) {
@@ -35,29 +36,23 @@ export function bindBackup({button,link,status,api,sessionStamp,isCurrent,isBusy
     const ticket = ++sequence, stamp = sessionStamp();
     status.textContent = "Preparazione del backup…";
     try {
-      const file = await api("/api/v1/admin/backup",{method:"POST",redirect:"error"});
-      if(!available(ticket,stamp)) return;
-      if(file?.format !== "piantee-logical-backup-v1" ||
-          typeof file.payload !== "string" || file.payload.length > 1_000_000 ||
-          !/^[a-f0-9]{64}$/.test(file.sha256??"")) throw Error("invalid_backup");
-      const bytes = new TextEncoder().encode(file.payload);
-      if(bytes.length > 1_000_000) throw Error("invalid_backup");
-      const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),
-        b => b.toString(16).padStart(2,"0")).join("");
-      if(hash !== file.sha256) throw Error("invalid_backup");
-      const snapshot = JSON.parse(file.payload);
-      const time = snapshot?.capturedAt;
-      if(typeof time !== "string" || !Number.isFinite(Date.parse(time)) ||
-          new Date(time).toISOString() !== time || snapshot.sessionsIncluded !== false ||
-          !Array.isArray(snapshot.tables) || snapshot.tables.length !== 17 ||
-          new Set(snapshot.tables.map(t=>t.name)).size !== 17 ||
-          snapshot.tables.some(t => ["owner_sessions", "recovery_write_grant"].includes(t.name) || !Array.isArray(t.rows) ||
-            !Number.isSafeInteger(t.count) || t.count !== t.rows.length))
-        throw Error("invalid_backup");
-      if(!available(ticket,stamp)) return;
-      activeUrl = URL.createObjectURL(new Blob([JSON.stringify(file)],{type:"application/json"}));
-      link.href = activeUrl;
-      link.download = "piantee-backup-"+time.replace(/[:.]/g,"-")+".json";
+      const base="/api/v1/admin/photo-backup/";
+      const start=await api(base+"start",{method:"POST",redirect:"error"});
+      if(!available(ticket,stamp))return;
+      const snapshot=await validatePhotoBackupStart(start);
+      const post=(action,body)=>api(base+action,{method:"POST",redirect:"error",
+        headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+      const file=await createPhotoBackup(start,{
+        readPage:data=>post("page",data),readPart:data=>post("part",data),
+        isCurrent:()=>available(ticket,stamp),
+        onProgress:(done,total)=>{
+          if(available(ticket,stamp)&&total>0)status.textContent="Verifica foto: "+Math.floor(done*100/total)+"%";
+        }
+      });
+      if(!available(ticket,stamp))return;
+      activeUrl=URL.createObjectURL(file);
+      link.href=activeUrl;
+      link.download="piantee-backup-"+snapshot.capturedAt.replace(/[:.]/g,"-")+".piantee";
       link.dataset.session = String(stamp);
       link.hidden = false;
       status.textContent = "Backup preparato e impronta verificata. Controlla che il download sia completato; se necessario premi Salva il file.";
@@ -70,7 +65,9 @@ export function bindBackup({button,link,status,api,sessionStamp,isCurrent,isBusy
       if(!available(ticket,stamp)) return;
       status.textContent = error.message === "backup_too_large"
         ? "Il database supera il limite del backup da browser. Non è stato scaricato un file parziale: usa la procedura di esportazione completa."
-        : "Impossibile preparare un backup verificato. Nessun file incompleto è stato scaricato. Riprova.";
+         : error.message==="photo_backup_snapshot_changed"
+          ? "Le fotografie sono cambiate durante il backup. Nessun file incompleto è stato scaricato. Riprova."
+          : "Impossibile preparare un backup verificato. Nessun file incompleto è stato scaricato. Riprova.";
     } finally {
       if(ticket === sequence) {
         pending = false;

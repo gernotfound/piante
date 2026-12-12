@@ -59,7 +59,7 @@ async function render(decoded,profile) {
   canvas.width=width;
   canvas.height=height;
   try {
-    const context=canvas.getContext("2d",{alpha:false});
+    const context=canvas.getContext("2d",{alpha:false,colorSpace:"srgb"});
     if (!context) throw new Error("photo_canvas_unavailable");
     context.fillStyle="#ffffff";
     context.fillRect(0,0,width,height);

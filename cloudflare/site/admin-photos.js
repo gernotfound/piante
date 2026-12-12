@@ -145,10 +145,10 @@ export function renderPhotos({details,specimen,api,runPhotoWrite,isBusy,sessionS
         await runPhotoWrite(form,async()=>{
           const source=await api(path+"/"+row.id+"/image",undefined,"blob");
           const original={blob:source,width:row.width,height:row.height};
-          let reduced=await prepareArchivePhoto(source);
-          // If the original is already within archive limits, do not introduce
-          // an artificial quality loss or replace it with a larger recompression.
-          if(Math.max(row.width,row.height)<=PHOTO_PROFILES.archive.maxEdge&&source.size<=PHOTO_PROFILES.archive.maxBytes&&source.size<=reduced.blob.size)reduced=original;
+          // If already small, keep the exact image rather than re-encoding
+          // needlessly or risking a larger archive. The thumbnail is removed.
+          const reduced=Math.max(row.width,row.height)<=PHOTO_PROFILES.archive.maxEdge&&source.size<=PHOTO_PROFILES.archive.maxBytes
+            ?original:await prepareArchivePhoto(source);
           const hash=await photoDigest(await reduced.blob.arrayBuffer());
           const body=photoUploadBody({version:row.version},reduced.blob);
           const saved=await api(path+"/"+row.id+"/archive",{method:"POST",headers:{"Content-Type":"application/octet-stream"},body});
@@ -187,6 +187,7 @@ export function renderPhotos({details,specimen,api,runPhotoWrite,isBusy,sessionS
     try{
       const list=await api(path+(!reset&&cursor?"?after="+encodeURIComponent(cursor):""));
       if(!valid(stamp)||token!==generation)return;
+      if(isBusy()){if(!keepStatus)status.textContent="Aggiorna le foto al termine del salvataggio.";return;}
       if(list?.cover!==null)checkMeta(list?.cover,specimen.id,"cover");
       if(!Array.isArray(list?.archive)||list.archive.length>20||
         (list.nextCursor!==null&&list.nextCursor!==list.archive.at(-1)?.id)||

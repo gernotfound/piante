@@ -152,6 +152,14 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     $("new-specimen-cultivar").disabled = locked || !cultivarReady;
     $("new-specimen-lot").disabled = locked || !lotReady;
     $("specimen-save").disabled = writing || isLoggingOut() || !ready || Boolean(pendingPhoto);
+    // A confirmed plant cannot be edited or submitted again while its photo
+    // remains pending. Retry only the original photo UUID.
+    for(const id of ["new-specimen-taxon","new-specimen-quantity","new-specimen-label","new-specimen-location","new-specimen-notes"])
+      $(id).disabled=writing||isLoggingOut()||Boolean(pendingPhoto);
+    if(pendingPhoto){
+      $("new-specimen-cultivar").disabled=true;
+      $("new-specimen-lot").disabled=true;
+    }
     $("new-specimen-photo").disabled=writing||isLoggingOut()||Boolean(pendingPhoto);
     $("new-specimen-photo-date").disabled=writing||isLoggingOut()||Boolean(pendingPhoto);
     $("new-specimen-photo-note").disabled=writing||isLoggingOut()||Boolean(pendingPhoto);

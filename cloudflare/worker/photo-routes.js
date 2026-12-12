@@ -133,7 +133,17 @@ async function backupRoute(request,db,url,recheck){
     let result;
     if(action==="start"){
       // No request body or caller-supplied schema configuration.
-      if(request.body)throw new Invalid();
+      // workerd may expose an empty stream for a bodyless POST.
+      if(request.body){
+        const reader=request.body.getReader();
+        try{
+          while(true){
+            const {done,value}=await reader.read();
+            if(done)break;
+            if(value.byteLength){await reader.cancel();throw new Invalid();}
+          }
+        }finally{reader.releaseLock();}
+      }
       result=await readPhotoBackupStart(db);
     }else{
       const data=await parseBody(request);

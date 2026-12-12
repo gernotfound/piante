@@ -388,6 +388,7 @@ function sessionExpired() {
 
 async function api(path, options, responseType="json") {
   const sessionAtRequest = sessionRevision;
+  const photoRequest=path.startsWith("/api/v1/admin/photo-backup/")||/^\/api\/v1\/admin\/specimens\/[^/]+\/photos(?:[/?]|$)/.test(path);
   const response = await fetch(path, { ...options, credentials: "same-origin",
     cache: "no-store", headers: { Accept: "application/json", ...(options?.headers || {}) } });
   if (!response.ok) {
@@ -413,7 +414,6 @@ async function api(path, options, responseType="json") {
       }
       throw new Error(authenticated && sessionAtRequest !== sessionRevision ? "request_forbidden" : "access_denied");
     }
-    const photoRequest=path.startsWith("/api/v1/admin/photo-backup/")||/^\/api\/v1\/admin\/specimens\/[^/]+\/photos(?:[/?]|$)/.test(path);
     if(photoRequest){
       if(response.status===404)throw new Error("not_found");
       if(response.status===409){
@@ -426,11 +426,13 @@ async function api(path, options, responseType="json") {
     if (response.status === 400) throw new Error("invalid_request");
     throw new Error("server_unavailable");
   }
+  let result;
   if(responseType==="blob"){
     if(response.headers.get("content-type")!=="image/webp")throw new Error("invalid_response");
-    return response.blob();
-  }
-  return response.json();
+    result=await response.blob();
+  }else result=await response.json();
+  if(photoRequest&&(!authenticated||loggingOut||sessionAtRequest!==sessionRevision))throw new Error("access_denied");
+  return result;
 }
 
 $("reauth-check").addEventListener("click", async () => {
