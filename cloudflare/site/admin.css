@@ -27,10 +27,41 @@
 }
 .admin-status { color: #476653; line-height: 1.5; margin: 12px 0 18px; font-size: .91rem; }
 .admin-status:empty { display: none; }
-#admin-guest, #admin-reauth {
-  background: white; border: 1px solid #d5dfd1; border-radius: 20px; padding: clamp(22px, 4vw, 36px);
-  max-width: 760px;
+/* Access screens have no workspace navigation or reserved mobile navigation space. */
+.admin-shell[data-access-view="checking"], .admin-shell[data-access-view="guest"] {
+  display: grid; align-content: center;
+  min-height: calc(100vh - 67px); min-height: calc(100svh - 67px);
+  padding-block: clamp(24px, 6vw, 64px) max(32px, env(safe-area-inset-bottom, 0px));
 }
+[data-access-view="checking"] .admin-access-panel,
+[data-access-view="guest"] .admin-access-panel {
+  width: 100%; max-width: 460px; margin-inline: auto; min-width: 0;
+  background: white; border: 1px solid #d5dfd1; border-radius: 24px;
+  padding: clamp(24px, 5vw, 40px);
+  box-shadow: 0 16px 48px rgba(23, 59, 45, .08);
+}
+.admin-login-heading .eyebrow { margin-bottom: 12px; }
+.admin-login-heading h1 { font-size: clamp(1.9rem, 5vw, 2.5rem); }
+.admin-login-description { color: #486452; line-height: 1.6; margin: 14px 0 24px; }
+[data-access-view="checking"] #auth-status, [data-access-view="guest"] #auth-status {
+  margin: 0 0 20px; padding-top: 18px; border-top: 1px solid var(--sage);
+  font-size: .95rem;
+}
+#admin-guest { display: grid; gap: 12px; }
+.admin-login-action {
+  display: flex; align-items: center; justify-content: center;
+  width: 100%; min-height: 50px; text-decoration: none; font-size: 1rem;
+}
+.admin-shell[data-access-view="recovery"] { padding-bottom: max(32px, env(safe-area-inset-bottom, 0px)); }
+[data-access-view="recovery"] .admin-access-panel, #admin-reauth {
+  width: 100%; max-width: 640px; margin-inline: auto;
+}
+#admin-reauth {
+  background: white; border: 1px solid #d5dfd1; border-radius: 20px; padding: clamp(22px, 4vw, 36px);
+}
+#admin-reauth p { line-height: 1.6; }
+.admin-reauth-actions .button { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; max-width: 100%; }
+
 .admin-reauth-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-block: 18px; }
 #admin-owner { min-width: 0; }
 .admin-workspace { min-width: 0; }

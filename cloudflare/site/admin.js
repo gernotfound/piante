@@ -11,6 +11,7 @@ import { renderCultivationEvents,renderBulkEvents } from "./admin-events.js";
 const $ = id => document.getElementById(id);
 const status = $("auth-status"), guest = $("admin-guest"), owner = $("admin-owner");
 const recovery = $("admin-reauth"), reauthStatus = $("reauth-status");
+const accessRetry = $("access-retry");
 let authenticated = false, sessionRevision = 0;
 const list = $("admin-list"), listStatus = $("admin-list-status");
 const details = $("admin-detail"), detailFields = $("admin-detail-fields");
@@ -375,15 +376,24 @@ for (const link of document.querySelectorAll('.admin-site-header a[href="/"]')) 
   });
 }
 
+function renderAccessView(view) {
+  $("admin-content").dataset.accessView = view;
+  $("admin-heading").hidden = view !== "owner";
+  $("admin-login-heading").hidden = view !== "checking" && view !== "guest";
+  guest.hidden = view !== "guest";
+  recovery.hidden = view !== "recovery";
+  owner.hidden = view !== "owner";
+  accessRetry.hidden = true;
+}
+
 function sessionExpired() {
   sessionRevision++;
   cancelBackup();
   authenticated = false;
-  owner.hidden = true;
-  guest.hidden = true;
-  recovery.hidden = false;
+  renderAccessView("recovery");
   reauthStatus.textContent = "";
   status.textContent = "Sessione scaduta: accesso sospeso. I campi compilati restano in questa scheda.";
+  $("reauth-title").focus();
 }
 
 async function api(path, options, responseType="json") {
@@ -444,9 +454,9 @@ $("reauth-check").addEventListener("click", async () => {
     if (session?.authenticated !== true) throw new Error("invalid_session");
     sessionRevision++;
     authenticated = true;
-    recovery.hidden = true;
-    owner.hidden = false;
+    renderAccessView("owner");
     status.textContent = "Accesso ripristinato. Controlla la bozza prima di riprovare il salvataggio.";
+    $("workspace-title").focus();
   } catch (error) {
     reauthStatus.textContent = error.message === "access_denied"
       ? "La nuova sessione non è ancora attiva. Completa il login nell'altra scheda."
@@ -655,19 +665,18 @@ $("logout").addEventListener("click", async () => {
     const data = await api("/api/auth/logout", { method: "POST" });
     // The Worker confirms revocation before clearing the cookie.
     authenticated = false;
-    owner.hidden = true;
-    recovery.hidden = true;
+    renderAccessView("checking");
     const destination = new URL(data.logoutUrl);
     if (destination.protocol !== "https:" || !destination.hostname.endsWith(".kinde.com") ||
         destination.pathname !== "/logout" || destination.searchParams.get("redirect") !== location.origin + "/") {
       throw new Error("invalid_logout");
     }
-    status.textContent = "Sessione Piantee terminata. Completamento dell'uscita da Kinde…";
+    status.textContent = "Sessione Piantee terminata. Completamento della disconnessione…";
     window.location.assign(destination.href);
   } catch {
     if (!authenticated) {
-      guest.hidden = false;
-      status.textContent = "Sessione Piantee terminata; uscita da Kinde non confermata. Chiudi la scheda Kinde, se aperta.";
+      renderAccessView("guest");
+      status.textContent = "Sessione Piantee terminata; uscita dal servizio di accesso non confermata.";
       return;
     }
     // A lost response may follow a successful cookie deletion: read back local
@@ -682,32 +691,44 @@ $("logout").addEventListener("click", async () => {
       status.textContent = "Non è stato possibile disconnettersi. Riprova.";
     } catch (error) {
       authenticated = false;
-      owner.hidden = true;
-      recovery.hidden = true;
-      guest.hidden = false;
+      renderAccessView("guest");
       status.textContent = error.message === "access_denied" ?
-        "Sessione Piantee terminata; uscita da Kinde non confermata." :
+        "Sessione Piantee terminata; uscita dal servizio di accesso non confermata." :
         "Esito della disconnessione incerto. Riapri il gestionale per verificare l'accesso.";
     }
   }
 });
 
-(async () => {
-  const callbackFailed = new URLSearchParams(location.search).get("auth") === "failed";
+async function verifyInitialAccess(callbackFailed = false, fromRetry = false) {
+  renderAccessView("checking");
+  status.textContent = "Verifica accesso…";
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
   try {
-    const session = await api("/api/v1/admin/session");
+    const session = await api("/api/v1/admin/session", { signal: controller.signal });
     if (session?.authenticated !== true) throw new Error("invalid_session");
-    authenticated = true;
-    owner.hidden = false;
-    status.textContent = "Accesso verificato.";
-    selectType("specimens");
   } catch (error) {
-    guest.hidden = false;
-    status.textContent = error.message !== "access_denied" ?
-      "Servizio di accesso non disponibile." : callbackFailed ?
-      "Accesso non completato. Riprova con Kinde." : "Accedi per gestire le tue piante.";
+    renderAccessView("guest");
+    const unavailable = error.message !== "access_denied";
+    status.textContent = unavailable ?
+      "Non è stato possibile verificare l’accesso. Riprova." : callbackFailed ?
+      "Accesso non completato. Riprova." : "Accesso riservato all’amministratore.";
+    accessRetry.hidden = !unavailable;
+    if (fromRetry) (unavailable ? accessRetry : $("login-link")).focus();
+    return;
+  } finally {
+    clearTimeout(timeout);
   }
-  if (callbackFailed) history.replaceState(null, "", "/admin.html");
-})();
+  authenticated = true;
+  renderAccessView("owner");
+  status.textContent = "Accesso verificato.";
+  if (fromRetry) $("workspace-title").focus();
+  selectType("specimens");
+}
+
+accessRetry.addEventListener("click", () => verifyInitialAccess(false, true));
+const callbackFailed = new URLSearchParams(location.search).get("auth") === "failed";
+if (callbackFailed) history.replaceState(null, "", "/admin.html");
+verifyInitialAccess(callbackFailed);
 
 

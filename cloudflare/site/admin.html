@@ -25,22 +25,30 @@
       </nav>
     </div>
   </header>
-  <main id="admin-content" class="container admin-shell">
-    <div class="admin-heading">
+  <main id="admin-content" class="container admin-shell" data-access-view="checking">
+    <div class="admin-heading" id="admin-heading" hidden>
       <div>
         <p class="eyebrow">Piantee / Spazio di lavoro</p>
-        <h1>Il tuo vivaio</h1>
+        <h1 id="workspace-title" tabindex="-1">Il tuo vivaio</h1>
         <p class="admin-heading-subtitle">Un unico spazio per seguire le piante, organizzare le specie e registrare le semine.</p>
       </div>
       <span class="admin-heading-mark" aria-hidden="true">GESTIONALE</span>
     </div>
-    <p id="auth-status" class="admin-status" role="status" aria-live="polite">Verifica accesso…</p>
-    <section id="admin-guest" hidden aria-label="Accedi">
-      <p>Questa area è riservata all'unico amministratore.</p>
-      <a class="button button-primary" href="/api/auth/login">Accedi con Kinde</a>
-    </section>
+    <div class="admin-access-panel">
+      <div id="admin-login-heading" class="admin-login-heading">
+        <p class="eyebrow">Area riservata</p>
+        <h1 id="login-title" tabindex="-1">Accedi al gestionale</h1>
+        <p class="admin-login-description">Le tue piante, le specie e le semine in un unico spazio.</p>
+      </div>
+      <p id="auth-status" class="admin-status" role="status" aria-live="polite">Verifica accesso…</p>
+      <section id="admin-guest" hidden aria-label="Accesso al gestionale">
+        <a id="login-link" class="button button-primary admin-login-action" href="/api/auth/login">Accedi</a>
+        <button id="access-retry" type="button" class="button button-secondary admin-login-action" hidden>Verifica di nuovo</button>
+      </section>
+      <noscript><p>Per utilizzare il gestionale, abilita JavaScript nel browser.</p></noscript>
+    </div>
     <section id="admin-reauth" hidden aria-labelledby="reauth-title">
-      <h2 id="reauth-title">Sessione scaduta</h2>
+      <h1 id="reauth-title" tabindex="-1">Sessione scaduta</h1>
       <p>Le modifiche non salvate restano in questa scheda. Apri un nuovo accesso in un'altra scheda, poi torna qui per verificare la sessione. Non ricaricare la pagina.</p>
       <div class="admin-reauth-actions">
         <a class="button button-primary" href="/api/auth/login" target="_blank" rel="noopener noreferrer">Accedi in un'altra scheda</a>
