@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {setup,seed} from "./support.js";
-import {readPhotoBackupPart,PHOTO_BACKUP_PART_BYTES} from "../../cloudflare/worker/photo-backup-parts.js";
+import {readPhotoBackupPart,readPhotoBackupPage,PHOTO_BACKUP_PART_BYTES} from "../../cloudflare/worker/photo-backup-parts.js";
 
 const migration=readFileSync(new URL("../../cloudflare/schema-candidates/0011_specimen_photos.sql",import.meta.url),"utf8");
 const id="30000000-0000-4000-8000-000000000001";
@@ -25,6 +25,15 @@ test("native D1: candidate photo migration, bounded BLOB backup and revision inv
   const args=[id,digest,image.buffer,digest,thumbnail.buffer,image.byteLength+thumbnail.byteLength];
   await assert.rejects(rawDb.prepare(insert).bind(...args).run(),/Recovery write grant required/);
   assert.equal((await db.prepare(insert).bind(...args).run()).success,true);
+  const page=await readPhotoBackupPage(db,{revision:1});
+  assert.equal(page.items.length,1);
+  assert.equal(page.items[0].image_bytes,image.byteLength);
+  assert.equal(page.items[0].thumb_bytes,thumbnail.byteLength);
+  assert.equal(page.items[0].byte_count,page.bytesUsed);
+  assert.equal(page.nextCursor,null);
+  assert.equal(Object.hasOwn(page.items[0],"image"),false);
+  assert.deepEqual((await readPhotoBackupPage(db,{revision:1,after:id})).items,[]);
+  await assert.rejects(readPhotoBackupPage(db,{revision:0}),/photo_backup_snapshot_changed/);
   const params={id,version:1,revision:1,variant:"image",offset:0};
   const first=await readPhotoBackupPart(db,params);
   assert.equal(first.data,"2A".repeat(PHOTO_BACKUP_PART_BYTES));
@@ -37,6 +46,7 @@ test("native D1: candidate photo migration, bounded BLOB backup and revision inv
   await assert.rejects(readPhotoBackupPart(db,{...params,offset:PHOTO_BACKUP_PART_BYTES*2}),/photo_backup_snapshot_changed/);
   await db.prepare("UPDATE specimen_photos SET version=2,is_public=1 WHERE id=? AND version=1").bind(id).run();
   await assert.rejects(readPhotoBackupPart(db,params),/photo_backup_snapshot_changed/);
+  await assert.rejects(readPhotoBackupPage(db,{revision:1}),/photo_backup_snapshot_changed/);
   assert.equal((await db.prepare("SELECT count(*) n FROM public_specimen_photos").first()).n,1);
   await db.prepare("DELETE FROM public_listings WHERE specimen_id='plant-1'").run();
   assert.equal((await db.prepare("SELECT count(*) n FROM public_specimen_photos").first()).n,0);
