@@ -1,0 +1,104 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {setup,seed,ownerSessionCookie} from "./support.js";
+import {applyPhotoCandidate} from "./photo-candidate-fixture.js";
+import {photoUploadBody} from "../../cloudflare/site/photo-upload-format.js";
+import {createPhotoBackup,inspectPhotoBackup} from "../../cloudflare/site/photo-backup-format.js";
+
+// Synthetic solid-color WebP, generated from 64x48, 32x24 and 16x12 canvases.
+const cover=Buffer.from("UklGRkoAAABXRUJQVlA4ID4AAAAwAwCdASpAADAAPjEYi0QiIaERVAAgAwSzgAAK0iPrHmywAP74I2/9VHam5H//7Gb//ozf/9Gb+t64+AAAAA==","base64");
+const thumb=Buffer.from("UklGRkYAAABXRUJQVlA4IDoAAADQAgCdASogABgAPjEYikOiIaEUBAAgAwSygAAhPHIAAP74I2/9VHam5H//7Gb//ozf/9Gb+t64+AAA","base64");
+const archive=Buffer.from("UklGRjgAAABXRUJQVlA4ICwAAACQAQCdASoQAAwAAMASJaACdLoAA5gA/vp5X9eepji//fAn/vAn/vAn+2wAAA==","base64");
+const webp=bytes=>new Blob([bytes],{type:"image/webp"});
+const origin="https://piantee.example.test";
+const root="/api/v1/admin/specimens/plant-1/photos";
+const privateRoot="/api/v1/admin/specimens/plant-2/photos";
+const id="30000000-0000-4000-8000-000000000001";
+const id2="30000000-0000-4000-8000-000000000002";
+const id3="30000000-0000-4000-8000-000000000003";
+const publicPath=(version,variant="image")=>"/api/v1/catalog/photos/"+id+"/"+version+"/"+variant;
+async function setupPhoto(t){
+  const {worker,db,rawDb}=await setup(t,{owner:true});
+  await seed(db);await applyPhotoCandidate(rawDb);
+  const cookie=await ownerSessionCookie(db);
+  const call=(path,{method="GET",body,auth=true,site=origin,contentType}={})=>worker.dispatchFetch(origin+path,{
+    method,headers:{...(auth?{Cookie:cookie}:{}),...(method==="GET"?{}:{Origin:site}),
+      ...(body?{"Content-Type":contentType??body.type??"application/json"}:{})},...(body?{body}:{}),
+  });
+  return {call,db};
+}
+function createBody(photoId=id,kind="cover",date="2026-12-01"){
+  return photoUploadBody({id:photoId,kind,taken_on:date,note:"Nota privata"},webp(kind==="cover"?cover:archive),kind==="cover"?webp(thumb):null);
+}
+const json=value=>JSON.stringify(value);
+async function body(response,status){
+  assert.equal(response.status,status,await response.clone().text());
+  return response.json();
+}
+
+test("owner photo HTTP: upload, retry, private bytes, explicit consent, withdrawal and atomic archive",async t=>{
+  const {call,db}=await setupPhoto(t);
+  assert.equal((await call(root,{auth:false})).status,403);
+  assert.equal((await call(root,{method:"POST",body:createBody(),auth:false})).status,403);
+  assert.equal((await call(root,{method:"POST",body:createBody(),site:"https://other.example.test"})).status,403);
+  const created=await body(await call(root,{method:"POST",body:createBody()}),201);
+  assert.equal(created.id,id);assert.equal(created.version,1);assert.equal(created.width,64);assert.equal(created.is_public,0);
+  assert.deepEqual(await body(await call(root,{method:"POST",body:createBody()}),201),created);
+  assert.equal((await call(root,{method:"POST",body:createBody(id2)})).status,409);
+  assert.equal((await call(root,{method:"POST",body:createBody(id,"cover","2026-12-02")})).status,409);
+  assert.equal((await call(publicPath(1),{auth:false})).status,404);
+  assert.equal((await call(root+"/"+id+"/image",{auth:false})).status,403);
+  const own=await call(root+"/"+id+"/image");
+  assert.equal(own.status,200);assert.equal(own.headers.get("content-type"),"image/webp");
+  assert.deepEqual(Buffer.from(await own.arrayBuffer()),cover);
+  assert.equal((await call(root+"/"+id+"/visibility",{method:"PUT",body:json({version:1,is_public:true}),contentType:"application/json"})).status,200);
+  const published=await call(publicPath(2),{auth:false});
+  assert.equal(published.status,200);assert.equal(published.headers.get("cache-control"),"no-store, max-age=0");
+  assert.deepEqual(Buffer.from(await published.arrayBuffer()),cover);
+  assert.deepEqual(Buffer.from(await (await call(publicPath(2,"thumbnail"),{auth:false})).arrayBuffer()),thumb);
+  assert.equal((await call(publicPath(1),{auth:false})).status,404);
+  const privateCover=await body(await call(privateRoot,{method:"POST",body:createBody(id2)}),201);
+  assert.equal(privateCover.is_public,0);
+  const denied=await body(await call(privateRoot+"/"+id2+"/visibility",{method:"PUT",body:json({version:1,is_public:true}),contentType:"application/json"}),409);
+  assert.equal(denied.error.code,"specimen_not_published");
+  // Retiring a listing through the actual owner endpoint revokes photo consent.
+  const specimen=await db.prepare("SELECT version FROM specimens WHERE id='plant-1'").first();
+  assert.equal((await call("/api/v1/admin/specimens/plant-1/publication",{method:"DELETE",body:json({version:specimen.version}),contentType:"application/json"})).status,200);
+  assert.equal((await call(publicPath(2),{auth:false})).status,404);
+  const withdrawn=await body(await call(root+"/"+id),200);
+  assert.equal(withdrawn.version,3);assert.equal(withdrawn.is_public,0);
+  const archivedBody=photoUploadBody({version:3},webp(archive));
+  const result=await body(await call(root+"/"+id+"/archive",{method:"POST",body:archivedBody}),200);
+  assert.equal(result.kind,"archive");assert.equal(result.version,4);assert.equal(result.is_public,0);assert.equal(result.thumb_bytes,null);
+  assert.deepEqual(await body(await call(root+"/"+id+"/archive",{method:"POST",body:archivedBody}),200),result);
+  assert.equal((await call(publicPath(4),{auth:false})).status,404);
+  assert.equal((await call(root+"/"+id+"/thumbnail")).status,404);
+  assert.equal((await call(root+"/"+id+"/visibility",{method:"PUT",body:json({version:4,is_public:true}),contentType:"application/json"})).status,409);
+  assert.equal((await call(root,{method:"POST",body:createBody(id3)})).status,201);
+  const list=await body(await call(root),200);
+  assert.equal(list.cover.id,id3);assert.equal(list.archive[0].id,id);assert.equal(list.budget.photo_count,3);
+  assert.equal(list.budget.bytes_used,cover.length*2+thumb.length*2+archive.length);
+});
+
+test("photo HTTP: reject malformed bytes, bounded backup owner and archive chronology",async t=>{
+  const {call}=await setupPhoto(t);
+  const invalid=photoUploadBody({id,kind:"archive"},webp(Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>")));
+  assert.equal((await call(root,{method:"POST",body:invalid})).status,400);
+  const trailing=photoUploadBody({id,kind:"archive"},webp(Buffer.concat([archive,Buffer.from([1])])));
+  assert.equal((await call(root,{method:"POST",body:trailing})).status,400);
+  assert.equal((await call(root,{method:"POST",body:createBody(id,"archive","2026-12-01")})).status,201);
+  assert.equal((await call(root,{method:"POST",body:createBody(id2,"archive","2026-12-03")})).status,201);
+  assert.equal((await call(root,{method:"POST",body:createBody(id3,"archive","2026-11-28")})).status,201);
+  const list=await body(await call(root),200);
+  assert.deepEqual(list.archive.map(p=>p.id),[id2,id,id3]);
+  const after=await body(await call(root+"?after="+id2),200);
+  assert.deepEqual(after.archive.map(p=>p.id),[id,id3]);
+  const backupPath="/api/v1/admin/photo-backup/";
+  assert.equal((await call(backupPath+"start",{method:"POST",auth:false})).status,403);
+  const start=await body(await call(backupPath+"start",{method:"POST"}),200);
+  const request=async (action,data)=>body(await call(backupPath+action,{method:"POST",body:json(data),contentType:"application/json"}),200);
+  const blob=await createPhotoBackup(start,{readPage:data=>request("page",data),readPart:data=>request("part",data)});
+  const restored=await inspectPhotoBackup(blob);
+  assert.equal(restored.manifest.photos.length,3);
+  for await(const p of restored.readPhotos())assert.deepEqual(Buffer.from(p.image),archive);
+});

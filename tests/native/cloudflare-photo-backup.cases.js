@@ -1,24 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
+import {applyPhotoCandidate} from "./photo-candidate-fixture.js";
 import {setup,seed} from "./support.js";
 import {readPhotoBackupPart,readPhotoBackupPage,PHOTO_BACKUP_PART_BYTES} from "../../cloudflare/worker/photo-backup-parts.js";
 
 import {readPhotoBackupStart} from "../../cloudflare/worker/photo-backup-snapshot.js";
 
-const migration=readFileSync(new URL("../../cloudflare/schema-candidates/0011_specimen_photos.sql",import.meta.url),"utf8");
 const id="30000000-0000-4000-8000-000000000001";
 const digest="a".repeat(64);
 
 test("native D1: candidate photo migration, bounded BLOB backup and revision invalidation",async t=>{
   const {db,rawDb}=await setup(t);
   await seed(db);
-  const statements=migration.split(/\r?\n/).filter(line=>!line.trimStart().startsWith("--")).join("\n")
-    .split(/(?=^(?:CREATE (?:TABLE|(?:UNIQUE )?INDEX|TRIGGER|VIEW)|INSERT INTO)\b)/gm)
-    .map(x=>x.trim()).filter(Boolean);
-  assert.ok(statements.every(x=>x.endsWith(";")));
-  const applied=await rawDb.batch(statements.map(x=>rawDb.prepare(x.replace(/\r?\n/g," "))));
-  assert.ok(applied.every(x=>x.success));
+  await applyPhotoCandidate(rawDb);
   const image=new Uint8Array(PHOTO_BACKUP_PART_BYTES+17).fill(42);
   const thumbnail=new Uint8Array(100).fill(17);
   const insert=`INSERT INTO specimen_photos

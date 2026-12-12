@@ -97,12 +97,18 @@ async function listPhotos(db,specimen,url){
   const result=await db.readBatch([
     db.prepare("SELECT id FROM specimens WHERE id=?").bind(specimen),
     db.prepare("SELECT "+META+" FROM specimen_photos WHERE specimen_id=? AND kind='cover'").bind(specimen),
-    db.prepare("SELECT "+META+" FROM specimen_photos WHERE specimen_id=? AND kind='archive' AND id>? ORDER BY id LIMIT 21").bind(specimen,params.after??""),
-    db.prepare("SELECT bytes_used,photo_count,revision FROM specimen_photo_budget WHERE id=1")
+    db.prepare("SELECT "+META+` FROM specimen_photos WHERE specimen_id=? AND kind='archive' AND
+      (? IS NULL OR (coalesce(taken_on,substr(created_at,1,10)),created_at,id) <
+        (SELECT coalesce(taken_on,substr(created_at,1,10)),created_at,id FROM specimen_photos WHERE specimen_id=? AND id=? AND kind='archive'))
+      ORDER BY coalesce(taken_on,substr(created_at,1,10)) DESC,created_at DESC,id DESC LIMIT 21`)
+      .bind(specimen,params.after??null,specimen,params.after??null),
+    db.prepare("SELECT bytes_used,photo_count,revision FROM specimen_photo_budget WHERE id=1"),
+    db.prepare("SELECT id FROM specimen_photos WHERE specimen_id=? AND id=? AND kind='archive'").bind(specimen,params.after??null)
   ]);
-  if(!Array.isArray(result)||result.length!==4||result.some(r=>r?.success!==true||!Array.isArray(r.results)))throw Error("photo_list_unconfirmed");
+  if(!Array.isArray(result)||result.length!==5||result.some(r=>r?.success!==true||!Array.isArray(r.results)))throw Error("photo_list_unconfirmed");
   if(result[0].results.length!==1)throw new NotFound();
   if(result[1].results.length>1||result[3].results.length!==1||result[2].results.length>21)throw Error("photo_list_unconfirmed");
+  if(params.after!==undefined&&result[4].results.length!==1)throw new Invalid();
   const archive=result[2].results.slice(0,20);
   return respond({cover:result[1].results[0]??null,archive,nextCursor:result[2].results.length>20?archive.at(-1).id:null,budget:result[3].results[0]});
 }

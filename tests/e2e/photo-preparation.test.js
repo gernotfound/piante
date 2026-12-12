@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {browser,url,registerTestEnvironment} from "./support.js";
+import {webpDimensions} from "../../cloudflare/worker/photo-upload.js";
 
 registerTestEnvironment();
 
@@ -27,7 +28,7 @@ test("preparazione reale nel browser: WebP 4K, miniatura, archivio, input non va
       const archived=await prepareArchivePhoto(cover.blob);
       const details=async photo=>{
         const decoded=await createImageBitmap(photo.blob);
-        const info={width:decoded.width,height:decoded.height,type:photo.blob.type,bytes:photo.blob.size};
+        const info={width:decoded.width,height:decoded.height,type:photo.blob.type,bytes:photo.blob.size,encoded:Array.from(new Uint8Array(await photo.blob.arrayBuffer()))};
         decoded.close();return info;
       };
       let rejected=false;
@@ -40,6 +41,7 @@ test("preparazione reale nel browser: WebP 4K, miniatura, archivio, input non va
       assert.equal(result[name].height,height);
       assert.equal(result[name].type,"image/webp");
       assert.ok(result[name].bytes>0&&result[name].bytes<=max);
+      assert.deepEqual(webpDimensions(Uint8Array.from(result[name].encoded)),{width,height});
     }
     assert.equal(result.rejected,true);
   }finally{await page.close();}
