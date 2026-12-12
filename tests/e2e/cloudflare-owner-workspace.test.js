@@ -442,3 +442,42 @@ test("workspace: associazioni in volo non modificano i controlli durante una scr
     assert.equal(await page.locator("#new-specimen-taxon").isDisabled(),false);
   }finally{releaseTaxa?.();releasePost?.();await page.close();}
 });
+
+
+test("workspace: accesso diretto alle azioni e ai risultati senza intestazioni introduttive",async()=>{
+  const page=await browser.newPage({viewport:{width:1440,height:800}});
+  try {
+    await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
+    await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:[
+      {id:"p1",display_label:"Avocado operativo",taxon_name:"Avocado",code:"ABC234",published_at:null,version:1}
+    ],nextCursor:null})));
+    await page.goto(url+"/admin.html");
+    const row=page.getByRole("button",{name:"Avocado operativo",exact:true});
+    await row.waitFor();
+    assert.equal(await page.locator("#inventory-panel").isVisible(),true);
+    assert.equal(await page.locator("#admin-heading").isVisible(),true);
+    assert.equal(await page.locator("#admin-owner #logout").count(),1);
+    assert.equal(await page.getByText("Piantee / Spazio di lavoro",{exact:true}).count(),0);
+    assert.equal(await page.getByText("Archivio botanico",{exact:true}).count(),0);
+    for(const viewport of [{width:1440,height:800},{width:390,height:844},{width:320,height:740}]){
+      await page.setViewportSize(viewport);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+      for(const selector of ["#inventory-new","#bulk-interventions","#inventory-query","#inventory-filter-apply","#inventory-filter-reset"]){
+        const bounds=await page.locator(selector).boundingBox();
+        assert.ok(bounds && bounds.height>=44 && bounds.y>=0 && bounds.y+bounds.height<=viewport.height,
+          selector+" deve essere subito raggiungibile a "+viewport.width+"px");
+      }
+      const bounds=await row.boundingBox();
+      const nav=await page.locator(".admin-navigation").boundingBox();
+      const bottom=viewport.width<1000?nav.y:viewport.height;
+      if(viewport.width>=390)assert.ok(bounds && bounds.y+bounds.height<=bottom,
+        "La prima pianta deve essere visibile sopra la navigazione a "+viewport.width+"px");
+    }
+    await page.locator("#inventory-query").fill("Avocado");
+    await page.locator("#inventory-advanced summary").click();
+    await page.locator("#filter-min-height").fill("20");
+    await page.locator("#inventory-advanced summary").click();
+    assert.equal(await page.locator("#filter-min-height").inputValue(),"20");
+    assert.equal(await page.locator("#inventory-query").inputValue(),"Avocado");
+  }finally{await page.close();}
+});
