@@ -29,6 +29,8 @@ function normalizeCold(value) {
 }
 const clearFilters = document.getElementById("clear-filters");
 const categoryHint = document.getElementById("category-hint");
+const advancedFilters = document.getElementById("advanced-filters");
+const ADVANCED_KEYS = ["category", "pollination", "cold_at_c", "harvest_month", "pot_suitability"];
 
 const state = {
   loading: false, items: [], nextCursor: null, hasLoaded: false,
@@ -57,7 +59,7 @@ function updateUi() {
     Object.values(state.applied).some(Boolean)
       ? "Nessuna pianta corrisponde ai filtri applicati."
       : "Non ci sono ancora piante pubblicate.";
-  else status.textContent = "";
+  else status.textContent = state.items.length === 1 ? "1 pianta mostrata" : state.items.length + " piante mostrate";
 }
 
 async function loadPage() {
@@ -172,6 +174,7 @@ function filtersFromUrl() {
 
 function applyUrlFilters() {
   const {filters,problem}=filtersFromUrl();
+  if (problem || ADVANCED_KEYS.some(key => filters[key])) advancedFilters.open = true;
   applyFilters(filters,{syncControls:true,urlProblem:problem});
 }
 
@@ -288,6 +291,9 @@ retryButton.addEventListener("click", () => {
   else loadPage();
 });
 searchQuery.addEventListener("input",()=>searchQuery.setCustomValidity(""));
+filterForm.addEventListener("invalid", event => {
+  if (advancedFilters.contains(event.target)) advancedFilters.open = true;
+}, true);
 filterForm.addEventListener("submit", event => {
   event.preventDefault();
   const term=searchQuery.value.trim();
@@ -316,5 +322,6 @@ dialog.addEventListener("close", () => {
   dialogBody.replaceChildren();
 });
 
+advancedFilters.open = window.matchMedia("(min-width: 1000px)").matches;
 applyUrlFilters();
 loadCategories();

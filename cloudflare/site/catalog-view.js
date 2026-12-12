@@ -22,6 +22,7 @@ function plantImage(record) {
   const wrapper = node("div", "plant-image");
   const imageUrl = httpsImageUrl(record.photo_url);
   if (!imageUrl) {
+    wrapper.classList.add("is-placeholder");
     wrapper.textContent = "Fotografia non disponibile";
     return wrapper;
   }
@@ -31,6 +32,7 @@ function plantImage(record) {
   image.decoding = "async";
   image.referrerPolicy = "no-referrer";
   image.addEventListener("error", () => {
+    wrapper.classList.add("is-placeholder");
     wrapper.replaceChildren(node("span", "", "Fotografia non disponibile"));
   }, { once: true });
   image.src = imageUrl;
@@ -54,11 +56,11 @@ function plantCard(record, onDetails) {
   const article = node("article", "plant-card");
   const content = node("div", "plant-content");
   const title = node("h3", "", text(record.taxon_name) || "Nome non disponibile");
+  const category = classLabel(record.catalog_class) || text(record.category);
+  if (category) content.append(node("p", "plant-category", category));
   content.append(title);
   const subtitle = botanicalName(record);
   if (subtitle) content.append(node("p", "plant-subtitle", subtitle));
-  const category = classLabel(record.catalog_class) || text(record.category);
-  if (category) content.append(node("p", "plant-category", category));
   const description = text(record.summary) || text(record.taxon_description);
   if (description) content.append(node("p", "plant-description", description));
   if (text(record.code)) content.append(node("span", "plant-code", "#" + record.code));

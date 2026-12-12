@@ -4,6 +4,11 @@ import { browser, url, specimen, json, registerTestEnvironment } from "./support
 
 registerTestEnvironment();
 
+async function openAdvancedFilters(page) {
+  const panel = page.locator("#advanced-filters");
+  if (!await panel.evaluate(element => element.open)) await panel.locator("summary").click();
+}
+
 test("vetrina mobile e desktop senza overflow; scheda dettaglio e chiusura", async () => {
   const page = await browser.newPage({ viewport: { width: 320, height: 740 } });
   const errors = [];
@@ -150,6 +155,7 @@ test("ricerca e categoria da URL, applicazione esplicita, navigazione Indietro",
     assert.deepEqual(requests[0], { q: "Pianta", category: "Fruttifere" });
 
     await page.locator("#search-query").fill("Altro");
+    await openAdvancedFilters(page);
     await page.locator("#category-filter").selectOption("Ornamentali");
     assert.equal(requests.length, 1, "Modifiche non applicate non devono inviare richieste");
     await page.getByRole("button", { name: "Applica filtri" }).click();
@@ -188,6 +194,7 @@ test("impollinazione dichiarata: URL, bozza filtri, indietro e reset mobile", as
     await page.locator(".plant-card .plant-code").getByText("#A00000").waitFor();
     assert.equal(await page.locator("#pollination-filter").inputValue(), "autofertile");
     assert.equal(requests[0], "autofertile");
+    await openAdvancedFilters(page);
     await page.locator("#pollination-filter").selectOption("incrociata");
     assert.equal(requests.length, 1, "La scelta non applicata non deve avviare richieste");
     await page.getByRole("button", { name: "Applica filtri" }).click();
@@ -320,6 +327,7 @@ test("filtro freddo su mobile: URL, bozza non applicata, Indietro e azzeramento"
     await page.locator(".plant-card .plant-code").getByText("#A00000").waitFor();
     assert.equal(await page.locator("#cold-filter").inputValue(), "-5");
     assert.deepEqual(requests, ["-5"]);
+    await openAdvancedFilters(page);
     await page.locator("#cold-filter").fill("-10");
     assert.equal(requests.length, 1, "Il filtro in bozza non avvia ricerche");
     await page.getByRole("button", { name: "Applica filtri" }).click();
@@ -333,6 +341,7 @@ test("filtro freddo su mobile: URL, bozza non applicata, Indietro e azzeramento"
     assert.equal(await page.locator("#cold-filter").inputValue(), "");
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     // HTML number input accepts exponential notation: do not silently drop it.
+    await openAdvancedFilters(page);
     await page.locator("#cold-filter").fill("1e1");
     await page.getByRole("button", { name: "Applica filtri" }).click();
     await page.waitForURL(href => new URL(href).searchParams.get("cold_at_c") === "10");
@@ -387,6 +396,7 @@ test("filtri botanici combinati, cronologia e dettaglio a 320 pixel",async()=>{
     assert.equal(await page.locator("#harvest-filter").inputValue(),"11");
     assert.equal(await page.locator("#pot-filter").inputValue(),"conditional");
     assert.equal(queries[0].harvest_month,"11");
+    await openAdvancedFilters(page);
     await page.locator("#harvest-filter").selectOption("2");
     assert.equal(queries.length,1);
     await page.locator("#catalog-filters button[type=submit]").click();
@@ -470,6 +480,7 @@ test("catalogo e filtri a sette viewport, dettaglio con tastiera e testo lungo",
     });
     await page.goto(url+"/");
     await page.locator(".plant-card").first().waitFor();
+    await openAdvancedFilters(page);
     for(const width of [320,360,390,430,768,1024,1440]){
       await page.setViewportSize({width,height:740});
       const result=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth>innerWidth+1,
@@ -504,6 +515,7 @@ test("link con filtri botanici non validi non mostra risultati più ampi del ric
       assert.equal(calls.length,0,query);
       assert.equal(await page.locator("#retry-button").isVisible(),false);
     }
+    await openAdvancedFilters(page);
     await page.locator("#harvest-filter").selectOption("11");
     await page.getByRole("button",{name:"Applica filtri"}).click();
     await page.locator(".plant-card").first().waitFor();
@@ -511,4 +523,36 @@ test("link con filtri botanici non validi non mostra risultati più ampi del ric
     assert.deepEqual(new URL(page.url()).searchParams.getAll("harvest_month"),["11"]);
     assert.equal(calls[0].get("harvest_month"),"11");
   }finally{await page.close();}
+});
+
+test("vetrina: accessi per categoria e filtri avanzati richiudibili senza perdere la bozza", async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 740 } });
+  const calls = [];
+  try {
+    await page.route("**/api/v1/catalog/categories", route => route.fulfill(json({ categories: [] })));
+    await page.route("**/api/v1/catalog?*", route => {
+      calls.push(new URL(route.request().url()).searchParams);
+      return route.fulfill(json({ items: [specimen(0)], nextCursor: null }));
+    });
+    await page.goto(url + "/");
+    await page.locator(".plant-card").first().waitFor();
+    assert.equal(await page.locator("#advanced-filters").evaluate(x => x.open), false);
+    await page.locator("#collezioni").getByRole("link", { name: /Tropicali e subtropicali/ }).click();
+    await page.locator(".plant-card").first().waitFor();
+    assert.equal(calls.at(-1).get("catalog_class"), "fruit_tropical");
+    assert.equal(await page.locator("#class-filter").inputValue(), "fruit_tropical");
+    await openAdvancedFilters(page);
+    await page.locator("#cold-filter").fill("-5");
+    await page.locator("#advanced-filters summary").click();
+    assert.equal(await page.locator("#cold-filter").inputValue(), "-5");
+    assert.equal(calls.at(-1).get("cold_at_c"), null);
+    await page.getByRole("button", { name: "Applica filtri" }).click();
+    await page.locator(".plant-card").first().waitFor();
+    assert.equal(calls.at(-1).get("cold_at_c"), "-5");
+    await page.reload();
+    await page.locator(".plant-card").first().waitFor();
+    assert.equal(await page.locator("#advanced-filters").evaluate(x => x.open), true);
+    assert.equal(await page.locator("#cold-filter").inputValue(), "-5");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  } finally { await page.close(); }
 });
