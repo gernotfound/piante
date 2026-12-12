@@ -13,7 +13,7 @@ import {readPhotoBackupPage,readPhotoBackupPart} from "../../cloudflare/worker/p
 import {createPhotoBackup,inspectPhotoBackup,photoDigest,PHOTO_BACKUP_PART_BYTES} from "../../cloudflare/site/photo-backup-format.js";
 import {restorePhotoBackup} from "../../scripts/restore-piantee-photo-backup.mjs";
 
-const migration=readFileSync(new URL("../../cloudflare/schema-candidates/0011_specimen_photos.sql",import.meta.url),"utf8");
+const migration=readFileSync(new URL("../../cloudflare/migrations/0011_specimen_photos.sql",import.meta.url),"utf8");
 const id="30000000-0000-4000-8000-000000000001";
 const archiveId="30000000-0000-4000-8000-000000000002";
 const image=new Uint8Array(PHOTO_BACKUP_PART_BYTES+17).map((_,i)=>i%256);
@@ -34,7 +34,7 @@ function adapter(db) {
   }};
 }
 function setup(t,{empty=false}={}){
-  const db=expectedRecoverySchema();
+  const db=expectedRecoverySchema({through:10});
   t.after(()=>db.close());
   seed(db);db.exec(migration);
   if(!empty)fixtureWrite(db,()=>{

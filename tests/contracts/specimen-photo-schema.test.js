@@ -6,7 +6,7 @@ import {fixtureWrite} from "../support/sqlite-fixture-grant.js";
 import {seed,p1,p2,now} from "./cloudflare-recovery-fixture.js";
 import {PHOTO_PROFILES} from "../../cloudflare/site/photo-preparation.js";
 
-const migration=readFileSync(new URL("../../cloudflare/schema-candidates/0011_specimen_photos.sql",import.meta.url),"utf8");
+const migration=readFileSync(new URL("../../cloudflare/migrations/0011_specimen_photos.sql",import.meta.url),"utf8");
 const id1="30000000-0000-4000-8000-000000000001";
 const id2="30000000-0000-4000-8000-000000000002";
 const id3="30000000-0000-4000-8000-000000000003";
@@ -24,10 +24,12 @@ function archive(db,id=id1,expected=1,bytes=100){
     WHERE id=? AND version=?`).run(new Uint8Array(bytes),digest,bytes,id,expected);
 }
 function setup(t){
-  const db=expectedRecoverySchema();
+  const db=expectedRecoverySchema({through:10});
   t.after(()=>db.close());
   seed(db);
+  const before=db.prepare("SELECT * FROM public_catalog ORDER BY id").all();
   db.exec(migration);
+  assert.deepEqual(db.prepare("SELECT * FROM public_catalog ORDER BY id").all(),before);
   return db;
 }
 function budget(db){const {bytes_used,revision}=db.prepare("SELECT bytes_used,revision FROM specimen_photo_budget").get();return {bytes_used,revision};}
@@ -40,6 +42,7 @@ test("candidate photo schema: explicit owner publication, archive, and public wi
   assert.throws(()=>fixtureWrite(db,()=>cover(db,id2)),/Photo already recorded/);
   fixtureWrite(db,()=>db.prepare("UPDATE specimen_photos SET is_public=1,version=2 WHERE id=?").run(id1));
   assert.equal(db.prepare("SELECT count(*) n FROM public_specimen_photos").get().n,1);
+  assert.equal(db.prepare("SELECT photo_url FROM public_catalog WHERE id=?").get(p1).photo_url,"/api/v1/catalog/photos/"+id1+"/2/thumbnail");
   assert.deepEqual(db.prepare("PRAGMA table_info(public_specimen_photos)").all().map(x=>x.name),["id","specimen_id","version","image","thumbnail"]);
   fixtureWrite(db,()=>db.prepare("DELETE FROM public_listings WHERE specimen_id=?").run(p1));
   assert.equal(db.prepare("SELECT count(*) n FROM public_specimen_photos").get().n,0);

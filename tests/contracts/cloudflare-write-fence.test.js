@@ -12,7 +12,7 @@ const migration=readFileSync(new URL("0010_recovery_write_fence.sql",migrations)
 test("migration 0010: tutte le tabelle protette, grant non persistibile e dati preesistenti invariati",()=>{
   const db=new DatabaseSync(":memory:");
   try{
-    for(const name of readdirSync(migrations).filter(n=>/^\d{4}_.+\.sql$/.test(n)&&!n.startsWith("0010")).sort())
+    for(const name of readdirSync(migrations).filter(n=>/^\d{4}_.+\.sql$/.test(n)&&Number(n.slice(0,4))<10).sort())
       db.exec(readFileSync(new URL(name,migrations),"utf8"));
     db.exec("INSERT INTO taxa(id,kind,name,name_key,created_at,updated_at) VALUES ('old','species','Old','old','2026-12-01','2026-12-01')");
     const before=recoverySchema(db);
@@ -36,7 +36,7 @@ test("migration 0010: tutte le tabelle protette, grant non persistibile e dati p
     assert.equal(db.prepare("SELECT name FROM taxa").get().name,"allowed");
     assert.equal(db.prepare("SELECT count(*) AS n FROM recovery_write_grant").get().n,0);
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
-    validateBackup(db);
+    validateBackup(db,{through:10});
   }finally{db.close();}
 });
 
