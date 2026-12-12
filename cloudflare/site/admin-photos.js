@@ -14,7 +14,7 @@ function dateText(value){return value?value.split("-").reverse().join("/"):"Data
 function sizeText(bytes){return new Intl.NumberFormat("it-IT",{maximumFractionDigits:2}).format(bytes/1000000)+" MB";}
 export function photoError(error){
   if(error.message==="photo_size_budget_exceeded")return "L'immagine non rientra nel limite di qualità e dimensione previsto. Scegli un'altra foto.";
-  if(error.message==="webp_encoding_unavailable"||error.message==="unsupported_photo_type")return "Il formato non è supportato da questo browser. Prova con una foto JPEG, PNG o WebP.";
+  if(error.message==="webp_encoding_unavailable"||error.message==="unsupported_photo_type"||error.message==="photo_decode_failed")return "Il formato non è supportato da questo browser. Prova con una foto JPEG, PNG o WebP.";
   if(error.message==="photo_budget_exceeded")return "Lo spazio fotografico disponibile è terminato. Nessun dato esistente è stato modificato.";
   if(error.message==="photo_archive_too_large")return "La versione compressa è più grande della copertina. La copertina è rimasta intatta.";
   if(error.message==="specimen_not_published")return "Pubblica prima la pianta nel catalogo; la copertina è ancora privata.";

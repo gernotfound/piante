@@ -34,7 +34,8 @@ async function decodePhoto(source) {
   const image=new Image();
   try {
     image.src=url;
-    await image.decode();
+    try { await image.decode(); }
+    catch { throw new Error("photo_decode_failed"); }
     const width=image.naturalWidth,height=image.naturalHeight;
     if (!width||!height||width*height>MAX_SOURCE_PIXELS) throw new Error("invalid_photo_dimensions");
     return {image,width,height,release:()=>URL.revokeObjectURL(url)};

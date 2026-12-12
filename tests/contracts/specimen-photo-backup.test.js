@@ -1,11 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
+import {readFileSync,createWriteStream,statSync} from "node:fs";
+import {Readable} from "node:stream";
+import {pipeline} from "node:stream/promises";
 import {mkdtemp,writeFile,readFile,readdir,rm} from "node:fs/promises";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {DatabaseSync} from "node:sqlite";
-import {expectedRecoverySchema} from "../../scripts/verify-d1-recovery.mjs";
+import {expectedRecoverySchema,applyRecoverySchema,verifyRecovery} from "../../scripts/verify-d1-recovery.mjs";
 import {fixtureWrite} from "../support/sqlite-fixture-grant.js";
 import {seed,p1,p2,now} from "./cloudflare-recovery-fixture.js";
 import {readPhotoBackupStart} from "../../cloudflare/worker/photo-backup-snapshot.js";
@@ -108,4 +110,41 @@ test("empty photo archive remains a verified complete backup",async t=>{
   const backup=await inspectPhotoBackup(blob);
   assert.deepEqual(backup.manifest.photos,[]);
   for await(const _ of backup.readPhotos())assert.fail("Unexpected photo");
+});
+
+test("full 250 MB synthetic archive: physical SQLite size, paged backup, restore and cap",async t=>{
+  const dir=await mkdtemp(join(tmpdir(),"piantee-photo-cap-"));
+  const db=new DatabaseSync(join(dir,"source.sqlite"));
+  t.after(async()=>{db.close();await rm(dir,{recursive:true,force:true});});
+  applyRecoverySchema(db);seed(db);
+  const bytes=new Uint8Array(200000).map((_,i)=>i%251);
+  const hash=await photoDigest(bytes);
+  const photoId=i=>"30000000-0000-4000-8000-"+i.toString(16).padStart(12,"0");
+  const insert=db.prepare(`INSERT INTO specimen_photos
+    (id,specimen_id,kind,taken_on,note,created_at,width,height,sha256,image,byte_count)
+    VALUES (?,?,'archive','2026-12-01',NULL,?,1600,1200,?,?,?)`);
+  fixtureWrite(db,()=>{
+    for(let i=1;i<=1250;i++)insert.run(photoId(i),p1,now,hash,bytes,bytes.length);
+  });
+  const a=adapter(db),start=await readPhotoBackupStart(a);
+  assert.equal(start.photoCount,1250);
+  assert.equal(start.bytesUsed,250000000);
+  assert.equal(start.revision,1250);
+  assert.throws(()=>fixtureWrite(db,()=>insert.run(photoId(1251),p1,now,hash,bytes,bytes.length)),/Photo budget exceeded/);
+  const size=statSync(join(dir,"source.sqlite")).size;
+  assert.ok(size<500000000,"Physical SQLite size exceeds D1 Free limit");
+  let pages=0,parts=0;
+  const before=performance.now();
+  const blob=await createPhotoBackup(start,{
+    readPage:q=>{pages++;return readPhotoBackupPage(a,q);},
+    readPart:q=>{parts++;return readPhotoBackupPart(a,q);}
+  });
+  assert.equal(pages,14);assert.equal(parts,5000);
+  const path=join(dir,"full.piantee");
+  await pipeline(Readable.fromWeb(blob.stream()),createWriteStream(path,{flags:"wx",mode:0o600}));
+  const restored=await restorePhotoBackup(path);
+  const dest=new DatabaseSync(restored.path,{readOnly:true});
+  try{assert.deepEqual(verifyRecovery(db,dest),[]);}
+  finally{dest.close();}
+  t.diagnostic(JSON.stringify({photoBytes:start.bytesUsed,sqliteBytes:size,backupBytes:blob.size,pages,parts,roundTripMs:Math.round(performance.now()-before)}));
 });

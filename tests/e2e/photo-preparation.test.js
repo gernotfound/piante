@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
 import {browser,url,registerTestEnvironment} from "./support.js";
 import {webpDimensions} from "../../cloudflare/worker/photo-upload.js";
 
@@ -9,11 +8,6 @@ registerTestEnvironment();
 test("preparazione reale nel browser: WebP 4K, miniatura, archivio, input non valido",async()=>{
   const page=await browser.newPage({viewport:{width:320,height:740}});
   try {
-    // The feature is not exposed yet: exercise the exact source module without
-    // changing the production asset allowlist before integration.
-    await page.route("**/photo-preparation.js",route=>route.fulfill({
-      contentType:"text/javascript",body:readFileSync(new URL("../../cloudflare/site/photo-preparation.js",import.meta.url),"utf8")
-    }));
     await page.goto(url+"/");
     const result=await page.evaluate(async()=>{
       const {prepareCover,prepareArchivePhoto}=await import("/photo-preparation.js");
@@ -44,5 +38,41 @@ test("preparazione reale nel browser: WebP 4K, miniatura, archivio, input non va
       assert.deepEqual(webpDimensions(Uint8Array.from(result[name].encoded)),{width,height});
     }
     assert.equal(result.rejected,true);
+  }finally{await page.close();}
+});
+
+test("JPEG EXIF orientation 6 is baked into WebP; unsupported HEIF fails without upload",async()=>{
+  const page=await browser.newPage({viewport:{width:320,height:740}});
+  try{
+    await page.goto(url+"/");
+    const result=await page.evaluate(async()=>{
+      const {prepareCover}=await import("/photo-preparation.js");
+      const canvas=document.createElement("canvas");
+      canvas.width=80;canvas.height=40;
+      const ctx=canvas.getContext("2d");
+      ctx.fillStyle="#ff0000";ctx.fillRect(0,0,40,40);
+      ctx.fillStyle="#0000ff";ctx.fillRect(40,0,40,40);
+      const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",.98));
+      // Minimal APP1 EXIF, little-endian TIFF, IFD0 Orientation=6.
+      const exif=Uint8Array.from([255,225,0,34,69,120,105,102,0,0,73,73,42,0,8,0,0,0,1,0,
+        18,1,3,0,1,0,0,0,6,0,0,0,0,0,0,0]);
+      const oriented=new Blob([jpeg.slice(0,2),exif,jpeg.slice(2)],{type:"image/jpeg"});
+      const {cover}=await prepareCover(oriented);
+      const bitmap=await createImageBitmap(cover.blob);
+      canvas.width=bitmap.width;canvas.height=bitmap.height;
+      const c=canvas.getContext("2d");c.drawImage(bitmap,0,0);
+      const top=Array.from(c.getImageData(20,10,1,1).data);
+      const bottom=Array.from(c.getImageData(20,70,1,1).data);
+      bitmap.close();
+      let errorCode;
+      try{await prepareCover(new Blob([Uint8Array.from([0,0,0,20,102,116,121,112,104,101,105,99,0,0,0,0,104,101,105,99])],{type:"image/heic"}));}
+      catch(e){errorCode=e.message;}
+      return {width:cover.width,height:cover.height,top,bottom,errorCode,encoded:Array.from(new Uint8Array(await cover.blob.arrayBuffer()))};
+    });
+    assert.equal(result.width,40);assert.equal(result.height,80);
+    assert.ok(result.top[0]>180&&result.top[2]<80);
+    assert.ok(result.bottom[2]>180&&result.bottom[0]<80);
+    assert.deepEqual(webpDimensions(Uint8Array.from(result.encoded)),{width:40,height:80});
+    assert.equal(result.errorCode,"photo_decode_failed");
   }finally{await page.close();}
 });

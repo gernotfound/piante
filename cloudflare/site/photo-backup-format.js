@@ -27,7 +27,12 @@ export async function restorePhotoVariant(descriptor,readPart) {
        part.variant!==variant||part.offset!==offset||part.size!==size||part.sha256!==sha256||
        typeof part.data!=="string"||part.data.length!==count*2||!PHOTO_HEX.test(part.data))
       throw new Error("invalid_photo_backup_part");
-    for(let i=0;i<count;i++)bytes[offset+i]=Number.parseInt(part.data.slice(i*2,i*2+2),16);
+    if(typeof Uint8Array.fromHex==="function")bytes.set(Uint8Array.fromHex(part.data),offset);
+    else for(let i=0;i<count;i++){
+      // PHOTO_HEX already rejected every character outside uppercase hex.
+      const a=part.data.charCodeAt(2*i),b=part.data.charCodeAt(2*i+1);
+      bytes[offset+i]=((a<=57?a-48:a-55)<<4)|(b<=57?b-48:b-55);
+    }
   }
   if(await photoDigest(bytes)!==sha256)throw new Error("photo_backup_digest_mismatch");
   return bytes;
