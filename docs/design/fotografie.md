@@ -1,0 +1,15 @@
+# Fotografie — contratto candidato (issue #142)
+
+Non è ancora uno schema operativo: il file SQL in `cloudflare/schema-candidates/` è eseguito soltanto dai nuovi test. Spostarlo in `cloudflare/migrations/` nello stesso candidato che integra e verifica backup, restore, API e verifiche native. Nessuna autorizzazione di applicazione D1 o pubblicazione implicita.
+
+## Persistenza e visibilità
+
+Una riga per foto, con immagini WebP binarie e variante miniatura per copertina; liste e metadata leggono proiezioni esplicite senza BLOB. La somma dei due BLOB e dei metadati deve rientrare nel limite D1 per riga. Una sola copertina per esemplare, con storico separato logicamente tramite kind. Nuove immagini private. Una copertina diventa pubblica mediante azione esplicita solo se l'esemplare è pubblicato; la vista binaria candidata espone solo byte, identità e versione, nessun metadato privato. Definire la revoca dell'autorizzazione foto al ritiro dell'esemplare prima dell'integrazione API, evitando ripubblicazioni implicite.
+
+Archiviare significa convertire la stessa foto in archivio, conservando identità, data e nota; il browser prepara la versione ridotta a partire dalla copertina e il Worker valida bytes, formato, dimensioni e digest. CAS sulla versione; nessun successo se la versione è cambiata. Il Worker deve impedire la sostituzione implicita di una copertina: prima archiviazione confermata, poi nuova copertina. Conservare file originale sul dispositivo se si desidera preservare la qualità massima. La riga archivio è immutabile nella proposta iniziale, nessuna cancellazione automatica.
+
+Budget candidato 250 MB di payload foto, inferiore ai 500 MB di D1 Free. Non rappresenta la dimensione fisica del DB: pagine, indici, frammentazione e altri dati consumano ulteriore spazio. Contabilità e revisione transazionali in SQL, incluse tutte le nuove tabelle nella barriera recovery. Verificare anche la contabilità ricostruita dopo restore, senza presumere che i trigger siano attivi durante import. Non aumentare il limite senza analisi della capacità reale. Se D1 rifiuta una scrittura, lasciare lo stato precedente intatto.
+
+## Backup da integrare prima del caricamento
+
+Il backup logico schema 10 non può rappresentare BLOB né file complessivi da centinaia di MB. La nuova esportazione deve acquisire metadata e revisione foto in una lettura atomica insieme alle tabelle botaniche; scaricare parti binarie limitate in memoria per identità/versione e revisione, ciascuna verificata contro digest e dimensione attesi. Se la revisione cambia durante l'esportazione rifiutare l'acquisizione incompleta; non mescolare manifest e bytes di snapshot diversi. La revisione copre mutazioni foto, non tutte le tabelle botaniche: queste ultime devono essere acquisite nello snapshot iniziale, non rilette paginando durante il download. Validare la completezza del file finale, ripristinare in isolamento su DDL fidato, verificare digest delle immagini, FK, invarianti di pubblicazione, budget, storico e assenza di sessioni. Nessun caricamento abilitato finché il percorso non è implementato e testato.
