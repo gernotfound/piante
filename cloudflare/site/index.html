@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" type="module"></script>
 </head>
-<body>
+<body class="public-site">
   <a class="skip-link" href="#catalogo">Vai al catalogo</a>
   <header class="site-header">
     <div class="container brand-row">
@@ -26,6 +26,7 @@
         <span>Piantee</span>
       </a>
       <nav aria-label="Navigazione principale">
+        <a href="#collezioni">Categorie</a>
         <a href="#catalogo">Catalogo</a>
       </nav>
     </div>
@@ -33,10 +34,26 @@
 
   <main>
     <section class="intro container" aria-labelledby="page-title">
-      <p class="eyebrow">Catalogo botanico</p>
-      <h1 id="page-title">Le piante di Piantee</h1>
-      <p class="lead">Esplora le piante del vivaio, scopri le loro caratteristiche botaniche e consulta le varietà pubblicate.</p>
-      <a class="button button-primary intro-link" href="#catalogo">Esplora il catalogo</a>
+      <div class="intro-copy">
+        <p class="eyebrow">Piantee · Catalogo botanico</p>
+        <h1 id="page-title">Un mondo di piante da scoprire.</h1>
+        <p class="lead">Dalle piante da frutto alle altre specie, esplora il catalogo e scopri le caratteristiche botaniche e le indicazioni di coltivazione documentate.</p>
+        <a class="button button-primary intro-link" href="#catalogo">Esplora il catalogo <span aria-hidden="true">↓</span></a>
+      </div>
+      <div class="intro-editorial" aria-hidden="true">
+        <span class="editorial-mark">P</span>
+        <span class="editorial-caption">Botanica<br>e coltivazione</span>
+      </div>
+    </section>
+    <section id="collezioni" class="container collections" aria-labelledby="collections-title">
+      <p class="eyebrow">Esplora per categoria</p>
+      <h2 id="collections-title">Trova la tua prossima pianta</h2>
+      <div class="collection-grid">
+        <a href="/?catalog_class=fruit#catalogo"><span class="collection-number" aria-hidden="true">01</span><strong>Piante da frutto</strong><span>Esplora tutte le fruttifere <span aria-hidden="true">→</span></span></a>
+        <a href="/?catalog_class=fruit_tropical#catalogo"><span class="collection-number" aria-hidden="true">02</span><strong>Tropicali e subtropicali</strong><span>Esplora il gruppo <span aria-hidden="true">→</span></span></a>
+        <a href="/?catalog_class=fruit_citrus#catalogo"><span class="collection-number" aria-hidden="true">03</span><strong>Agrumi</strong><span>Esplora il gruppo <span aria-hidden="true">→</span></span></a>
+        <a href="/?catalog_class=other#catalogo"><span class="collection-number" aria-hidden="true">04</span><strong>Altre piante</strong><span>Esplora il gruppo <span aria-hidden="true">→</span></span></a>
+      </div>
     </section>
 
     <section id="catalogo" class="container catalog" aria-labelledby="catalog-title">
@@ -44,11 +61,13 @@
         <div>
           <p class="eyebrow">Le nostre piante</p>
           <h2 id="catalog-title">Catalogo</h2>
-          <p>Prima le piante da frutto dichiarate, poi le altre piante.</p>
+          <p>Consulta gli esemplari pubblicati e cerca le piante in base alle tue esigenze di coltivazione.</p>
         </div>
       </div>
 
+      <div class="catalog-layout">
       <form id="catalog-filters" class="filter-form" role="search" aria-label="Cerca nel catalogo" action="/" method="get">
+        <h3 class="filter-title">Cerca e filtra</h3>
         <div class="filter-field">
           <label for="search-query">Nome, sinonimo o codice</label>
           <input id="search-query" name="q" type="search" maxlength="80" placeholder="Es. Avocado o #ABC123" autocomplete="off" aria-describedby="search-hint">
@@ -70,6 +89,9 @@
             <option value="other">Altre piante</option>
           </select>
         </div>
+        <details id="advanced-filters" class="advanced-filters" open>
+          <summary>Filtri botanici</summary>
+          <div class="advanced-fields">
         <div class="filter-field">
           <label for="category-filter">Categoria specifica</label>
           <select id="category-filter" name="category">
@@ -117,25 +139,30 @@
           </select>
           <span id="pot-filter-hint" class="filter-hint">Solo indicazioni documentate; dipendono anche da portainnesto, contenitore e clima.</span>
         </div>
+          </div>
+        </details>
         <div class="filter-actions">
           <button type="submit" class="button button-primary">Applica filtri</button>
           <button id="clear-filters" type="button" class="button button-secondary">Azzera</button>
         </div>
+        <p id="category-hint" class="filter-hint" role="status" aria-live="polite"></p>
       </form>
-      <p id="category-hint" class="filter-hint" role="status" aria-live="polite"></p>
+      <div class="catalog-results">
       <div id="catalog-status" class="feedback" role="status" aria-live="polite">Caricamento del catalogo…</div>
       <div id="catalog-grid" class="plant-grid" aria-busy="true"></div>
       <div class="catalog-actions">
         <button id="retry-button" class="button button-secondary" type="button" hidden>Riprova</button>
         <button id="more-button" class="button button-primary" type="button" hidden>Mostra altre piante</button>
       </div>
+      </div>
+      </div>
     </section>
   </main>
 
   <footer class="site-footer">
     <div class="container">
-      <span>Piantee</span>
-      <span>Catalogo informativo, senza acquisti online.</span>
+      <div class="footer-brand"><strong>Piantee</strong><p>Catalogo botanico · Informazioni sulle piante e sulla coltivazione.</p></div>
+      <a href="#catalogo">Torna al catalogo</a>
     </div>
   </footer>
 
