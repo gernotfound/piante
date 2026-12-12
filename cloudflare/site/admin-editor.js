@@ -1,3 +1,4 @@
+import {makePhotoDraft,uploadPhotoDraft,photoError} from "./admin-photos.js";
 // Creation workflows keep the tab-scoped retry ID and input-locking state together.
 import { createPlaceEditor } from "./admin-places.js";
 
@@ -57,6 +58,7 @@ async function verifiedWriteState(api,read,method,body) {
 export function createAdminEditor({ $, owner, details, api, isLoggingOut,
   getSelected, showPanel, selectType, onWriteStateChange }) {
   let writing = false;
+  let pendingPhoto=null;
   let writeSettled=Promise.resolve();
   async function waitForWrite(){
     while(writing)await writeSettled;
@@ -120,7 +122,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     let settled;
     writeSettled=new Promise(resolve=>{settled=resolve;});
     const controls = new Set([
-      ...owner.querySelectorAll("form input, form select, form textarea, form button"),
+      ...owner.querySelectorAll("form input, form select, form textarea, form button, .admin-photo-section button"),
       ...owner.querySelectorAll('button[type="submit"], .admin-navigation button, #logout, #inventory-new, #bulk-interventions, .admin-tabs button, #close-detail, .admin-row, #load-more, #inventory-filter-reset, .inventory-tools input, .inventory-tools select')
     ]);
     const enabled = [...controls].filter(control => !control.disabled);
@@ -134,6 +136,11 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
       settled();
     };
   }
+  async function runPhotoWrite(form,operation){
+    if(writing||isLoggingOut())throw Error("request_forbidden");
+    const unlock=lockWrite(form);
+    try{return await operation();}finally{unlock();}
+  }
   let cultivarPending = false, lotPending = false;
   let cultivarReady = false, lotReady = false;
   const RECORD_ID = /^[A-Za-z0-9_-]{1,96}$/;
@@ -144,7 +151,12 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     const ready = hasTaxon && cultivarReady && lotReady;
     $("new-specimen-cultivar").disabled = locked || !cultivarReady;
     $("new-specimen-lot").disabled = locked || !lotReady;
-    $("specimen-save").disabled = writing || isLoggingOut() || !ready;
+    $("specimen-save").disabled = writing || isLoggingOut() || !ready || Boolean(pendingPhoto);
+    $("new-specimen-photo").disabled=writing||isLoggingOut()||Boolean(pendingPhoto);
+    $("new-specimen-photo-date").disabled=writing||isLoggingOut()||Boolean(pendingPhoto);
+    $("new-specimen-photo-note").disabled=writing||isLoggingOut()||Boolean(pendingPhoto);
+    $("retry-specimen-photo").disabled=writing||isLoggingOut()||!pendingPhoto;
+    $("finish-specimen-photo").disabled=writing||isLoggingOut()||!pendingPhoto;
     const retry = $("specimen-associations-retry");
     retry.hidden = !hasTaxon || pending || ready;
     retry.disabled = writing || isLoggingOut();
@@ -405,9 +417,35 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     markCreationSaved(formCultivar);
     await refreshCultivars();
   });
+  function finishCreation(){
+    pendingPhoto=null;
+    for(const id of ["new-specimen-photo","new-specimen-photo-date","new-specimen-photo-note"])$(id).value="";
+    $("retry-specimen-photo").hidden=true;$("finish-specimen-photo").hidden=true;
+    $("new-specimen-photo-status").textContent="";
+    markCreationSaved(formSpecimen);syncAssociationControls();
+    selectType("specimens",true);showPanel("inventory");
+  }
+  async function retryCreatedPhoto(){
+    if(!pendingPhoto||writing||isLoggingOut())return;
+    const attempt=pendingPhoto;
+    $("new-specimen-photo-status").textContent="Pianta creata. Caricamento della foto…";
+    try{
+      await runPhotoWrite(formSpecimen,()=>uploadPhotoDraft(api,attempt.specimen,attempt.draft));
+      writeMessage("Pianta e fotografia salvate.");finishCreation();
+    }catch(error){
+      $("new-specimen-photo-status").textContent="Pianta già creata (#"+attempt.code+"). "+photoError(error)+" Riprova solo la fotografia.";
+      $("retry-specimen-photo").hidden=false;$("finish-specimen-photo").hidden=false;syncAssociationControls();
+    }
+  }
+  $("retry-specimen-photo").addEventListener("click",retryCreatedPhoto);
+  $("finish-specimen-photo").addEventListener("click",()=>{
+    if(!pendingPhoto||writing||isLoggingOut())return;
+    if(!window.confirm("Aprire l'inventario? La pianta è già stata creata. Verifica nella sua scheda se la fotografia è presente."))return;
+    writeMessage("Pianta già creata. Verifica la fotografia nell'inventario.");finishCreation();
+  });
   formSpecimen.addEventListener("submit", async event => {
     event.preventDefault();
-    if (writing || isLoggingOut() || !$("new-specimen-taxon").value || !cultivarReady || !lotReady) {
+    if (writing || isLoggingOut() || pendingPhoto || !$("new-specimen-taxon").value || !cultivarReady || !lotReady) {
       writeMessage("Verifica le associazioni della specie prima di salvare.");
       return;
     }
@@ -420,7 +458,17 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     if(quantity>1&&label.length+(" "+quantity+"/"+quantity).length>180){
       writeMessage("Accorcia l'etichetta per lasciare spazio alla numerazione.");return;
     }
+    const file=$("new-specimen-photo").files[0];
+    if(quantity>1&&file){writeMessage("La foto è riferita a un solo esemplare. Rimuovi la foto o indica una sola pianta.");return;}
     if(quantity>1&&!window.confirm("Creare "+quantity+" esemplari distinti con le associazioni e le informazioni indicate?"))return;
+    let draft=null;
+    if(file){
+      try{
+        writeMessage("Preparazione della fotografia…");
+        draft=await runPhotoWrite(formSpecimen,()=>makePhotoDraft(file,"cover",{
+          taken_on:$("new-specimen-photo-date").value,note:$("new-specimen-photo-note").value}));
+      }catch(error){writeMessage(photoError(error));return;}
+    }
     const saved = await sendWrite(formSpecimen, "/api/v1/admin/specimens", {
       ...(quantity>1?{quantity}:{}),
       taxon_id: String(data.get("taxon_id")),
@@ -436,9 +484,8 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     formSpecimen.elements.namedItem("display_label").value = "";
     formSpecimen.elements.namedItem("private_location").value = "";
     formSpecimen.elements.namedItem("internal_notes").value = "";
-    markCreationSaved(formSpecimen);
-    selectType("specimens", true);
-    showPanel("inventory");
+    if(draft){pendingPhoto={specimen:saved.id,code:saved.code,draft};syncAssociationControls();await retryCreatedPhoto();return;}
+    finishCreation();
   });
 
 
@@ -503,5 +550,5 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
   });
   const {refreshPlaces}=createPlaceEditor({$,api,sendWrite,markCreationSaved,selectType,getSelected,
     isBusy:()=>writing||isLoggingOut(),waitForWrite});
-  return { get writing() { return writing; }, sendWrite, refreshTaxa, refreshPlaces, syncAssociationControls, writeMessage, hasCreationDrafts,waitForWrite };
+  return { get writing() { return writing; }, sendWrite, refreshTaxa, refreshPlaces, syncAssociationControls, writeMessage, hasCreationDrafts,waitForWrite,runPhotoWrite };
 }
