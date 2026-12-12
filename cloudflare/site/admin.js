@@ -317,7 +317,7 @@ function clearDetails() {
   details.hidden = true;
   $("inventory-detail-status").textContent = "";
   detailFields.replaceChildren();
-  for (const element of details.querySelectorAll(".admin-edit-form, .admin-journal")) element.remove();
+  for (const element of details.querySelectorAll(".admin-edit-form, .admin-journal, .admin-photo-section")) element.remove();
   if(wasBulk)renderInventory();
 }
 function toggleBulkTarget(item){

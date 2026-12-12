@@ -9,7 +9,11 @@ function text(value) {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function httpsImageUrl(raw) {
+function httpsImageUrl(raw,detail=false) {
+  // Internally managed covers are referenced by an opaque UUID and version.
+  // Never accept an arbitrary relative URL or expose the private image route.
+  if(typeof raw==="string"&&/^\/api\/v1\/catalog\/photos\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/[1-9][0-9]{0,15}\/thumbnail$/.test(raw))
+    return detail?raw.replace(/thumbnail$/,"image"):raw;
   try {
     const url = new URL(String(raw));
     return url.protocol === "https:" ? url.href : "";
@@ -18,9 +22,9 @@ function httpsImageUrl(raw) {
   }
 }
 
-function plantImage(record) {
+function plantImage(record, detail = false) {
   const wrapper = node("div", "plant-image");
-  const imageUrl = httpsImageUrl(record.photo_url);
+  const imageUrl = httpsImageUrl(record.photo_url,detail);
   if (!imageUrl) {
     wrapper.classList.add("is-placeholder");
     wrapper.textContent = "Fotografia non disponibile";

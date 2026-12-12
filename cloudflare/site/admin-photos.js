@@ -70,7 +70,7 @@ function imageLink(path,row,variant,label){
 
 export function renderPhotos({details,specimen,api,runPhotoWrite,isBusy,sessionStamp,isCurrent,formSnapshot,detailBaselines}){
   const path=photoPath(specimen.id);
-  const section=node("section",undefined,"admin-journal admin-photo-section");
+  const section=node("section",undefined,"admin-photo-section");
   const heading=node("h3","Fotografie");
   const status=node("p","","admin-status");status.setAttribute("role","status");status.setAttribute("aria-live","polite");
   const budget=node("p","","photo-budget");

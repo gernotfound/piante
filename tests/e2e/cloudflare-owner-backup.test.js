@@ -66,7 +66,7 @@ test("backup browser: risposta tardiva dopo logout o revoca non scarica dati",as
   try{
     await page.route("**/api/v1/admin/session",r=>r.fulfill(active?json({authenticated:true}):json({error:{code:"forbidden"}},403)));
     await page.route("**/api/v1/admin/specimens?*",r=>r.fulfill(json({items:[],nextCursor:null})));
-    await page.route("**/api/v1/admin/backup",async r=>{started();await hold;await r.fulfill(json(start()));});
+    await page.route("**/api/v1/admin/photo-backup/start",async r=>{started();await hold;await r.fulfill(json(start()));});
     // A logout attempt can fail, yet it must invalidate the pending download.
     await page.route("**/api/auth/logout",r=>{active=false;return r.fulfill(json({error:{code:"service_unavailable"}},503));});
     await page.goto(url+"/admin.html");
