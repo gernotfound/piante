@@ -16,13 +16,12 @@
   <a class="skip-link" href="#admin-content">Vai ai contenuti</a>
   <header class="site-header admin-site-header">
     <div class="container brand-row">
-      <a class="brand" href="/" aria-label="Piantee, catalogo pubblico">
+      <a class="brand" id="admin-home-link" href="/admin.html" aria-label="Piantee, home del gestionale">
         <img src="/favicon.svg" width="44" height="44" alt="">
         <span>Piantee</span>
       </a>
       <nav class="admin-header-actions" aria-label="Navigazione">
         <a href="/">Catalogo</a>
-        <button type="button" id="logout" class="button button-secondary" hidden>Esci</button>
       </nav>
     </div>
   </header>
@@ -81,6 +80,9 @@
             </button>
           </div>
         </section>
+        <div class="admin-session-actions">
+          <button type="button" id="logout" class="button button-secondary" hidden>Esci</button>
+        </div>
         <section class="admin-quick-actions" aria-labelledby="backup-title">
           <h3 id="backup-title">Backup dei dati</h3>
           <p>Scarica una copia dei dati salvati, inclusi gli storici. Le sessioni di accesso non sono incluse. Il file contiene dati privati in chiaro: conservalo in un luogo protetto.</p>
@@ -93,7 +95,6 @@
         <div class="admin-panel-heading">
           <div>
             <h1 id="admin-create-title" tabindex="-1">Aggiungi</h1>
-            <p class="admin-panel-description">Le bozze degli altri moduli rimangono in questa scheda.</p>
           </div>
         </div>
         <div class="admin-tabs" role="group" aria-label="Tipo di registrazione">
@@ -189,10 +190,17 @@
           </form>
           <form id="specimen-create" class="admin-form" autocomplete="off">
             <h3>Pianta</h3>
+            <label for="new-specimen-label">Etichetta (facoltativa)</label>
+            <input id="new-specimen-label" name="display_label" maxlength="180" placeholder="Es. Avocado vaso 60 L">
             <label for="new-specimen-taxon">Specie</label>
-            <select id="new-specimen-taxon" name="taxon_id" required>
+            <select id="new-specimen-taxon" name="taxon_id" required aria-describedby="specimen-taxa-status">
               <option value="">Seleziona specie</option>
             </select>
+            <p id="specimen-taxa-status" class="admin-form-status" role="status"></p>
+            <div class="specimen-taxa-actions">
+              <button type="button" id="specimen-add-taxon" class="button button-secondary">Aggiungi specie</button>
+              <button type="button" id="specimen-taxa-retry" class="button button-secondary" hidden>Riprova specie</button>
+            </div>
             <label for="new-specimen-cultivar">Cultivar (facoltativa)</label>
             <select id="new-specimen-cultivar" name="cultivar_id" disabled>
               <option value="">Cultivar non specificata</option>
@@ -206,8 +214,6 @@
             <label for="new-specimen-quantity">Numero di esemplari</label>
             <input id="new-specimen-quantity" name="quantity" type="number" min="1" max="20" step="1" value="1" required>
             <p>Per più esemplari con le stesse caratteristiche verranno creati codici individuali. L'etichetta, se compilata, avrà un numero progressivo.</p>
-            <label for="new-specimen-label">Etichetta (facoltativa)</label>
-            <input id="new-specimen-label" name="display_label" maxlength="180" placeholder="Es. Avocado vaso 60 L">
             <label for="new-specimen-location">Posizione privata (facoltativa)</label>
             <input id="new-specimen-location" name="private_location" maxlength="500">
             <label for="new-specimen-notes">Note interne (facoltative)</label>
@@ -222,7 +228,8 @@
             <p id="new-specimen-photo-status" role="status" aria-live="polite"></p>
             <button type="button" class="button button-secondary" id="retry-specimen-photo" hidden>Riprova solo la foto</button>
             <button type="button" class="button button-secondary" id="finish-specimen-photo" hidden>Vai all'inventario</button>
-            <button class="button button-primary" id="specimen-save" type="submit" disabled>Salva pianta</button>
+            <p id="specimen-save-status" class="admin-form-status" role="status">Seleziona una specie per salvare.</p>
+            <button class="button button-primary" id="specimen-save" type="submit" aria-describedby="specimen-save-status" disabled>Salva pianta</button>
           </form>
         </div>
       </section>

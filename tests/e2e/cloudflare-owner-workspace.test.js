@@ -382,9 +382,10 @@ test("workspace: i link al catalogo proteggono bozze nascoste e salvataggi in co
     await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
     await page.locator('[data-create="taxon-create"]').click();
     await page.getByLabel("Nome comune").fill("Bozza specie");
-    await page.getByRole("button",{name:"Inventario",exact:true}).click();
     const catalog=page.getByRole("link",{name:"Catalogo",exact:true});
-    const logo=page.getByRole("link",{name:"Piantee, catalogo pubblico"});
+    const logo=page.getByRole("link",{name:"Piantee, home del gestionale"});
+    await logo.click();
+    assert.equal(await page.locator("#inventory-panel").isVisible(),true);
     page.once("dialog",dialog=>{assert.match(dialog.message(),/modifiche non salvate/);return dialog.dismiss();});
     await catalog.click();
     assert.equal(new URL(page.url()).pathname,"/admin.html");
@@ -394,6 +395,7 @@ test("workspace: i link al catalogo proteggono bozze nascoste e salvataggi in co
     await writing;
     await logo.click();
     assert.equal(new URL(page.url()).pathname,"/admin.html");
+    assert.equal(await page.locator("#create-panel").isVisible(),true);
     releaseWrite();
     await page.getByText("Salvato correttamente.").waitFor();
     await page.waitForFunction(()=>document.querySelector("#new-taxon-name").value==="");
@@ -458,7 +460,9 @@ test("workspace: accesso diretto alle azioni e ai risultati senza intestazioni i
     await row.waitFor();
     assert.equal(await page.locator("#inventory-panel").isVisible(),true);
     assert.equal(await page.getByRole("heading",{name:"Le mie piante",exact:true,level:1}).isVisible(),true);
-    assert.equal(await page.locator(".admin-site-header #logout").isVisible(),true);
+    assert.equal(await page.locator("#logout").isVisible(),false);
+    assert.equal(await page.locator("#dashboard-panel #logout").count(),1);
+    assert.equal(await page.locator("#auth-status").evaluate(node=>getComputedStyle(node).position),"absolute");
     assert.equal(await page.getByText("Piantee / Spazio di lavoro",{exact:true}).count(),0);
     assert.equal(await page.getByText("Archivio botanico",{exact:true}).count(),0);
     for(const viewport of [{width:1440,height:800},{width:390,height:844},{width:320,height:740}]){
@@ -466,7 +470,7 @@ test("workspace: accesso diretto alle azioni e ai risultati senza intestazioni i
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
       const nav=await page.locator(".admin-navigation").boundingBox();
       const bottom=viewport.width<1000?nav.y:viewport.height;
-      for(const selector of ["#logout","#inventory-new","#bulk-interventions","#inventory-query","#inventory-filter-apply","#inventory-filter-reset"]){
+      for(const selector of ["#inventory-new","#bulk-interventions","#inventory-query","#inventory-filter-apply","#inventory-filter-reset"]){
         const bounds=await page.locator(selector).boundingBox();
         assert.ok(bounds && bounds.height>=44 && bounds.y>=0 && bounds.y+bounds.height<=bottom,
           selector+" deve essere subito raggiungibile a "+viewport.width+"px: "+JSON.stringify({bounds,bottom}));

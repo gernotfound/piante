@@ -1,5 +1,8 @@
 /* Owner-only workspace: preserve the public catalog's stylesheet and layout. */
-.admin-site-header .brand-row { min-height: 66px; }
+.admin-site-header .brand-row {
+  min-height: 66px;
+  width: min(100% - max(16px, env(safe-area-inset-left, 0px)) - max(16px, env(safe-area-inset-right, 0px)), 1380px);
+}
 .admin-site-header .brand { font-size: 1.3rem; }
 .admin-shell {
   width: min(100% - max(16px, env(safe-area-inset-left, 0px)) - max(16px, env(safe-area-inset-right, 0px)), 1380px);
@@ -17,6 +20,10 @@
 /* The authenticated workspace starts with tools, not the public-style introduction. */
 .admin-shell[data-access-view="owner"] { padding-top: 12px; }
 [data-access-view="owner"] #auth-status { margin: 0 0 8px; line-height: 1.4; font-size: .82rem; }
+#auth-status.auth-status-quiet {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0,0,0,0); clip-path: inset(50%); white-space: nowrap;
+}
 .admin-status { color: #476653; line-height: 1.5; margin: 12px 0 18px; font-size: .91rem; }
 .admin-status:empty { display: none; }
 /* Access screens have no workspace navigation or reserved mobile navigation space. */
@@ -58,7 +65,8 @@
 #admin-owner { min-width: 0; }
 .admin-workspace { min-width: 0; }
 .admin-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-#logout { min-height: 44px; padding: 8px 12px; font-size: .86rem; flex-shrink: 0; }
+#logout { min-height: 44px; padding: 8px 16px; }
+.admin-session-actions { margin-top: 20px; padding-top: 16px; border-top: 1px solid #d5dfd1; }
 @media (max-width: 559px) {
   .admin-site-header .brand-row { gap: 4px 8px; }
   .admin-header-actions a { padding-inline: 8px; font-size: .9rem; }
@@ -83,7 +91,6 @@
   padding: 0 0 12px;
 }
 .admin-panel-heading h1 { font-size: clamp(1.45rem, 3vw, 1.85rem); }
-.admin-panel-description { margin: 6px 0 0; max-width: 66ch; color: #4a6653; line-height: 1.5; font-size: .9rem; }
 .admin-inventory-heading .button { flex: 0 0 auto; }
 .admin-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 5px; background: #e8eee5; border-radius: 14px; margin: 0 0 12px; }
 .admin-tabs .button {
@@ -195,6 +202,12 @@
 }
 .admin-form textarea { resize: vertical; }
 .admin-form button { margin-top: 10px; min-height: 46px; align-self: flex-start; }
+.admin-form-status { margin: 0; color: #476653; font-size: .9rem; line-height: 1.45; }
+.admin-form-status:empty, #specimen-association-status:empty, #new-specimen-photo-status:empty { display: none; }
+.specimen-taxa-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.specimen-taxa-actions .button { margin-top: 0; max-width: 100%; }
+#specimen-save:disabled { cursor: not-allowed; }
+#specimen-save:disabled[aria-busy="true"] { cursor: wait; }
 .admin-form button[type="submit"] { min-width: min(160px, 100%); max-width: 100%; overflow-wrap: anywhere; }
 .admin-edit-form { margin-top: 18px; border-color: #cbdac5; }
 .admin-journal, .admin-photo-section { margin-top: 24px; border-top: 1px solid var(--sage); padding-top: 20px; }
