@@ -85,6 +85,14 @@
   min-width: 0; min-height: 56px; font-size: clamp(.72rem, 3.2vw, .8rem); font-weight: 700; border-radius: 12px;
   overflow-wrap: anywhere;
 }
+/* Keep all four labels readable on the narrowest supported viewport. */
+@media (max-width: 359px) {
+  .admin-navigation {
+    padding-inline: max(4px, env(safe-area-inset-left, 0px)) max(4px, env(safe-area-inset-right, 0px));
+    gap: 2px;
+  }
+  .admin-navigation .button { padding-inline: 1px; font-size: .6875rem; font-weight: 650; }
+}
 .admin-navigation .button[aria-pressed="false"] { border-color: transparent; background: transparent; }
 .admin-navigation .button[aria-pressed="true"] { background: var(--forest); color: white; }
 .admin-panel-heading {

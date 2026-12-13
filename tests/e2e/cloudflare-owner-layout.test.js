@@ -62,10 +62,11 @@ async function checkFormLayout(engine, label, mobile) {
       await assertControlsFit(page,label+" creazione "+width);
       const navigation=await page.locator(".admin-navigation").evaluate(node=>{
         const buttons=[...node.querySelectorAll("button")], rects=buttons.map(b=>b.getBoundingClientRect());
-        const labelsFit=buttons.every(b=>{const text=b.querySelector("span"), range=document.createRange();range.selectNodeContents(text);
+        const labels=buttons.map(b=>{const text=b.querySelector("span"), range=document.createRange();range.selectNodeContents(text);
           const box=range.getBoundingClientRect(),outer=b.getBoundingClientRect();
-          return box.left>=outer.left&&box.right<=outer.right&&range.getClientRects().length===1;});
-        return {count:buttons.length,labelsFit,targets:rects.every(r=>r.width>=44&&r.height>=44),widthDelta:Math.max(...rects.map(r=>r.width))-Math.min(...rects.map(r=>r.width))};
+          return {label:text.textContent,width:box.width,available:outer.width,lines:range.getClientRects().length,
+            fits:box.left>=outer.left&&box.right<=outer.right&&range.getClientRects().length===1};});
+        return {count:buttons.length,labelsFit:labels.every(l=>l.fits),labels,targets:rects.every(r=>r.width>=44&&r.height>=44),widthDelta:Math.max(...rects.map(r=>r.width))-Math.min(...rects.map(r=>r.width))};
       });
       assert.ok(navigation.count===4&&navigation.labelsFit&&navigation.targets&&navigation.widthDelta<=1,label+" navigazione "+width+": "+JSON.stringify(navigation));
       const tabs=await page.locator("#create-panel > .admin-tabs").evaluate(node=>{
