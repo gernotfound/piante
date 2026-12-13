@@ -61,6 +61,9 @@ function activate(button, active) {
   button.classList.toggle("button-primary", active);
   button.classList.toggle("button-secondary", !active);
 }
+function focusPanelTitle() {
+  $(panel === "inventory" ? "admin-list-title" : panel === "create" ? "admin-create-title" : "dashboard-title").focus();
+}
 function showPanel(next, focus = true) {
   if (editor.writing || loggingOut || next === panel) return;
   if (panel === "inventory" && !mayReplaceDetail()) return;
@@ -75,7 +78,7 @@ function showPanel(next, focus = true) {
     refreshTaxa();
     if(!$("location-create").hidden)editor.refreshPlaces();
   }
-  if (focus) $(next === "inventory" ? "admin-list-title" : next === "create" ? "admin-create-title" : "dashboard-title").focus();
+  if (focus) focusPanelTitle();
 }
 function chooseCreate(id) {
   if (editor.writing || loggingOut) return;
@@ -378,7 +381,7 @@ for (const link of document.querySelectorAll('.admin-site-header a[href="/"]')) 
 
 function renderAccessView(view) {
   $("admin-content").dataset.accessView = view;
-  $("admin-heading").hidden = view !== "owner";
+  $("logout").hidden = view !== "owner";
   $("admin-login-heading").hidden = view !== "checking" && view !== "guest";
   guest.hidden = view !== "guest";
   recovery.hidden = view !== "recovery";
@@ -456,7 +459,7 @@ $("reauth-check").addEventListener("click", async () => {
     authenticated = true;
     renderAccessView("owner");
     status.textContent = "Accesso ripristinato. Controlla la bozza prima di riprovare il salvataggio.";
-    $("workspace-title").focus();
+    focusPanelTitle();
   } catch (error) {
     reauthStatus.textContent = error.message === "access_denied"
       ? "La nuova sessione non è ancora attiva. Completa il login nell'altra scheda."
@@ -654,7 +657,7 @@ $("close-detail").addEventListener("click", () => {
 });
 more.addEventListener("click",()=>loadPage());
 $("logout").addEventListener("click", async () => {
-  if (editor.writing || loggingOut) return;
+  if (!authenticated || editor.writing || loggingOut) return;
   if (!window.confirm("Vuoi uscire dal gestionale? Le modifiche non salvate andranno perse.")) return;
   loggingOut = true;
   sessionRevision++;
@@ -722,7 +725,7 @@ async function verifyInitialAccess(callbackFailed = false, fromRetry = false) {
   authenticated = true;
   renderAccessView("owner");
   status.textContent = "Accesso verificato.";
-  if (fromRetry) $("workspace-title").focus();
+  if (fromRetry) focusPanelTitle();
   selectType("specimens");
 }
 

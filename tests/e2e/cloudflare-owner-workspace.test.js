@@ -271,11 +271,13 @@ test("workspace: paginazione durante un salvataggio non riattiva righe o filtri"
     await page.getByRole("button",{name:"Mango",exact:true}).waitFor();
     assert.equal(await page.getByRole("button",{name:"Mango",exact:true}).isDisabled(),true);
     assert.equal(await page.locator("#inventory-query").isDisabled(),true);
+    assert.equal(await page.locator("#logout").isDisabled(),true);
     releaseWrite();
     await page.getByText(/Esito del salvataggio non confermato/).waitFor();
     assert.equal(await page.locator("#edit-display_label").inputValue(),"Bozza");
     assert.equal(await page.getByRole("button",{name:"Mango",exact:true}).isEnabled(),true);
     assert.equal(await page.locator("#inventory-query").isEnabled(),true);
+    assert.equal(await page.locator("#logout").isEnabled(),true);
   } finally {if(releasePage)releasePage();if(releaseWrite)releaseWrite();await page.close();}
 });
 
@@ -441,4 +443,43 @@ test("workspace: associazioni in volo non modificano i controlli durante una scr
     await page.waitForFunction(()=>document.querySelector("#new-specimen-taxon").options.length===2);
     assert.equal(await page.locator("#new-specimen-taxon").isDisabled(),false);
   }finally{releaseTaxa?.();releasePost?.();await page.close();}
+});
+
+
+test("workspace: accesso diretto alle azioni e ai risultati senza intestazioni introduttive",async()=>{
+  const page=await browser.newPage({viewport:{width:1440,height:800}});
+  try {
+    await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
+    await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:[
+      {id:"p1",display_label:"Avocado operativo",taxon_name:"Avocado",code:"ABC234",published_at:null,version:1}
+    ],nextCursor:null})));
+    await page.goto(url+"/admin.html");
+    const row=page.getByRole("button",{name:"Avocado operativo",exact:true});
+    await row.waitFor();
+    assert.equal(await page.locator("#inventory-panel").isVisible(),true);
+    assert.equal(await page.getByRole("heading",{name:"Le mie piante",exact:true,level:1}).isVisible(),true);
+    assert.equal(await page.locator(".admin-site-header #logout").isVisible(),true);
+    assert.equal(await page.getByText("Piantee / Spazio di lavoro",{exact:true}).count(),0);
+    assert.equal(await page.getByText("Archivio botanico",{exact:true}).count(),0);
+    for(const viewport of [{width:1440,height:800},{width:390,height:844},{width:320,height:740}]){
+      await page.setViewportSize(viewport);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+      const nav=await page.locator(".admin-navigation").boundingBox();
+      const bottom=viewport.width<1000?nav.y:viewport.height;
+      for(const selector of ["#logout","#inventory-new","#bulk-interventions","#inventory-query","#inventory-filter-apply","#inventory-filter-reset"]){
+        const bounds=await page.locator(selector).boundingBox();
+        assert.ok(bounds && bounds.height>=44 && bounds.y>=0 && bounds.y+bounds.height<=bottom,
+          selector+" deve essere subito raggiungibile a "+viewport.width+"px: "+JSON.stringify({bounds,bottom}));
+      }
+      const bounds=await row.boundingBox();
+      if(viewport.width>=390)assert.ok(bounds && bounds.y+bounds.height<=bottom,
+        "La prima pianta deve essere visibile sopra la navigazione a "+viewport.width+"px: "+JSON.stringify({bounds,bottom}));
+    }
+    await page.locator("#inventory-query").fill("Avocado");
+    await page.locator("#inventory-advanced summary").click();
+    await page.locator("#filter-min-height").fill("20");
+    await page.locator("#inventory-advanced summary").click();
+    assert.equal(await page.locator("#filter-min-height").inputValue(),"20");
+    assert.equal(await page.locator("#inventory-query").inputValue(),"Avocado");
+  }finally{await page.close();}
 });

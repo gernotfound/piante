@@ -20,20 +20,13 @@
         <img src="/favicon.svg" width="44" height="44" alt="">
         <span>Piantee</span>
       </a>
-      <nav aria-label="Navigazione">
+      <nav class="admin-header-actions" aria-label="Navigazione">
         <a href="/">Catalogo</a>
+        <button type="button" id="logout" class="button button-secondary" hidden>Esci</button>
       </nav>
     </div>
   </header>
   <main id="admin-content" class="container admin-shell" data-access-view="checking">
-    <div class="admin-heading" id="admin-heading" hidden>
-      <div>
-        <p class="eyebrow">Piantee / Spazio di lavoro</p>
-        <h1 id="workspace-title" tabindex="-1">Il tuo vivaio</h1>
-        <p class="admin-heading-subtitle">Un unico spazio per seguire le piante, organizzare le specie e registrare le semine.</p>
-      </div>
-      <span class="admin-heading-mark" aria-hidden="true">GESTIONALE</span>
-    </div>
     <div class="admin-access-panel">
       <div id="admin-login-heading" class="admin-login-heading">
         <p class="eyebrow">Area riservata</p>
@@ -58,23 +51,16 @@
     </section>
     <section id="admin-owner" hidden aria-label="Gestionale privato">
       <nav class="admin-navigation" aria-label="Navigazione del gestionale">
-        <p class="admin-navigation-label" aria-hidden="true">SPAZIO DI LAVORO</p>
         <button type="button" id="show-dashboard" aria-pressed="false" class="button button-secondary"><span>Panoramica</span></button>
         <button type="button" id="show-inventory" aria-pressed="true" class="button button-primary"><span>Inventario</span></button>
         <button type="button" id="show-create" aria-pressed="false" class="button button-secondary"><span>Aggiungi</span></button>
       </nav>
       <div class="admin-workspace">
-      <div class="admin-utility-bar">
-        <span class="admin-utility-context">Area riservata · Gestione collezione</span>
-        <button type="button" id="logout" class="button button-secondary">Esci</button>
-      </div>
       <p id="admin-write-status" role="status" aria-live="polite" class="admin-status"></p>
       <section id="dashboard-panel" hidden aria-labelledby="dashboard-title">
         <div class="admin-panel-heading">
           <div>
-            <p class="eyebrow">In sintesi</p>
-            <h2 id="dashboard-title" tabindex="-1">Panoramica</h2>
-            <p class="admin-panel-description">Lo stato della collezione in un colpo d’occhio.</p>
+            <h1 id="dashboard-title" tabindex="-1">Panoramica</h1>
           </div>
         </div>
         <p id="dashboard-status" role="status"></p>
@@ -106,9 +92,8 @@
       <section id="create-panel" aria-labelledby="admin-create-title" hidden>
         <div class="admin-panel-heading">
           <div>
-            <p class="eyebrow">Nuova registrazione</p>
-            <h2 id="admin-create-title" tabindex="-1">Aggiungi</h2>
-            <p class="admin-panel-description">Registra piante, profili botanici, lotti, ubicazioni e contenitori. Le bozze degli altri moduli rimangono in questa scheda.</p>
+            <h1 id="admin-create-title" tabindex="-1">Aggiungi</h1>
+            <p class="admin-panel-description">Le bozze degli altri moduli rimangono in questa scheda.</p>
           </div>
         </div>
         <div class="admin-tabs" role="group" aria-label="Tipo di registrazione">
@@ -244,16 +229,14 @@
       <section id="inventory-panel" aria-labelledby="admin-list-title">
       <div class="admin-panel-heading admin-inventory-heading">
         <div>
-          <p class="eyebrow">Archivio botanico</p>
-          <h2 id="admin-list-title" tabindex="-1">Le mie piante</h2>
-          <p class="admin-panel-description">Consulta e aggiorna le schede del tuo vivaio.</p>
+          <h1 id="admin-list-title" tabindex="-1">Le mie piante</h1>
         </div>
         <div class="inventory-heading-actions">
           <button type="button" id="inventory-new" class="button button-primary">Nuova pianta</button>
           <button type="button" id="bulk-interventions" class="button button-secondary" aria-pressed="false">Interventi multipli</button>
         </div>
       </div>
-      <div class="admin-tabs" role="group" aria-label="Archivio del vivaio">
+      <div class="admin-tabs inventory-tabs" role="group" aria-label="Archivio del vivaio">
         <button type="button" id="show-specimens" aria-pressed="true" class="button button-primary">Le mie piante</button>
         <button type="button" id="show-taxa" aria-pressed="false" class="button button-secondary">Specie e cultivar</button>
         <button type="button" id="show-lots" aria-pressed="false" class="button button-secondary">Lotti di semina</button>
@@ -261,7 +244,7 @@
         <button type="button" id="show-containers" aria-pressed="false" class="button button-secondary">Vasi</button>
       </div>
       <form class="inventory-tools" id="inventory-filters">
-        <div class="inventory-field">
+        <div class="inventory-field inventory-query-field">
           <label id="inventory-query-label" for="inventory-query">Cerca nell'inventario</label>
           <input id="inventory-query" type="search" maxlength="120" placeholder="Nome, codice o cultivar">
         </div>
