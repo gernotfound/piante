@@ -20,6 +20,17 @@ async function assertControlsFit(page, context) {
         problems.push({id:control.id, type:control.type, left:bounds.left-left, right:bounds.right-right, height:bounds.height});
       }
     }
+    for (const group of document.querySelectorAll(".specimen-ranges, .harvest-months")) {
+      if (!visible(group)) continue;
+      const rect=group.getBoundingClientRect(), parent=group.parentElement;
+      const outer=parent.getBoundingClientRect(), style=getComputedStyle(parent);
+      const left=outer.left+parseFloat(style.borderLeftWidth)+parseFloat(style.paddingLeft);
+      const right=outer.right-parseFloat(style.borderRightWidth)-parseFloat(style.paddingRight);
+      const legend=group.querySelector("legend").getBoundingClientRect();
+      if(rect.left<left-1.5||rect.right>right+1.5||legend.left<rect.left-1.5||legend.right>rect.right+1.5) {
+        problems.push({group:group.className, left:rect.left-left, right:rect.right-right, legendOverflow:legend.right-rect.right});
+      }
+    }
     for (const pair of document.querySelectorAll(".specimen-range-pair")) {
       if (!visible(pair)) continue;
       const [a,b] = [...pair.querySelectorAll("input")].map(node=>node.getBoundingClientRect());
@@ -41,7 +52,7 @@ async function checkFormLayout(engine, label, mobile) {
     await page.route("**/api/v1/admin/taxa?*",r=>r.fulfill(json({items:[],nextCursor:null})));
     await page.route("**/api/v1/admin/locations?*",r=>r.fulfill(json({items:[],nextCursor:null})));
     await page.route("**/api/v1/admin/specimens/p1/journal?*",r=>r.fulfill(json({items:[],nextCursor:null})));
-    await page.route("**/api/v1/admin/specimens/p1/photos?*",r=>r.fulfill(json({cover:null,archive:[],nextCursor:null,budget:{photo_count:0,bytes_used:0,revision:0}})));
+    await page.route("**/api/v1/admin/specimens/p1/photos",r=>r.fulfill(json({cover:null,archive:[],nextCursor:null,budget:{photo_count:0,bytes_used:0,revision:0}})));
     await page.goto(url+"/admin.html");
     await page.getByRole("button",{name:"Avocado",exact:true}).waitFor();
     await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
@@ -81,6 +92,7 @@ async function checkFormLayout(engine, label, mobile) {
     await page.locator("#inventory-advanced > summary").click();
     await page.getByRole("button",{name:"Avocado",exact:true}).click();
     await page.locator("#specimen-photo-date").waitFor();
+    await page.getByText("Nessuna copertina registrata.",{exact:true}).waitFor();
     for (const width of [320,390,1024,1440]) {
       await page.setViewportSize({width,height:740});
       await assertControlsFit(page,label+" dettaglio "+width);
