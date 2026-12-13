@@ -18,6 +18,7 @@ const SOURCES = {
   "photo-preparation.js": "cloudflare/site/photo-preparation.js",
   "admin-photos.js": "cloudflare/site/admin-photos.js",
   "admin-details.js": "cloudflare/site/admin-details.js",
+  "admin-classification.js": "cloudflare/site/admin-classification.js",
   "admin-editor.js": "cloudflare/site/admin-editor.js",
   "admin-events.js": "cloudflare/site/admin-events.js",
   "admin-measurements.js": "cloudflare/site/admin-measurements.js",

@@ -190,11 +190,21 @@
           </form>
           <form id="specimen-create" class="admin-form" autocomplete="off">
             <h3>Pianta</h3>
-            <label for="new-specimen-label">Etichetta (facoltativa)</label>
-            <input id="new-specimen-label" name="display_label" maxlength="180" placeholder="Es. Avocado vaso 60 L">
-            <label for="new-specimen-taxon">Specie</label>
-            <select id="new-specimen-taxon" name="taxon_id" required aria-describedby="specimen-taxa-status">
-              <option value="">Seleziona specie</option>
+            <label for="new-specimen-label">Etichetta</label>
+            <input id="new-specimen-label" name="display_label" maxlength="180" required placeholder="Es. Avocado vaso 60 L">
+            <label for="new-specimen-photo">Foto di copertina (facoltativa)</label>
+            <input id="new-specimen-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif">
+            <label for="new-specimen-photo-date">Data dello scatto (facoltativa)</label>
+            <input id="new-specimen-photo-date" name="photo_date" type="date">
+            <label for="new-specimen-photo-note">Descrizione privata della foto (facoltativa)</label>
+            <textarea id="new-specimen-photo-note" name="photo_note" maxlength="500" rows="2"></textarea>
+            <p class="filter-hint">La fotografia resta privata; potrai pubblicarla dalla scheda della pianta. Non viene duplicata nelle creazioni multiple.</p>
+            <p id="new-specimen-photo-status" role="status" aria-live="polite"></p>
+            <button type="button" class="button button-secondary" id="retry-specimen-photo" hidden>Riprova solo la foto</button>
+            <button type="button" class="button button-secondary" id="finish-specimen-photo" hidden>Vai all'inventario</button>
+            <label for="new-specimen-taxon">Specie (facoltativa)</label>
+            <select id="new-specimen-taxon" name="taxon_id" aria-describedby="specimen-taxa-status">
+              <option value="">Da classificare</option>
             </select>
             <p id="specimen-taxa-status" class="admin-form-status" role="status"></p>
             <div class="specimen-taxa-actions">
@@ -218,17 +228,7 @@
             <input id="new-specimen-location" name="private_location" maxlength="500">
             <label for="new-specimen-notes">Note interne (facoltative)</label>
             <textarea id="new-specimen-notes" name="internal_notes" maxlength="10000" rows="3"></textarea>
-            <label for="new-specimen-photo">Foto di copertina (facoltativa)</label>
-            <input id="new-specimen-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif">
-            <label for="new-specimen-photo-date">Data dello scatto (facoltativa)</label>
-            <input id="new-specimen-photo-date" name="photo_date" type="date">
-            <label for="new-specimen-photo-note">Descrizione privata della foto (facoltativa)</label>
-            <textarea id="new-specimen-photo-note" name="photo_note" maxlength="500" rows="2"></textarea>
-            <p class="filter-hint">La fotografia resta privata; potrai pubblicarla dalla scheda della pianta. Non viene duplicata nelle creazioni multiple.</p>
-            <p id="new-specimen-photo-status" role="status" aria-live="polite"></p>
-            <button type="button" class="button button-secondary" id="retry-specimen-photo" hidden>Riprova solo la foto</button>
-            <button type="button" class="button button-secondary" id="finish-specimen-photo" hidden>Vai all'inventario</button>
-            <p id="specimen-save-status" class="admin-form-status" role="status">Seleziona una specie per salvare.</p>
+            <p id="specimen-save-status" class="admin-form-status" role="status">Inserisci l’etichetta per salvare.</p>
             <button class="button button-primary" id="specimen-save" type="submit" aria-describedby="specimen-save-status" disabled>Salva pianta</button>
           </form>
         </div>

@@ -152,23 +152,23 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     const hasTaxon = Boolean($("new-specimen-taxon").value);
     const locked = writing || isLoggingOut();
     const pending = cultivarPending || lotPending;
-    const ready = hasTaxon && cultivarReady && lotReady;
-    $("new-specimen-cultivar").disabled = locked || !cultivarReady;
-    $("new-specimen-lot").disabled = locked || !lotReady;
+    const ready = !hasTaxon || (cultivarReady && lotReady);
+    const hasLabel = Boolean($("new-specimen-label").value.trim());
+    $("new-specimen-cultivar").disabled = locked || !hasTaxon || !cultivarReady;
+    $("new-specimen-lot").disabled = locked || !hasTaxon || !lotReady;
     const save = $("specimen-save");
-    save.disabled = locked || !ready || Boolean(pendingPhoto);
-    save.setAttribute("aria-busy", String(writing || (!pendingPhoto && (pending || (!hasTaxon && taxaState === "loading")))));
+    save.disabled = locked || !hasLabel || !ready || Boolean(pendingPhoto);
+    save.setAttribute("aria-busy", String(writing || (!pendingPhoto && hasTaxon && pending)));
     $("specimen-save-status").textContent = writing ? "Operazione in corso…" :
       isLoggingOut() ? "Disconnessione in corso…" :
       pendingPhoto ? "La pianta è già registrata. Completa o verifica la fotografia." :
-      !hasTaxon ? "Seleziona una specie per salvare." :
-      pending ? "Attendi la verifica delle associazioni." :
+      !hasLabel ? "Inserisci l’etichetta per salvare." :
+      hasTaxon && pending ? "Attendi la verifica delle associazioni." :
       !ready ? "Riprova la verifica delle associazioni prima di salvare." : "";
     $("specimen-taxa-status").textContent = taxaState === "loading" && !hasTaxon ? "Caricamento delle specie…" :
       taxaState === "error" ? "Impossibile aggiornare le specie. Riprova." :
       taxaState === "ready" && $("new-specimen-taxon").options.length === 1 ?
-        "Nessuna specie registrata. Aggiungine una, poi torna alla pianta." :
-      !hasTaxon && taxaState === "ready" ? "Seleziona la specie della pianta (obbligatoria)." : "";
+        "Nessuna specie registrata. Puoi salvare la pianta senza specie." : "";
     $("specimen-taxa-retry").hidden = taxaState !== "error";
     $("specimen-taxa-retry").disabled = locked || Boolean(pendingPhoto);
     $("specimen-add-taxon").disabled = locked || Boolean(pendingPhoto);
@@ -265,7 +265,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
         if(prior&&!records.some(row=>row.id===prior))throw Error("missing_choice");
       }
       choices($("new-cultivar-taxon"), records, "Seleziona specie");
-      choices($("new-specimen-taxon"), records, "Seleziona specie");
+      choices($("new-specimen-taxon"), records, "Da classificare");
       choices($("new-lot-taxon"), records, "Seleziona specie");
       taxaState = "ready";
       if (writeStatus.textContent === taxaLoadError) writeMessage("");
@@ -310,6 +310,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
       }
     }
   }
+  $("new-specimen-label").addEventListener("input",syncAssociationControls);
   $("new-specimen-taxon").addEventListener("change", () => {
     choices($("new-specimen-cultivar"), [], "Cultivar non specificata",false);
     choices($("new-specimen-lot"), [], "Nessun lotto associato",false);
@@ -492,13 +493,15 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
   });
   formSpecimen.addEventListener("submit", async event => {
     event.preventDefault();
-    if (writing || isLoggingOut() || pendingPhoto || !$("new-specimen-taxon").value || !cultivarReady || !lotReady) {
-      writeMessage("Verifica le associazioni della specie prima di salvare.");
-      return;
+    if (writing || isLoggingOut() || pendingPhoto) return;
+    const taxonId=$("new-specimen-taxon").value;
+    if(taxonId&&(!cultivarReady||!lotReady)){
+      writeMessage("Verifica le associazioni della specie prima di salvare.");return;
     }
     const data = new FormData(formSpecimen);
     const quantity=Number(data.get("quantity"));
-    const label=String(data.get("display_label")).trim();
+    const label=String(data.get("display_label")??"").trim();
+    if(!label){writeMessage("Inserisci l’etichetta per salvare.");return;}
     if(!Number.isSafeInteger(quantity)||quantity<1||quantity>20){
       writeMessage("Indica da 1 a 20 esemplari.");return;
     }
@@ -518,10 +521,10 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     }
     const saved = await sendWrite(formSpecimen, "/api/v1/admin/specimens", {
       ...(quantity>1?{quantity}:{}),
-      taxon_id: String(data.get("taxon_id")),
-      cultivar_id: String(data.get("cultivar_id")) || null,
-      seed_lot_id: String(data.get("seed_lot_id")) || null,
-      display_label: String(data.get("display_label")).trim() || null,
+      taxon_id: taxonId || null,
+      cultivar_id: taxonId ? data.get("cultivar_id") || null : null,
+      seed_lot_id: taxonId ? data.get("seed_lot_id") || null : null,
+      display_label: label,
       private_location: String(data.get("private_location")).trim() || null,
       internal_notes: String(data.get("internal_notes")).trim() || null
     });

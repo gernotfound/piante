@@ -202,6 +202,7 @@
 }
 .admin-form textarea { resize: vertical; }
 .admin-form button { margin-top: 10px; min-height: 46px; align-self: flex-start; }
+.admin-classification-fields { display: grid; gap: 8px; min-width: 0; }
 .admin-form-status { margin: 0; color: #476653; font-size: .9rem; line-height: 1.45; }
 .admin-form-status:empty, #specimen-association-status:empty, #new-specimen-photo-status:empty { display: none; }
 .specimen-taxa-actions { display: flex; flex-wrap: wrap; gap: 8px; }

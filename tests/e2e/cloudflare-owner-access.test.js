@@ -145,8 +145,8 @@ test("admin mobile: aggiunta specie e pianta, reazione a conflitto senza perdere
     await page.getByRole("button",{name:"Salva specie"}).click();
     await page.waitForFunction(()=>document.querySelector("#new-specimen-taxon").options.length===2);
     await page.locator('[data-create="specimen-create"]').click();
-    await page.getByLabel("Specie",{exact:true}).selectOption(taxonId);
-    await page.getByLabel("Etichetta (facoltativa)").fill("Avocado balcone");
+    await page.getByLabel("Specie (facoltativa)",{exact:true}).selectOption(taxonId);
+    await page.getByLabel("Etichetta",{exact:true}).fill("Avocado balcone");
     await page.waitForFunction(()=>!document.querySelector("#new-specimen-cultivar").disabled && !document.querySelector("#new-specimen-lot").disabled);
     await page.getByRole("button",{name:"Salva pianta"}).click();
     await page.getByRole("button",{name:"Avocado balcone"}).waitFor();

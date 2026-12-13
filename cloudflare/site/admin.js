@@ -53,7 +53,8 @@ const cancelBackup = bindBackup({button:$("download-backup"),link:$("save-backup
 const { renderTaxonCultivars, renderEditForms, renderJournal } = createAdminDetails({
   $, details, detailBaselines, api,
   isBusy: () => editor.writing || loggingOut,
-  mayReplaceDetail, sendWrite, formSnapshot, clearDetails, selectType, writeMessage
+  mayReplaceDetail, sendWrite, formSnapshot, clearDetails, selectType, writeMessage,
+  waitForWrite:editor.waitForWrite
 });
 
 function activate(button, active) {

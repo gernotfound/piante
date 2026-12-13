@@ -23,7 +23,8 @@ test("mobile photo creation: confirmed specimen survives a failed upload; retry 
     await page.route("**/api/v1/admin/specimens?*",r=>r.fulfill(json({items:plant?[plant]:[],nextCursor:null})));
     await page.route("**/api/v1/admin/specimens",r=>{
       posts++;const body=r.request().postDataJSON();
-      plant={id:body.id,code:"ABC234",version:1,taxon_name:"Avocado",display_label:body.display_label,published_at:null};
+      assert.equal(body.taxon_id,null);assert.equal(body.cultivar_id,null);assert.equal(body.seed_lot_id,null);
+      plant={id:body.id,code:"ABC234",version:1,taxon_id:null,taxon_name:null,display_label:body.display_label,published_at:null};
       return r.fulfill(json({id:plant.id,code:plant.code,version:1},201));
     });
     await page.route("**/api/v1/admin/specimens/*/photos",async r=>{
@@ -52,22 +53,8 @@ test("mobile photo creation: confirmed specimen survives a failed upload; retry 
     const save=page.locator("#specimen-save");
     const retryTaxa=page.getByRole("button",{name:"Riprova specie",exact:true});
     await retryTaxa.waitFor();
-    assert.equal(await save.isDisabled(),true);
-    assert.equal(await save.evaluate(node=>getComputedStyle(node).cursor),"not-allowed");
-    await page.getByText("Seleziona una specie per salvare.",{exact:true}).waitFor();
+    assert.equal(await save.isEnabled(),true);
     assert.equal(posts,0);
-    failTaxa=false;
-    await retryTaxa.click();
-    await page.getByText(/Nessuna specie registrata/).waitFor();
-    await page.getByRole("button",{name:"Aggiungi specie",exact:true}).click();
-    await page.getByLabel("Nome comune").fill("Avocado");
-    await page.getByRole("button",{name:"Salva specie",exact:true}).click();
-    await page.waitForFunction(()=>document.querySelector("#new-specimen-taxon").options.length===2);
-    await page.locator('[data-create="specimen-create"]').click();
-    assert.equal(await page.locator("#new-specimen-label").inputValue(),"Avocado foto");
-    assert.equal(await page.locator("#new-specimen-photo").evaluate(node=>node.files[0]?.name),"synthetic.webp");
-    assert.equal(await page.locator("#new-specimen-photo-note").inputValue(),"Foto di prova");
-    await page.locator("#new-specimen-taxon").selectOption(taxa[0].id);
     await save.click();
     const retry=page.getByRole("button",{name:"Riprova solo la foto"});
     await retry.waitFor();

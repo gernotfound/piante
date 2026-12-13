@@ -31,7 +31,7 @@ const TAXON_DETAIL_FIELDS = [
 ];
 
 const SPECIMEN_FROM = `FROM specimens AS s
-  JOIN taxa AS t ON t.id = s.taxon_id
+  LEFT JOIN taxa AS t ON t.id = s.taxon_id
   LEFT JOIN cultivars AS c ON c.id = s.cultivar_id
   LEFT JOIN public_listings AS l ON l.specimen_id = s.id
   LEFT JOIN specimen_cultivation_state AS state ON state.specimen_id = s.id`;
