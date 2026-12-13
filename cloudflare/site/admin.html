@@ -224,6 +224,11 @@
             <label for="new-specimen-quantity">Numero di esemplari</label>
             <input id="new-specimen-quantity" name="quantity" type="number" min="1" max="20" step="1" value="1" required>
             <p>Per più esemplari con le stesse caratteristiche verranno creati codici individuali. L'etichetta, se compilata, avrà un numero progressivo.</p>
+            <fieldset class="specimen-ranges"><legend>Intervalli di coltivazione (facoltativi)</legend><p class="filter-hint">Inserisci soltanto valori noti per questo esemplare. Puoi lasciare ogni limite vuoto.</p>
+              <div class="specimen-range-pair"><div><label for="new-specimen-temperature_min_c">Temperatura minima (°C)</label><input id="new-specimen-temperature_min_c" name="temperature_min_c" type="number" step="any" min="-90" max="70"></div><div><label for="new-specimen-temperature_max_c">Temperatura massima (°C)</label><input id="new-specimen-temperature_max_c" name="temperature_max_c" type="number" step="any" min="-90" max="70"></div></div>
+              <div class="specimen-range-pair"><div><label for="new-specimen-soil_ph_min">pH minimo del terreno</label><input id="new-specimen-soil_ph_min" name="soil_ph_min" type="number" step="any" min="0" max="14"></div><div><label for="new-specimen-soil_ph_max">pH massimo del terreno</label><input id="new-specimen-soil_ph_max" name="soil_ph_max" type="number" step="any" min="0" max="14"></div></div>
+              <div class="specimen-range-pair"><div><label for="new-specimen-wind_min_kmh">Vento minimo (km/h)</label><input id="new-specimen-wind_min_kmh" name="wind_min_kmh" type="number" step="any" min="0" max="1000"></div><div><label for="new-specimen-wind_max_kmh">Vento massimo (km/h)</label><input id="new-specimen-wind_max_kmh" name="wind_max_kmh" type="number" step="any" min="0" max="1000"></div></div>
+            </fieldset>
             <label for="new-specimen-location">Posizione privata (facoltativa)</label>
             <input id="new-specimen-location" name="private_location" maxlength="500">
             <label for="new-specimen-notes">Note interne (facoltative)</label>

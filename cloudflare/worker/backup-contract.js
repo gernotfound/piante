@@ -37,6 +37,12 @@ export const BACKUP_TABLES = Object.freeze([
   table("taxon_harvest_months", "taxon_id month:I", "taxon_id month"),
 ]);
 
+// Schema 13 appends six nullable REAL fields without altering older backup contracts.
+export function backupTablesForSchema(version){
+  if(version!==13)return BACKUP_TABLES;
+  return BACKUP_TABLES.map(t=>t.name!=="specimens"?t:table(t.name,t.columns.map(c=>c.name+":"+c.type).join(" ")+" temperature_min_c:R temperature_max_c:R soil_ph_min:R soil_ph_max:R wind_min_kmh:R wind_max_kmh:R",t.primaryKey.join(" ")));
+}
+
 // D1 Production and native workerd may expose these reserved provider tables.
 // Exclude only the two observed internal names, never arbitrary application DDL.
 export const BACKUP_SCHEMA_QUERY = "SELECT type,name,tbl_name,sql FROM main.sqlite_schema WHERE name NOT GLOB 'sqlite_*' AND name NOT IN ('_cf_KV','_cf_METADATA') ORDER BY type,name";

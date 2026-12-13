@@ -1,27 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
+import { expectedRecoverySchema } from "../../scripts/verify-d1-recovery.mjs";
+import { fixtureWrite } from "../support/sqlite-fixture-grant.js";
 import worker from "../../cloudflare/worker/index.js";
 
-const schema = readFileSync(new URL("../../cloudflare/migrations/0001_initial.sql", import.meta.url), "utf8") + "\n" +
-  readFileSync(new URL("../../cloudflare/migrations/0002_publication_version.sql", import.meta.url), "utf8") + "\n" +
-  readFileSync(new URL("../../cloudflare/migrations/0003_specimen_measurements.sql", import.meta.url), "utf8") + "\n" +
-  readFileSync(new URL("../../cloudflare/migrations/0004_cultivation_places.sql", import.meta.url), "utf8") + "\n" +
-  readFileSync(new URL("../../cloudflare/migrations/0005_cultivation_events.sql", import.meta.url), "utf8") + "\n" +
-  readFileSync(new URL("../../cloudflare/migrations/0006_specimen_inventory_state.sql", import.meta.url), "utf8") + "\n" +
-  readFileSync(new URL("../../cloudflare/migrations/0007_cultivation_batches.sql", import.meta.url), "utf8") + "\n" +
-  readFileSync(new URL("../../cloudflare/migrations/0008_public_botanical_profiles.sql", import.meta.url), "utf8") + "\n" +
-  readFileSync(new URL("../../cloudflare/migrations/0009_owner_sessions.sql", import.meta.url), "utf8");
 const ISSUER = "https://piantee-owner-tests.kinde.com";
 const OWNER = "kp_owner_7335d41761da459d899c0a01c76a2f94";
 const SITE = "https://piantee.example.test";
 const SECRET = Buffer.alloc(32, 17).toString("base64url");
 
 function newDatabase() {
-  const sql = new DatabaseSync(":memory:");
-  sql.exec("PRAGMA foreign_keys = ON");
-  sql.exec(schema);
+  const sql = expectedRecoverySchema();
   const db = {
     prepare(query) {
       const stmt = sql.prepare(query);
@@ -39,6 +28,7 @@ function newDatabase() {
 }
 
 function seed(sql) {
+  fixtureWrite(sql,()=>{
   const now = "2026-11-14T10:00:00.000Z";
   sql.prepare(`INSERT INTO taxa
     (id,kind,name,name_key,category,created_at,updated_at)
@@ -67,6 +57,7 @@ function seed(sql) {
       "NOTE_SEGRETE_" + String(i), "PROVENIENZA_INTERNA", "POSIZIONE_PRIVATA", now, updated);
     if (i === 0) published.run(id, now, now);
   }
+  });
 }
 
 async function accessFixture(sql) {
@@ -79,7 +70,7 @@ async function accessFixture(sql) {
     const payload = { purpose: "session", sub: OWNER, iat: now - 1, exp: now + 600, id, ...changes };
     if (sql && Object.keys(changes).length === 0) {
       const hash = Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(id))).toString("hex");
-      sql.prepare("INSERT INTO owner_sessions(session_hash,expires_at) VALUES (?,?)").run(hash,payload.exp);
+      fixtureWrite(sql,()=>sql.prepare("INSERT INTO owner_sessions(session_hash,expires_at) VALUES (?,?)").run(hash,payload.exp));
     }
     const value = Buffer.from(JSON.stringify(payload)).toString("base64url");
     const key = await crypto.subtle.importKey("raw", Buffer.from(SECRET, "base64url"),
@@ -128,6 +119,8 @@ test("sessione firmata e registrata del solo owner abilita lettura privata senza
   assert.equal(list.body.items.length, 2);
   assert.ok(list.body.nextCursor);
   assert.equal(list.body.items[0].id, "plant-6");
+  assert.equal(list.body.items[0].cover_photo_id, null);
+  assert.equal(list.body.items[0].profile_cold_min_c, null);
   assert.equal(Object.hasOwn(list.body.items[0], "internal_notes"), false);
 
   const ids = [...list.body.items.map(row => row.id)];

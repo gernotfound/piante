@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { privateRoot } from "./export-d1-backup.mjs";
 import { readBounded,publishLocalDatabase } from "./d1-local-restore.mjs";
 import { applyRecoverySchema,recoverySchema,validateBackup } from "./verify-d1-recovery.mjs";
-import { BACKUP_FORMAT,BACKUP_SCHEMA_VERSION,BACKUP_SCHEMA_SHA256,BACKUP_TABLES,
+import { BACKUP_FORMAT,BACKUP_SCHEMA_VERSION,BACKUP_SCHEMA_SHA256,backupTablesForSchema,
   MAX_BACKUP_TABLE_ROWS,MAX_BACKUP_TABLE_BYTES,MAX_BACKUP_PAYLOAD_BYTES,MAX_BACKUP_FILE_BYTES } from "../cloudflare/worker/backup-contract.js";
 
 function hash(value){return createHash("sha256").update(value).digest("hex");}
@@ -28,6 +28,7 @@ function decode(value,type){
 }
 
 export function parseLogicalBackup(bytes,{schemaVersion=BACKUP_SCHEMA_VERSION,schemaSha256=BACKUP_SCHEMA_SHA256}={}){
+  const tables=backupTablesForSchema(schemaVersion);
   requireValid(bytes.length<=MAX_BACKUP_FILE_BYTES);
   const file=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
   requireValid(file?.format===BACKUP_FORMAT&&typeof file.payload==="string"&&
@@ -35,8 +36,8 @@ export function parseLogicalBackup(bytes,{schemaVersion=BACKUP_SCHEMA_VERSION,sc
   const snapshot=JSON.parse(file.payload);
   requireValid(snapshot?.schemaVersion===schemaVersion&&snapshot.schemaSha256===schemaSha256&&
     snapshot.sessionsIncluded===false&&iso(snapshot.startedAt)&&iso(snapshot.capturedAt)&&
-    snapshot.startedAt<=snapshot.capturedAt&&Array.isArray(snapshot.tables)&&snapshot.tables.length===BACKUP_TABLES.length);
-  for(const [i,table] of BACKUP_TABLES.entries()){
+    snapshot.startedAt<=snapshot.capturedAt&&Array.isArray(snapshot.tables)&&snapshot.tables.length===tables.length);
+  for(const [i,table] of tables.entries()){
     const data=snapshot.tables[i];
     requireValid(data?.name===table.name&&Array.isArray(data.rows)&&
       Number.isSafeInteger(data.count)&&data.count===data.rows.length&&data.count<=MAX_BACKUP_TABLE_ROWS&&
@@ -50,6 +51,7 @@ export function parseLogicalBackup(bytes,{schemaVersion=BACKUP_SCHEMA_VERSION,sc
 }
 
 export function populateLogicalDatabase(db,snapshot,{schemaVersion=BACKUP_SCHEMA_VERSION,schemaSha256=BACKUP_SCHEMA_SHA256}={}){
+  const tables=backupTablesForSchema(schemaVersion);
   // Use only reviewed migration DDL and parameterized inserts into fixed tables.
   // Never run SQL supplied by a backup. Install historical/publication triggers
   // after loading rows so restored versions and timestamps cannot be incremented.
@@ -60,7 +62,7 @@ export function populateLogicalDatabase(db,snapshot,{schemaVersion=BACKUP_SCHEMA
   db.exec("BEGIN; PRAGMA defer_foreign_keys=ON");
   try{
     for(const trigger of triggers)db.exec('DROP TRIGGER "'+trigger.name.replaceAll('"','""')+'"');
-    for(const [i,table] of BACKUP_TABLES.entries()){
+    for(const [i,table] of tables.entries()){
       const insert=db.prepare("INSERT INTO main."+table.name+" ("+table.columns.map(c=>c.name).join(",")+") VALUES ("+
         table.columns.map(()=>"?").join(",")+")");
       for(const row of snapshot.tables[i].rows)insert.run(...row.map((value,j)=>decode(value,table.columns[j].type)));
@@ -70,7 +72,7 @@ export function populateLogicalDatabase(db,snapshot,{schemaVersion=BACKUP_SCHEMA
     // printf: different SQLite releases can serialize the same REAL differently.
     // Read INTEGERs as BigInt and quote TEXT in SQL to preserve embedded NULs
     // on bindings that otherwise truncate strings at the first NUL.
-    for(const [i,table] of BACKUP_TABLES.entries()){
+    for(const [i,table] of tables.entries()){
       const projection=table.columns.map(({name,type})=>type==="T"?"json_quote("+name+") AS "+name:name);
       const read=db.prepare("SELECT "+projection.join(",")+" FROM main."+table.name+
         " ORDER BY "+table.primaryKey.join(","));

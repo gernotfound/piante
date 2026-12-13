@@ -200,6 +200,37 @@ function syncInventoryInteraction() {
   for (const row of list.querySelectorAll(".admin-row")) row.disabled = locked;
   more.disabled = busy || locked;
 }
+function specimenCover(item) {
+  const frame=document.createElement("span");
+  frame.className="specimen-row-cover";
+  frame.setAttribute("aria-hidden","true");
+  const placeholder=document.createElement("span");
+  placeholder.textContent="Senza foto";
+  frame.append(placeholder);
+  if(typeof item.cover_photo_id==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(item.cover_photo_id)){
+    const image=document.createElement("img");
+    image.alt="";image.width=72;image.height=72;image.loading="lazy";image.decoding="async";
+    image.addEventListener("load",()=>{placeholder.hidden=true;image.classList.add("is-loaded");},{once:true});
+    image.addEventListener("error",()=>{image.remove();placeholder.hidden=false;},{once:true});
+    image.src="/api/v1/admin/specimens/"+encodeURIComponent(item.id)+"/photos/"+item.cover_photo_id+"/thumbnail";
+    frame.append(image);
+  }
+  return frame;
+}
+function profileTemperature(value,label="Min. profilo: "){
+  const element=document.createElement("span");
+  element.className="specimen-row-temperature";
+  const ns="http://www.w3.org/2000/svg";
+  const icon=document.createElementNS(ns,"svg");
+  icon.setAttribute("viewBox","0 0 24 24");icon.setAttribute("aria-hidden","true");
+  icon.setAttribute("fill","none");icon.setAttribute("stroke","currentColor");
+  icon.setAttribute("stroke-width","1.8");icon.setAttribute("stroke-linecap","round");
+  const shape=document.createElementNS(ns,"path");
+  shape.setAttribute("d","M9 14.5V5a3 3 0 0 1 6 0v9.5a5 5 0 1 1-6 0ZM12 10v7");
+  icon.append(shape);
+  element.append(icon,document.createTextNode(label+String(value).replace(".",",")+" °C"));
+  return element;
+}
 function renderInventory() {
   const focusedId = list.contains(document.activeElement) ? document.activeElement.dataset.recordId : null;
   const f=filterValues();
@@ -233,17 +264,37 @@ function renderInventory() {
       button.setAttribute("aria-describedby",[button.getAttribute("aria-describedby"),badge.id].filter(Boolean).join(" "));
       head.append(badge);
     }
-    button.append(head);
+    const isSpecimen=type==="specimens";
+    const content=isSpecimen?document.createElement("span"):button;
+    if(isSpecimen){
+      button.classList.add("specimen-row");
+      content.className="specimen-row-content";
+      button.append(specimenCover(item),content);
+    }
+    content.append(head);
     button.setAttribute("aria-label",label(item,type));
-    const meta=[item.code?"#"+item.code:"",item.taxon_name!==title.textContent?item.taxon_name:"",item.cultivar_name,item.scientific_name,item.category,item.parent_name,item.container_name,item.location_name,item.capacity_l==null?"":item.capacity_l+" L",
-      MODE_LABELS[item.cultivation_mode],item.height_cm==null?"":item.height_cm+" cm",HEALTH_LABELS[item.health_status],
-      item.death_on?"Morte registrata":""].filter(Boolean);
+    const meta=(isSpecimen
+      ? [item.taxon_name||"Da classificare",item.code?"#"+item.code:"",item.death_on?"Morte registrata":""]
+      : [item.code?"#"+item.code:"",item.taxon_name!==title.textContent?item.taxon_name:"",item.cultivar_name,item.scientific_name,item.category,item.parent_name,item.container_name,item.location_name,item.capacity_l==null?"":item.capacity_l+" L"]).filter(Boolean);
     if(meta.length){
       const sub=document.createElement("span");
       sub.className="admin-row-meta";sub.id="admin-row-meta-"+item.id;sub.textContent=meta.join(" · ");
       const descriptions=[button.getAttribute("aria-describedby"),sub.id].filter(Boolean);
       button.setAttribute("aria-describedby",descriptions.join(" "));
-      button.append(sub);
+      content.append(sub);
+    }
+    if(isSpecimen){
+      const values=Number.isFinite(item.temperature_min_c)||Number.isFinite(item.temperature_max_c)
+        ? [[item.temperature_min_c,"Min. "],[item.temperature_max_c,"Max. "]]
+        : [[item.profile_cold_min_c,"Min. profilo: "]];
+      const temperatures=values.filter(([value])=>Number.isFinite(value));
+      if(temperatures.length){
+        const line=document.createElement("span");line.className="specimen-row-temperatures";
+        line.id="admin-row-temperature-"+item.id;
+        for(const [value,label] of temperatures)line.append(profileTemperature(value,label));
+        button.setAttribute("aria-describedby",[button.getAttribute("aria-describedby"),line.id].filter(Boolean).join(" "));
+        content.append(line);
+      }
     }
     button.addEventListener("click",()=>{
       if(bulkSelection&&type==="specimens")toggleBulkTarget(item);
@@ -291,6 +342,7 @@ const fieldNames = {
  code:"Codice identificativo", name:"Nome comune", scientific_name:"Nome scientifico",
  kind:"Tipo botanico", category:"Categoria", description:"Descrizione", growth_habit:"Portamento",
  light:"Esposizione", water:"Irrigazione", pollination:"Impollinazione", cold_min_c:"Temperatura minima (°C)",
+ temperature_min_c:"Temperatura minima (°C)", temperature_max_c:"Temperatura massima (°C)", soil_ph_min:"pH minimo del terreno", soil_ph_max:"pH massimo del terreno", wind_min_kmh:"Vento minimo (km/h)", wind_max_kmh:"Vento massimo (km/h)",
  cold_notes:"Note sulla resistenza al freddo", cold_source_url:"Fonte della temperatura",
  taxon_name:"Specie", cultivar_name:"Cultivar", display_label:"Etichetta", life_stage:"Stato della pianta",
  propagation_method:"Metodo di propagazione", source_details:"Provenienza", private_location:"Posizione privata",
@@ -529,7 +581,8 @@ async function showDetail(id, type) {
     if (type === "specimens") {
       renderPhotos({details,specimen:data,api,runPhotoWrite:editor.runPhotoWrite,
         isBusy:()=>editor.writing||loggingOut,sessionStamp:()=>sessionRevision,
-        isCurrent:stamp=>authenticated&&!loggingOut&&stamp===sessionRevision,formSnapshot,detailBaselines});
+        isCurrent:stamp=>authenticated&&!loggingOut&&stamp===sessionRevision,formSnapshot,detailBaselines,
+        onCoverChange:()=>{if(selected==="specimens")loadPage(true,pendingSpecimenFilters||appliedSpecimenFilters);}});
       renderMeasurements({details, specimen:data, api, sendWrite, formSnapshot, detailBaselines,
         isBusy:()=>editor.writing||loggingOut,refreshSpecimenInventory});
       renderCultivationEvents({details,specimen:data,api,sendWrite,formSnapshot,detailBaselines,

@@ -2,6 +2,8 @@ import {makePhotoDraft,uploadPhotoDraft,photoError} from "./admin-photos.js";
 // Creation workflows keep the tab-scoped retry ID and input-locking state together.
 import { createPlaceEditor } from "./admin-places.js";
 
+const RANGE_KEYS=["temperature_min_c","temperature_max_c","soil_ph_min","soil_ph_max","wind_min_kmh","wind_max_kmh"];
+
 function recoveryRead(path,method,taxonId) {
   const match=/^\/api\/v1\/admin\/(taxa|cultivars|specimens|seed-lots|locations|containers)\/([A-Za-z0-9_-]{1,96})(\/publication)?$/.exec(path);
   if(!match)return null;
@@ -174,7 +176,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     $("specimen-add-taxon").disabled = locked || Boolean(pendingPhoto);
     // A confirmed plant cannot be edited or submitted again while its photo
     // remains pending. Retry only the original photo UUID.
-    for(const id of ["new-specimen-taxon","new-specimen-quantity","new-specimen-label","new-specimen-location","new-specimen-notes"])
+    for(const id of ["new-specimen-taxon","new-specimen-quantity","new-specimen-label","new-specimen-location","new-specimen-notes",...RANGE_KEYS.map(key=>"new-specimen-"+key)])
       $(id).disabled=writing||isLoggingOut()||Boolean(pendingPhoto);
     if(pendingPhoto){
       $("new-specimen-cultivar").disabled=true;
@@ -508,6 +510,12 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     if(quantity>1&&label.length+(" "+quantity+"/"+quantity).length>180){
       writeMessage("Accorcia l'etichetta per lasciare spazio alla numerazione.");return;
     }
+    const ranges=Object.fromEntries(RANGE_KEYS.filter(key=>data.has(key)&&data.get(key)!=="").map(key=>[key,Number(data.get(key))]));
+    for(let i=0;i<RANGE_KEYS.length;i+=2){
+      if(ranges[RANGE_KEYS[i]]>ranges[RANGE_KEYS[i+1]]){
+        writeMessage("Il limite minimo non può superare quello massimo.");return;
+      }
+    }
     const file=$("new-specimen-photo").files[0];
     if(quantity>1&&file){writeMessage("La foto è riferita a un solo esemplare. Rimuovi la foto o indica una sola pianta.");return;}
     if(quantity>1&&!window.confirm("Creare "+quantity+" esemplari distinti con le associazioni e le informazioni indicate?"))return;
@@ -525,6 +533,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
       cultivar_id: taxonId ? data.get("cultivar_id") || null : null,
       seed_lot_id: taxonId ? data.get("seed_lot_id") || null : null,
       display_label: label,
+      ...ranges,
       private_location: String(data.get("private_location")).trim() || null,
       internal_notes: String(data.get("internal_notes")).trim() || null
     });
@@ -534,6 +543,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     formSpecimen.elements.namedItem("display_label").value = "";
     formSpecimen.elements.namedItem("private_location").value = "";
     formSpecimen.elements.namedItem("internal_notes").value = "";
+    for(const key of RANGE_KEYS)formSpecimen.elements.namedItem(key).value="";
     if(draft){pendingPhoto={specimen:saved.id,code:saved.code,draft};syncAssociationControls();await retryCreatedPhoto();return;}
     finishCreation();
   });

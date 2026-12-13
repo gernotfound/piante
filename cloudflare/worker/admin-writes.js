@@ -11,9 +11,15 @@ const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const TAXON = { name:120, scientific_name:180, category:120,
   description:3000, growth_habit:300, light:300, water:300,
   pollination:1000, cold_notes:2000, cold_source_url:2048, catalog_class:40, pot_suitability:40, pot_notes:2000 };
+const RANGE_LIMITS = {"temperature_min_c":[-90,70],"temperature_max_c":[-90,70],"soil_ph_min":[0,14],"soil_ph_max":[0,14],"wind_min_kmh":[0,1000],"wind_max_kmh":[0,1000]};
+function validateRanges(values){
+  for(const [min,max] of [["temperature_min_c","temperature_max_c"],["soil_ph_min","soil_ph_max"],["wind_min_kmh","wind_max_kmh"]]){
+    if(values[min]!=null&&values[max]!=null&&values[min]>values[max])throw new Invalid();
+  }
+}
 const PLANT = { display_label:180, life_stage:80, propagation_method:120,
   source_details:1500, private_location:500, internal_notes:10000,
-  image_url:2048, sown_on:10 };
+  image_url:2048, sown_on:10, ...RANGE_LIMITS };
 const CULTIVAR = { name:120, fruit_notes:3000, cold_notes:2000,
   cold_source_url:2048, pollination:1000, pot_suitability:40, pot_notes:2000 };
 function uri(value) {
@@ -33,6 +39,12 @@ function normalized(key,value,group) {
   if(key==="catalog_class"||key==="pot_suitability") {
     if(value===null)return null;
     if(!(key==="catalog_class"?CATALOG_CLASSES:POT_SUITABILITY).includes(value))throw new Invalid();
+    return value;
+  }
+  if(Object.hasOwn(RANGE_LIMITS,key)) {
+    if(value===null)return null;
+    const [min,max]=RANGE_LIMITS[key];
+    if(typeof value!=="number"||!Number.isFinite(value)||value<min||value>max)throw new Invalid();
     return value;
   }
   if(key==="cold_min_c") {
@@ -86,6 +98,7 @@ async function addCultivar(db,data,now) {
 }
 function plantFields(content){
   const v=fields(content,PLANT,["taxon_id","cultivar_id","seed_lot_id"]);
+  validateRanges(v);
   if(!v.display_label||(!v.taxon_id&&(v.cultivar_id||v.seed_lot_id)))throw new Invalid();
   return {taxon_id:v.taxon_id??null,cultivar_id:v.cultivar_id??null,seed_lot_id:v.seed_lot_id??null,
     ...Object.fromEntries(Object.keys(PLANT).map(key=>[key,v[key]??null]))};
@@ -107,7 +120,8 @@ async function addPlant(db,data,now){
     const quantity=batchQuantity(identity.content.quantity);
     const expected=plantFields(Object.fromEntries(Object.entries(identity.content).filter(([key])=>key!=="quantity")));
     if(expected.display_label.length+(" "+quantity+"/"+quantity).length>180)throw new Invalid();
-    return commitCultivationBatch(db,{id:identity.id,kind:"specimens",canonical:{quantity,...expected},quantity,now,build:()=>{
+    // Keep previously recorded batch digests stable when optional ranges are absent.
+    return commitCultivationBatch(db,{id:identity.id,kind:"specimens",canonical:{quantity,...Object.fromEntries(Object.entries(expected).filter(([key,value])=>!Object.hasOwn(RANGE_LIMITS,key)||value!==null))},quantity,now,build:()=>{
       const items=[],statements=[];
       for(let index=0;index<quantity;index++){
         const display_label=expected.display_label+" "+(index+1)+"/"+quantity;
@@ -139,6 +153,7 @@ async function patch(db,table,id,data,now) {
   const copy=Object.fromEntries(Object.entries(data).filter(([k])=>!["version","harvest_months","aliases"].includes(k)));
   if(!Object.keys(copy).length&&months===undefined&&aliases===undefined)throw new Invalid();
   const v=fields(copy,selectorFields[table],extra);
+  if(table==="specimens")validateRanges(v);
   if(Object.hasOwn(v,"name"))v.name_key=nameKey(v.name);
   const pairs=Object.entries(v);
   const assignments=[...pairs.map(([key])=>key+"=?"),"updated_at=?","version=version+1"];

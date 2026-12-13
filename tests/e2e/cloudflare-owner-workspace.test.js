@@ -130,7 +130,7 @@ test("admin: associazioni indisponibili o incoerenti impediscono di salvare e il
       posts++;
       const payload=route.request().postDataJSON();
       assert.deepEqual({...payload,id:null},{taxon_id:"t1",cultivar_id:"c1",seed_lot_id:"l1",
-        display_label:"Bozza avocado",private_location:null,internal_notes:null,id:null});
+        display_label:"Bozza avocado",temperature_min_c:-4.5,temperature_max_c:35,soil_ph_min:5.5,soil_ph_max:7,wind_min_kmh:0,wind_max_kmh:45,private_location:null,internal_notes:null,id:null});
       if(createId)assert.equal(payload.id,createId,"uncertain retry must keep its UUID");
       else createId=payload.id;
       if(malformedCode)return route.fulfill(json({id:payload.id,code:234567,version:1},201));
@@ -141,6 +141,8 @@ test("admin: associazioni indisponibili o incoerenti impediscono di salvare e il
     await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
     await page.locator("#new-specimen-taxon").selectOption("t1");
     await page.locator("#new-specimen-label").fill("Bozza avocado");
+    const ranges={temperature_min_c:-4.5,temperature_max_c:35,soil_ph_min:5.5,soil_ph_max:7,wind_min_kmh:0,wind_max_kmh:45};
+    for(const [key,value] of Object.entries(ranges))await page.locator("#new-specimen-"+key).fill(String(value));
     const retry=page.getByRole("button",{name:"Riprova associazioni"});
     const save=page.getByRole("button",{name:"Salva pianta"});
     await retry.waitFor();
@@ -168,16 +170,23 @@ test("admin: associazioni indisponibili o incoerenti impediscono di salvare e il
     assert.equal(await page.locator("#new-specimen-cultivar").inputValue(),"c1");
     assert.equal(await page.locator("#new-specimen-label").inputValue(),"Bozza avocado");
     await page.locator("#new-specimen-lot").selectOption("l1");
+    await page.locator("#new-specimen-temperature_min_c").fill("36");
+    await save.click();
+    await page.getByText("Il limite minimo non può superare quello massimo.").waitFor();
+    assert.equal(posts,0);
+    await page.locator("#new-specimen-temperature_min_c").fill("-4.5");
     await save.click();
     await page.getByText(/Esito del salvataggio non confermato/).waitFor();
     assert.equal(await page.locator("#new-specimen-label").inputValue(),"Bozza avocado");
     assert.equal(await page.locator("#new-specimen-lot").inputValue(),"l1");
     assert.equal(posts,1);
+    for(const [key,value] of Object.entries(ranges))assert.equal(await page.locator("#new-specimen-"+key).inputValue(),String(value));
     // Synthetic response did not create a record: explicitly retry with a valid receipt.
     malformedCode=false;
     await save.click();
     await page.getByRole("button",{name:"Bozza avocado"}).waitFor();
     assert.equal(posts,2);
+    for(const key of Object.keys(ranges))assert.equal(await page.locator("#new-specimen-"+key).inputValue(),"");
   }finally{await page.close();}
 });
 
@@ -190,7 +199,7 @@ test("workspace: navigazione mobile essenziale, scheda affiancata su desktop e a
   try{
     await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
     await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:[
-      {id:"plant-1",display_label:"Avocado in vaso",taxon_name:"Avocado",code:"ABC234",published_at:null,version:1},
+      {id:"plant-1",display_label:"Avocado in vaso",taxon_name:"Avocado",code:"ABC234",published_at:null,version:1,cover_photo_id:"30000000-0000-4000-8000-000000000001",profile_cold_min_c:0,temperature_min_c:-4.5,temperature_max_c:35,location_name:"Ubicazione dettagliata",height_cm:150},
       {id:"plant-2",display_label:"Mango",taxon_name:"Mango",code:"DEF234",published_at:"2026-12-01T10:00:00Z",version:1}
     ],nextCursor:null})));
     await page.route("**/api/v1/admin/specimens/plant-1",route=>route.fulfill(json({
@@ -208,6 +217,13 @@ test("workspace: navigazione mobile essenziale, scheda affiancata su desktop e a
     const descriptionParts=description.split(" ");
     assert.equal(await page.locator("#"+descriptionParts[0]).innerText(),"Privata");
     assert.match(await page.locator("#"+descriptionParts[1]).innerText(),/#ABC234/);
+    const compact=page.locator('[data-record-id="plant-1"]');
+    assert.match(await compact.innerText(),/Avocado/);
+    assert.match(await compact.innerText(),/Min\. -4,5 °C/);
+    assert.match(await compact.innerText(),/Max\. 35 °C/);
+    assert.doesNotMatch(await compact.innerText(),/Ubicazione dettagliata|150 cm/);
+    assert.equal(await page.locator('[data-record-id="plant-2"] .specimen-row-temperature').count(),0);
+    assert.equal(await page.locator('[data-record-id="plant-2"] .specimen-row-cover').innerText(),"Senza foto");
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
     await page.getByRole("button",{name:"Avocado in vaso"}).click();
     await page.locator("#admin-detail").waitFor({state:"visible"});

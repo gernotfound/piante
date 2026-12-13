@@ -55,7 +55,7 @@ export async function validatePhotoBackupStart(start) {
   requireBackup(data.length<=1000000&&await photoDigest(data)===botanical.sha256);
   const snapshot=JSON.parse(botanical.payload);
   requireBackup((snapshot.schemaVersion===10||
-    (snapshot.schemaVersion===12&&snapshot.schemaSha256===photoSchemaSha256))&&
+    ([12,13].includes(snapshot.schemaVersion)&&snapshot.schemaSha256===photoSchemaSha256))&&
     snapshot.sessionsIncluded===false&&Array.isArray(snapshot.tables)&&
     snapshot.tables.length===17&&new Set(snapshot.tables.map(t=>t.name)).size===17&&
     typeof snapshot.capturedAt==="string"&&Number.isFinite(Date.parse(snapshot.capturedAt))&&
