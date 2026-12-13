@@ -10,3 +10,4 @@ import "./cloudflare-recovery.cases.js";
 import "./cloudflare-backup.cases.js";
 import "./cloudflare-photo-backup.cases.js";
 import "./cloudflare-photo-api.cases.js";
+import "./cloudflare-optional-specimen.cases.js";
