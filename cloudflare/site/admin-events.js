@@ -217,7 +217,7 @@ export function renderCultivationEvents({details,specimen,api,sendWrite,formSnap
 const BULK_TYPES=["watering","fertilization","pruning","treatment","pollination"];
 export function renderBulkEvents({details,targets,sendWrite,formSnapshot,detailBaselines,isBusy,remove,onSaved}){
   const section=node("section");section.className="admin-edit-form";
-  const help=node("p","Seleziona da 2 a 20 piante nell'inventario, anche in pagine diverse. Le quantità dell'intervento sono riferite a ogni singola pianta, non al totale.");
+  const help=node("p","Seleziona da 2 a 20 piante dall'elenco, anche in pagine diverse. Le quantità si riferiscono a ogni singola pianta, non al totale.");
   const form=node("form");form.className="admin-form";
   const selection=node("input");selection.type="hidden";selection.name="specimen_ids";selection.value="[]";
   const summary=node("p","0 piante selezionate"),list=node("ul");list.className="bulk-selection-list";

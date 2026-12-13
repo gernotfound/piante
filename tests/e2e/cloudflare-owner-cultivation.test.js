@@ -142,8 +142,8 @@ test("admin: scrittura in corso protegge input e logout; fallimento conserva il 
     await pending;
     assert.equal(await name.isDisabled(),true);
     assert.equal(await page.locator("#logout").isDisabled(),true);
-    assert.equal(await page.locator(".admin-navigation button:disabled").count(),3);
-    assert.equal(await page.locator("#inventory-new").isDisabled(),true);
+    assert.equal(await page.locator(".admin-navigation button:disabled").count(),4);
+    assert.equal(await page.locator("#bulk-interventions").isDisabled(),true);
     release();
     await page.getByText("Esito del salvataggio non confermato. I campi compilati sono stati conservati. Controlla l’inventario o il diario prima di riprovare.").waitFor();
     assert.equal(await name.inputValue(),"Avocado");

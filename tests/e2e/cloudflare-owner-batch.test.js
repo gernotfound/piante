@@ -54,7 +54,13 @@ test("mobile: creazione multipla e intervento su selezione attraverso pagine, se
     }
     await page.getByRole("button",{name:"Avocado 1/3",exact:true}).waitFor();
     assert.equal(plants.length,3);assert.equal(createAttempts,2);
+    assert.equal(await page.locator("#bulk-interventions").isVisible(),false);
+    await page.getByRole("button",{name:"Funzioni",exact:true}).click();
+    assert.equal(await page.locator("#inventory-panel").isVisible(),false);
     await page.getByRole("button",{name:"Interventi multipli",exact:true}).click();
+    assert.equal(await page.locator("#show-functions").getAttribute("aria-pressed"),"true");
+    assert.equal(await page.locator("#functions-workspace #inventory-content").count(),1);
+    assert.equal(await page.locator("#inventory-archives").isVisible(),false);
     await page.getByRole("button",{name:"Avocado 1/3",exact:true}).click();
     await page.getByText("1 piante selezionate",{exact:true}).waitFor();
     await page.getByRole("button",{name:"Carica altre"}).click();
@@ -69,11 +75,58 @@ test("mobile: creazione multipla e intervento su selezione attraverso pagine, se
         await page.getByText(/Esito del salvataggio non confermato/).waitFor();
         assert.equal(await page.getByLabel("Acqua (L)").inputValue(),"1.5");
         assert.equal(await page.getByText("2 piante selezionate",{exact:true}).count(),1);
+        page.once("dialog",dialog=>dialog.dismiss());
+        await page.getByRole("button",{name:"Inventario",exact:true}).click();
+        assert.equal(await page.locator("#show-functions").getAttribute("aria-pressed"),"true");
+        assert.equal(await page.getByLabel("Acqua (L)").inputValue(),"1.5");
       }
     }
     await page.getByText("2 interventi registrati.",{exact:true}).waitFor();
     assert.equal(eventAttempts,2);assert.equal(confirmedEvents.length,2);
     assert.equal(await page.getByText("0 piante selezionate",{exact:true}).count(),1);
+    await page.getByRole("button",{name:"Chiudi interventi"}).click();
+    assert.equal(await page.locator("#functions-menu").isVisible(),true);
+    assert.equal(await page.locator("#functions-workspace").isVisible(),false);
+    await page.getByRole("button",{name:"Inventario",exact:true}).click();
+    assert.equal(await page.locator("#inventory-panel #inventory-content").count(),1);
+    assert.equal(await page.locator("#admin-list .admin-row[aria-pressed]").count(),0);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+  }finally{await page.close();}
+});
+
+test("Funzioni: archivio precedente e bozze conservati, nessun selettore duplicato",async()=>{
+  const page=await browser.newPage({viewport:{width:320,height:740}});
+  const plant={id:"p1",code:"ABC234",display_label:"Avocado",taxon_id:null,version:1,published_at:null};
+  try{
+    await page.route("**/api/v1/admin/session",r=>r.fulfill(json({authenticated:true})));
+    await page.route("**/api/v1/admin/specimens?*",r=>r.fulfill(json({items:[plant],nextCursor:null})));
+    await page.route("**/api/v1/admin/taxa?*",r=>r.fulfill(json({items:[{id:"t1",name:"Persea",version:1}],nextCursor:null})));
+    await page.goto(url+"/admin.html");
+    await page.getByRole("button",{name:"Avocado",exact:true}).waitFor();
+    await page.locator("#inventory-query").fill("Bozza filtro");
+    await page.locator("#inventory-archives > summary").click();
+    await page.locator("#show-taxa").click();
+    await page.getByRole("button",{name:"Persea",exact:true}).waitFor();
+    await page.getByRole("button",{name:"Funzioni",exact:true}).click();
+    await page.locator("#bulk-interventions").click();
+    await page.getByRole("button",{name:"Avocado",exact:true}).waitFor();
+    assert.equal(await page.locator("#inventory-query").inputValue(),"Bozza filtro");
+    await page.getByRole("button",{name:"Avocado",exact:true}).click();
+    page.once("dialog",dialog=>dialog.dismiss());
+    await page.getByRole("button",{name:"Chiudi interventi"}).click();
+    assert.equal(await page.locator("#functions-workspace").isVisible(),true);
+    assert.equal(await page.getByText("1 piante selezionate",{exact:true}).count(),1);
+    page.once("dialog",dialog=>dialog.accept());
+    await page.getByRole("button",{name:"Inventario",exact:true}).click();
+    await page.getByRole("button",{name:"Persea",exact:true}).waitFor();
+    assert.equal(await page.locator("#inventory-content").count(),1);
+    assert.equal(await page.locator("#show-taxa").getAttribute("aria-pressed"),"true");
+    await page.locator("#inventory-archives > summary").click();
+    await page.locator("#show-specimens").click();
+    assert.equal(await page.locator("#inventory-query").inputValue(),"Bozza filtro");
+    await page.getByRole("button",{name:"Avocado",exact:true}).waitFor();
+    assert.equal(await page.locator("#admin-list .admin-row[aria-pressed]").count(),0);
+    assert.equal(await page.locator("#admin-detail").isVisible(),false);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
   }finally{await page.close();}
 });

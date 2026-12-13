@@ -202,7 +202,7 @@ test("admin: associazioni indisponibili o incoerenti impediscono di salvare e il
 
 
 
-test("workspace: navigazione mobile essenziale, scheda affiancata su desktop e azioni rapide",async()=>{
+test("workspace: navigazione mobile essenziale, scheda affiancata su desktop e sezioni distinte",async()=>{
   const page=await browser.newPage({viewport:{width:320,height:740}});
   const failures=[];
   page.on("pageerror",error=>failures.push(error.message));
@@ -219,8 +219,10 @@ test("workspace: navigazione mobile essenziale, scheda affiancata su desktop e a
     await page.route("**/api/v1/admin/taxa?*",route=>route.fulfill(json({items:[],nextCursor:null})));
     await page.goto(url+"/admin.html");
     await page.getByRole("button",{name:"Avocado in vaso"}).waitFor();
-    assert.equal(await page.locator(".admin-navigation button").count(),3);
-    assert.equal(await page.locator(".admin-navigation svg[aria-hidden='true']").count(),3);
+    assert.deepEqual(await page.locator(".admin-navigation button").allTextContents(),["Panoramica","Funzioni","Inventario","Aggiungi"]);
+    assert.equal(await page.locator(".admin-navigation svg[aria-hidden='true']").count(),4);
+    assert.equal(await page.locator("#inventory-new").count(),0);
+    assert.equal(await page.locator("#bulk-interventions").isVisible(),false);
     assert.equal(await page.locator("#inventory-archives").evaluate(node=>node.open),false);
     assert.equal(await page.locator("#show-taxa").isVisible(),false);
     assert.equal(await page.locator("#show-lots").isVisible(),false);
@@ -262,14 +264,15 @@ test("workspace: navigazione mobile essenziale, scheda affiancata su desktop e a
     assert.equal(await page.locator("#create-panel").isVisible(),true);
     assert.equal(await page.locator("#specimen-create").isVisible(),true);
     await page.getByRole("button",{name:"Inventario",exact:true}).click();
-    await page.getByRole("button",{name:"Nuova pianta"}).click();
+    await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
     assert.equal(await page.locator("#specimen-create").isVisible(),true);
     await page.getByRole("button",{name:"Inventario",exact:true}).click();
     await page.locator("#inventory-archives > summary").click();
     await page.getByRole("button",{name:"Specie e cultivar",exact:true}).click();
     assert.equal(await page.locator("#inventory-archives").evaluate(node=>node.open),false);
     assert.equal(await page.evaluate(()=>document.activeElement.id),"admin-list-title");
-    await page.getByRole("button",{name:"Nuova specie"}).click();
+    await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
+    await page.locator('[data-create="taxon-create"]').click();
     assert.equal(await page.locator("#taxon-create").isVisible(),true);
     assert.deepEqual(failures,[]);
   } finally {await page.close();}
@@ -518,7 +521,7 @@ test("workspace: accesso diretto alle azioni e ai risultati senza intestazioni i
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
       const nav=await page.locator(".admin-navigation").boundingBox();
       const bottom=viewport.width<1000?nav.y:viewport.height;
-      for(const selector of ["#inventory-new","#bulk-interventions","#inventory-query","#inventory-filter-apply","#inventory-filter-reset"]){
+      for(const selector of ["#inventory-query","#inventory-filter-apply","#inventory-filter-reset"]){
         const bounds=await page.locator(selector).boundingBox();
         assert.ok(bounds && bounds.height>=44 && bounds.y>=0 && bounds.y+bounds.height<=bottom,
           selector+" deve essere subito raggiungibile a "+viewport.width+"px: "+JSON.stringify({bounds,bottom}));
