@@ -53,7 +53,8 @@ const cancelBackup = bindBackup({button:$("download-backup"),link:$("save-backup
 const { renderTaxonCultivars, renderEditForms, renderJournal } = createAdminDetails({
   $, details, detailBaselines, api,
   isBusy: () => editor.writing || loggingOut,
-  mayReplaceDetail, sendWrite, formSnapshot, clearDetails, selectType, writeMessage
+  mayReplaceDetail, sendWrite, formSnapshot, clearDetails, selectType, writeMessage,
+  waitForWrite:editor.waitForWrite
 });
 
 function activate(button, active) {
@@ -92,6 +93,11 @@ function chooseCreate(id) {
 $("show-dashboard").addEventListener("click", () => showPanel("dashboard"));
 $("show-inventory").addEventListener("click", () => showPanel("inventory"));
 $("show-create").addEventListener("click", () => showPanel("create"));
+$("specimen-add-taxon").addEventListener("click", () => {
+  if (!authenticated || editor.writing || loggingOut || panel !== "create") return;
+  chooseCreate("taxon-create");
+  $("new-taxon-name").focus();
+});
 for (const button of owner.querySelectorAll("[data-create]")) button.addEventListener("click", () => chooseCreate(button.dataset.create));
 $("dashboard-retry").addEventListener("click", loadDashboard);
 $("dashboard-open-inventory").addEventListener("click", () => showPanel("inventory"));
@@ -379,6 +385,26 @@ for (const link of document.querySelectorAll('.admin-site-header a[href="/"]')) 
   });
 }
 
+$("admin-home-link").addEventListener("click", event => {
+  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  if (editor.writing || loggingOut || !authenticated) return;
+  if (panel === "inventory" && selected === "specimens") {
+    if (!mayReplaceDetail()) return;
+    clearDetails();
+  } else {
+    if (panel !== "inventory") showPanel("inventory", false);
+    if (panel !== "inventory") return;
+    if (selected !== "specimens") selectType("specimens");
+    if (selected !== "specimens") return;
+  }
+  focusPanelTitle();
+});
+
+function setAuthStatus(message, quiet = false) {
+  status.classList.toggle("auth-status-quiet", quiet);
+  status.textContent = message;
+}
 function renderAccessView(view) {
   $("admin-content").dataset.accessView = view;
   $("logout").hidden = view !== "owner";
@@ -395,7 +421,7 @@ function sessionExpired() {
   authenticated = false;
   renderAccessView("recovery");
   reauthStatus.textContent = "";
-  status.textContent = "Sessione scaduta: accesso sospeso. I campi compilati restano in questa scheda.";
+  setAuthStatus("Sessione scaduta: accesso sospeso. I campi compilati restano in questa scheda.");
   $("reauth-title").focus();
 }
 
@@ -458,7 +484,7 @@ $("reauth-check").addEventListener("click", async () => {
     sessionRevision++;
     authenticated = true;
     renderAccessView("owner");
-    status.textContent = "Accesso ripristinato. Controlla la bozza prima di riprovare il salvataggio.";
+    setAuthStatus("Accesso ripristinato. Controlla la bozza prima di riprovare il salvataggio.");
     focusPanelTitle();
   } catch (error) {
     reauthStatus.textContent = error.message === "access_denied"
@@ -674,12 +700,12 @@ $("logout").addEventListener("click", async () => {
         destination.pathname !== "/logout" || destination.searchParams.get("redirect") !== location.origin + "/") {
       throw new Error("invalid_logout");
     }
-    status.textContent = "Sessione Piantee terminata. Completamento della disconnessione…";
+    setAuthStatus("Sessione Piantee terminata. Completamento della disconnessione…");
     window.location.assign(destination.href);
   } catch {
     if (!authenticated) {
       renderAccessView("guest");
-      status.textContent = "Sessione Piantee terminata; uscita dal servizio di accesso non confermata.";
+      setAuthStatus("Sessione Piantee terminata; uscita dal servizio di accesso non confermata.");
       return;
     }
     // A lost response may follow a successful cookie deletion: read back local
@@ -691,20 +717,20 @@ $("logout").addEventListener("click", async () => {
       $("logout").disabled = false;
       syncInventoryInteraction();
       syncAssociationControls();
-      status.textContent = "Non è stato possibile disconnettersi. Riprova.";
+      setAuthStatus("Non è stato possibile disconnettersi. Riprova.");
     } catch (error) {
       authenticated = false;
       renderAccessView("guest");
-      status.textContent = error.message === "access_denied" ?
+      setAuthStatus(error.message === "access_denied" ?
         "Sessione Piantee terminata; uscita dal servizio di accesso non confermata." :
-        "Esito della disconnessione incerto. Riapri il gestionale per verificare l'accesso.";
+        "Esito della disconnessione incerto. Riapri il gestionale per verificare l'accesso.");
     }
   }
 });
 
 async function verifyInitialAccess(callbackFailed = false, fromRetry = false) {
   renderAccessView("checking");
-  status.textContent = "Verifica accesso…";
+  setAuthStatus("Verifica accesso…");
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15000);
   try {
@@ -713,9 +739,9 @@ async function verifyInitialAccess(callbackFailed = false, fromRetry = false) {
   } catch (error) {
     renderAccessView("guest");
     const unavailable = error.message !== "access_denied";
-    status.textContent = unavailable ?
+    setAuthStatus(unavailable ?
       "Non è stato possibile verificare l’accesso. Riprova." : callbackFailed ?
-      "Accesso non completato. Riprova." : "Accesso riservato all’amministratore.";
+      "Accesso non completato. Riprova." : "Accesso riservato all’amministratore.");
     accessRetry.hidden = !unavailable;
     if (fromRetry) (unavailable ? accessRetry : $("login-link")).focus();
     return;
@@ -724,7 +750,7 @@ async function verifyInitialAccess(callbackFailed = false, fromRetry = false) {
   }
   authenticated = true;
   renderAccessView("owner");
-  status.textContent = "Accesso verificato.";
+  setAuthStatus("Accesso verificato.", true);
   if (fromRetry) focusPanelTitle();
   selectType("specimens");
 }

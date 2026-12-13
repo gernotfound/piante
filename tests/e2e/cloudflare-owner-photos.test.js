@@ -7,18 +7,38 @@ registerTestEnvironment();
 const source=Buffer.from("UklGRkoAAABXRUJQVlA4ID4AAAAwAwCdASpAADAAPjEYi0QiIaERVAAgAwSzgAAK0iPrHmywAP74I2/9VHam5H//7Gb//ozf/9Gb+t64+AAAAA==","base64");
 test("mobile photo creation: confirmed specimen survives a failed upload; retry only the same photo UUID",async()=>{
   const page=await browser.newPage({viewport:{width:320,height:740}});
-  let plant=null,photo=null,posts=0,uploads=0,photoId=null;
+  let plant=null,photo=null,posts=0,uploads=0,photoId=null,taxa=[],failTaxa=true;
   try{
     await page.route("**/api/v1/admin/session",r=>r.fulfill(json({authenticated:true})));
-    await page.route("**/api/v1/admin/taxa?*",r=>r.fulfill(json({items:[{id:"t1",name:"Avocado",version:1}],nextCursor:null})));
+    await page.route("**/api/v1/admin/taxa?*",r=>r.fulfill(failTaxa?
+      json({error:{code:"service_unavailable"}},503):json({items:taxa,nextCursor:null})));
+    await page.route("**/api/v1/admin/taxa",r=>{
+      const body=r.request().postDataJSON();
+      assert.equal(body.name,"Avocado");
+      taxa=[{id:body.id,name:body.name,version:1}];
+      return r.fulfill(json({id:body.id,version:1},201));
+    });
     await page.route("**/api/v1/admin/cultivars?*",r=>r.fulfill(json({items:[]})));
     await page.route("**/api/v1/admin/seed-lots?*",r=>r.fulfill(json({items:[],nextCursor:null})));
     await page.route("**/api/v1/admin/specimens?*",r=>r.fulfill(json({items:plant?[plant]:[],nextCursor:null})));
     await page.route("**/api/v1/admin/specimens",r=>{
       posts++;const body=r.request().postDataJSON();
-      plant={id:body.id,code:"ABC234",version:1,taxon_name:"Avocado",display_label:body.display_label,published_at:null};
+      assert.equal(body.taxon_id,null);assert.equal(body.cultivar_id,null);assert.equal(body.seed_lot_id,null);
+      plant={id:body.id,code:"ABC234",version:1,taxon_id:null,taxon_name:null,cultivar_id:null,cultivar_name:null,seed_lot_id:null,seed_lot_label:null,display_label:body.display_label,published_at:null};
       return r.fulfill(json({id:plant.id,code:plant.code,version:1},201));
     });
+    await page.route("**/api/v1/admin/specimens/*",async r=>{
+      const target=new URL(r.request().url()).pathname.split("/").at(-1);
+      if(!plant||target!==plant.id)return r.fulfill(json({error:{code:"not_found"}},404));
+      if(r.request().method()==="PATCH"){
+        const body=r.request().postDataJSON();
+        assert.deepEqual(body,{version:1,taxon_id:"t1",cultivar_id:null,seed_lot_id:null});
+        plant={...plant,taxon_id:"t1",taxon_name:"Avocado",version:2};
+        return r.fulfill(json({id:plant.id,version:2}));
+      }
+      return r.fulfill(json(plant));
+    });
+    await page.route("**/api/v1/admin/specimens/*/journal?*",r=>r.fulfill(json({items:[],nextCursor:null})));
     await page.route("**/api/v1/admin/specimens/*/photos",async r=>{
       if(r.request().method()==="GET")return r.fulfill(json({cover:photo,archive:[],nextCursor:null,
         budget:{photo_count:photo?1:0,bytes_used:photo?.byte_count??0,revision:photo?1:0}}));
@@ -38,11 +58,16 @@ test("mobile photo creation: confirmed specimen survives a failed upload; retry 
     await page.route("**/api/v1/admin/specimens/*/photos/*",r=>r.fulfill(json({error:{code:"not_found"}},404)));
     await page.goto(url+"/admin.html");
     await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
-    await page.locator("#new-specimen-taxon").selectOption("t1");
+    assert.equal(await page.locator("#specimen-create input, #specimen-create select").first().getAttribute("id"),"new-specimen-label");
     await page.locator("#new-specimen-label").fill("Avocado foto");
     await page.locator("#new-specimen-photo").setInputFiles({name:"synthetic.webp",mimeType:"image/webp",buffer:source});
     await page.locator("#new-specimen-photo-note").fill("Foto di prova");
-    await page.getByRole("button",{name:"Salva pianta",exact:true}).click();
+    const save=page.locator("#specimen-save");
+    const retryTaxa=page.getByRole("button",{name:"Riprova specie",exact:true});
+    await retryTaxa.waitFor();
+    assert.equal(await save.isEnabled(),true);
+    assert.equal(posts,0);
+    await save.click();
     const retry=page.getByRole("button",{name:"Riprova solo la foto"});
     await retry.waitFor();
     assert.equal(posts,1);assert.equal(uploads,1);
@@ -52,6 +77,18 @@ test("mobile photo creation: confirmed specimen survives a failed upload; retry 
     await retry.click();
     await page.getByRole("button",{name:"Avocado foto",exact:true}).waitFor();
     assert.equal(posts,1);assert.equal(uploads,2);assert.equal(photo.id,photoId);
+    failTaxa=false;taxa=[{id:"t1",name:"Avocado",version:1}];
+    const row=page.getByRole("button",{name:"Avocado foto",exact:true});
+    await row.click();
+    await page.getByText("Per pubblicare la pianta, associa prima la specie.").waitFor();
+    assert.equal(await page.getByRole("button",{name:"Pubblica pianta",exact:true}).count(),0);
+    await page.getByRole("button",{name:"Modifica classificazione",exact:true}).click();
+    await page.locator("#classification-taxon_id").selectOption("t1");
+    await page.getByRole("button",{name:"Salva classificazione",exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector("#admin-detail").hidden);
+    await row.click();
+    await page.getByRole("button",{name:"Pubblica pianta",exact:true}).waitFor();
+    assert.equal(plant.version,2);assert.equal(photo.id,photoId);assert.equal(posts,1);
   }finally{await page.close();}
 });
 test("public catalog selects thumbnail and high-quality image only from a public photo reference",async()=>{

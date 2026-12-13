@@ -29,7 +29,8 @@ export async function captureBotanicalBackup(db,{verifySchema,additional=[]}={})
       results.some(result => result?.success !== true || !Array.isArray(result.results)))
     throw new Error("backup_query_failed");
   const schema = results[0].results;
-  if(verifySchema) await verifySchema(schema);
+  let schemaMetadata={schemaVersion:BACKUP_SCHEMA_VERSION,schemaSha256:BACKUP_SCHEMA_SHA256};
+  if(verifySchema) schemaMetadata=await verifySchema(schema);
   else if (schema.length !== BACKUP_SCHEMA_OBJECTS || await digest(JSON.stringify(normalizedSchema(schema))) !== BACKUP_SCHEMA_SHA256)
     throw new Error("backup_schema_mismatch");
   if (results[1].results.length !== 1 || results[1].results[0]?.n !== 0)
@@ -51,11 +52,11 @@ export async function captureBotanicalBackup(db,{verifySchema,additional=[]}={})
     if (bytes > MAX_BACKUP_PAYLOAD_BYTES) throw new BackupTooLarge();
     parts.push(JSON.stringify({name:table.name,count:row.n}).slice(0,-1)+',"rows":'+row.payload+"}");
   }
-  const header = JSON.stringify({schemaVersion:BACKUP_SCHEMA_VERSION,schemaSha256:BACKUP_SCHEMA_SHA256,
+  const header = JSON.stringify({schemaVersion:schemaMetadata.schemaVersion,schemaSha256:schemaMetadata.schemaSha256,
     startedAt,capturedAt,sessionsIncluded:false});
   const payload = header.slice(0,-1)+',"tables":['+parts.join(",")+"]}";
   if (new TextEncoder().encode(payload).length > MAX_BACKUP_PAYLOAD_BYTES) throw new BackupTooLarge();
   const body = JSON.stringify({format:BACKUP_FORMAT,sha256:await digest(payload),payload});
   if (new TextEncoder().encode(body).length > MAX_BACKUP_FILE_BYTES) throw new BackupTooLarge();
-  return {...(additional.length?{additional:results.slice(BACKUP_TABLES.length+2)}:{}),body,filename:"piantee-backup-"+capturedAt.replace(/[:.]/g,"-")+".json"};
+  return {...(additional.length?{additional:results.slice(BACKUP_TABLES.length+2),schemaMetadata}:{}),body,filename:"piantee-backup-"+capturedAt.replace(/[:.]/g,"-")+".json"};
 }

@@ -1,8 +1,9 @@
 import { CLASS_LABELS, POT_LABELS, MONTH_LABELS } from "./catalog-view.js";
+import { renderClassification } from "./admin-classification.js";
 
 // Detail forms and journal share the owner-only API and draft guards from the controller.
 export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
-  mayReplaceDetail, sendWrite, formSnapshot, clearDetails, selectType, writeMessage }) {
+  mayReplaceDetail, sendWrite, formSnapshot, clearDetails, selectType, writeMessage, waitForWrite }) {
   function field(form, key, value, labelText, multiline = false) {
     const lbl = document.createElement("label");
     lbl.textContent = labelText;
@@ -187,6 +188,7 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
       ["sown_on","Data semina"],["image_url","Foto HTTPS"]
     ];
     for (const [key,labelText,multi] of config) field(form,key,data[key],labelText,multi);
+    if(type==="specimens"&&data.taxon_id===null)form.elements.namedItem("display_label").required=true;
     if(type==="taxa") {
       if(!Array.isArray(data.aliases)||data.aliases.some(alias=>typeof alias!=="string"))throw new Error("invalid_response");
       field(form,"aliases",data.aliases.join("\n"),"Nomi alternativi pubblici",true);
@@ -217,6 +219,12 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
     root.append(form);
 
     if (type !== "specimens") return;
+    renderClassification({root,data,api,isBusy,waitForWrite,mayReplaceDetail,sendWrite,clearDetails,selectType});
+    if(!data.taxon_id&&!data.published_at){
+      const note=document.createElement("p");note.className="admin-edit-form";
+      note.textContent="Per pubblicare la pianta, associa prima la specie.";
+      root.append(note);return;
+    }
     const publicationForm = document.createElement("form");
     publicationForm.className = "admin-form admin-edit-form";
     const pubTitle = document.createElement("h3");

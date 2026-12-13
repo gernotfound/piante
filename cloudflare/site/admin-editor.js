@@ -128,6 +128,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     ]);
     const enabled = [...controls].filter(control => !control.disabled);
     for (const control of enabled) control.disabled = true;
+    syncAssociationControls();
     onWriteStateChange();
     return () => {
       writing = false;
@@ -144,15 +145,33 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
   }
   let cultivarPending = false, lotPending = false;
   let cultivarReady = false, lotReady = false;
+  let taxaState = "idle";
+  const taxaLoadError = "Impossibile caricare le specie. Le informazioni già inserite sono state conservate.";
   const RECORD_ID = /^[A-Za-z0-9_-]{1,96}$/;
   function syncAssociationControls() {
     const hasTaxon = Boolean($("new-specimen-taxon").value);
     const locked = writing || isLoggingOut();
     const pending = cultivarPending || lotPending;
-    const ready = hasTaxon && cultivarReady && lotReady;
-    $("new-specimen-cultivar").disabled = locked || !cultivarReady;
-    $("new-specimen-lot").disabled = locked || !lotReady;
-    $("specimen-save").disabled = writing || isLoggingOut() || !ready || Boolean(pendingPhoto);
+    const ready = !hasTaxon || (cultivarReady && lotReady);
+    const hasLabel = Boolean($("new-specimen-label").value.trim());
+    $("new-specimen-cultivar").disabled = locked || !hasTaxon || !cultivarReady;
+    $("new-specimen-lot").disabled = locked || !hasTaxon || !lotReady;
+    const save = $("specimen-save");
+    save.disabled = locked || !hasLabel || !ready || Boolean(pendingPhoto);
+    save.setAttribute("aria-busy", String(writing || (!pendingPhoto && hasTaxon && pending)));
+    $("specimen-save-status").textContent = writing ? "Operazione in corso…" :
+      isLoggingOut() ? "Disconnessione in corso…" :
+      pendingPhoto ? "La pianta è già registrata. Completa o verifica la fotografia." :
+      !hasLabel ? "Inserisci l’etichetta per salvare." :
+      hasTaxon && pending ? "Attendi la verifica delle associazioni." :
+      !ready ? "Riprova la verifica delle associazioni prima di salvare." : "";
+    $("specimen-taxa-status").textContent = taxaState === "loading" && !hasTaxon ? "Caricamento delle specie…" :
+      taxaState === "error" ? "Impossibile aggiornare le specie. Riprova." :
+      taxaState === "ready" && $("new-specimen-taxon").options.length === 1 ?
+        "Nessuna specie registrata. Puoi salvare la pianta senza specie." : "";
+    $("specimen-taxa-retry").hidden = taxaState !== "error";
+    $("specimen-taxa-retry").disabled = locked || Boolean(pendingPhoto);
+    $("specimen-add-taxon").disabled = locked || Boolean(pendingPhoto);
     // A confirmed plant cannot be edited or submitted again while its photo
     // remains pending. Retry only the original photo UUID.
     for(const id of ["new-specimen-taxon","new-specimen-quantity","new-specimen-label","new-specimen-location","new-specimen-notes"])
@@ -211,8 +230,16 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     }
     if (items.some(item => item.id === prior)) select.value = prior;
   }
+  async function readChoice(path) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try { return await api(path, { signal: controller.signal }); }
+    finally { clearTimeout(timeout); }
+  }
   async function refreshTaxa() {
     const stamp = ++taxaRevision;
+    taxaState = "loading";
+    syncAssociationControls();
     const records = [];
     let next = null;
     const seen = new Set();
@@ -220,7 +247,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
       do {
         const params = new URLSearchParams({ limit: "40" });
         if (next) params.set("cursor", next);
-        const data = await api("/api/v1/admin/taxa?" + params);
+        const data = await readChoice("/api/v1/admin/taxa?" + params);
         if (stamp !== taxaRevision) return;
         if (!validPage(data)) throw new Error("invalid_response");
         records.push(...choiceRows(data.items, "name"));
@@ -238,14 +265,25 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
         if(prior&&!records.some(row=>row.id===prior))throw Error("missing_choice");
       }
       choices($("new-cultivar-taxon"), records, "Seleziona specie");
-      choices($("new-specimen-taxon"), records, "Seleziona specie");
+      choices($("new-specimen-taxon"), records, "Da classificare");
       choices($("new-lot-taxon"), records, "Seleziona specie");
+      taxaState = "ready";
+      if (writeStatus.textContent === taxaLoadError) writeMessage("");
       refreshCultivars();
       refreshLots();
     } catch {
-      if (stamp === taxaRevision) writeMessage("Impossibile caricare le specie. Le informazioni già inserite sono state conservate.");
+      if (stamp === taxaRevision) {
+        taxaState = "error";
+        writeMessage(taxaLoadError);
+      }
+    } finally {
+      if (stamp === taxaRevision) syncAssociationControls();
     }
   }
+  $("specimen-taxa-retry").addEventListener("click", () => {
+    if (writing || isLoggingOut() || taxaState === "loading") return;
+    refreshTaxa();
+  });
   async function refreshCultivars() {
     const taxonId = $("new-specimen-taxon").value;
     const stamp = ++cultivarRevision;
@@ -258,7 +296,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
       return;
     }
     try {
-      const data = await api("/api/v1/admin/cultivars?taxon_id=" + encodeURIComponent(taxonId));
+      const data = await readChoice("/api/v1/admin/cultivars?taxon_id=" + encodeURIComponent(taxonId));
       await waitForWrite();
       if (stamp !== cultivarRevision || taxonId !== $("new-specimen-taxon").value) return;
       choices(select, choiceRows(data?.items, "name", taxonId), "Cultivar non specificata");
@@ -272,6 +310,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
       }
     }
   }
+  $("new-specimen-label").addEventListener("input",syncAssociationControls);
   $("new-specimen-taxon").addEventListener("change", () => {
     choices($("new-specimen-cultivar"), [], "Cultivar non specificata",false);
     choices($("new-specimen-lot"), [], "Nessun lotto associato",false);
@@ -454,13 +493,15 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
   });
   formSpecimen.addEventListener("submit", async event => {
     event.preventDefault();
-    if (writing || isLoggingOut() || pendingPhoto || !$("new-specimen-taxon").value || !cultivarReady || !lotReady) {
-      writeMessage("Verifica le associazioni della specie prima di salvare.");
-      return;
+    if (writing || isLoggingOut() || pendingPhoto) return;
+    const taxonId=$("new-specimen-taxon").value;
+    if(taxonId&&(!cultivarReady||!lotReady)){
+      writeMessage("Verifica le associazioni della specie prima di salvare.");return;
     }
     const data = new FormData(formSpecimen);
     const quantity=Number(data.get("quantity"));
-    const label=String(data.get("display_label")).trim();
+    const label=String(data.get("display_label")??"").trim();
+    if(!label){writeMessage("Inserisci l’etichetta per salvare.");return;}
     if(!Number.isSafeInteger(quantity)||quantity<1||quantity>20){
       writeMessage("Indica da 1 a 20 esemplari.");return;
     }
@@ -480,10 +521,10 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     }
     const saved = await sendWrite(formSpecimen, "/api/v1/admin/specimens", {
       ...(quantity>1?{quantity}:{}),
-      taxon_id: String(data.get("taxon_id")),
-      cultivar_id: String(data.get("cultivar_id")) || null,
-      seed_lot_id: String(data.get("seed_lot_id")) || null,
-      display_label: String(data.get("display_label")).trim() || null,
+      taxon_id: taxonId || null,
+      cultivar_id: taxonId ? data.get("cultivar_id") || null : null,
+      seed_lot_id: taxonId ? data.get("seed_lot_id") || null : null,
+      display_label: label,
       private_location: String(data.get("private_location")).trim() || null,
       internal_notes: String(data.get("internal_notes")).trim() || null
     });
@@ -517,7 +558,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
       do {
         const params = new URLSearchParams({limit:"40",taxon_id:taxonId});
         if(cursor)params.set("cursor",cursor);
-        const data=await api("/api/v1/admin/seed-lots?"+params);
+        const data=await readChoice("/api/v1/admin/seed-lots?"+params);
         if(stamp !== lotRevision || taxonId !== $("new-specimen-taxon").value) return;
         if(!validPage(data))throw new Error("invalid_response");
         records.push(...choiceRows(data.items, "label", taxonId));

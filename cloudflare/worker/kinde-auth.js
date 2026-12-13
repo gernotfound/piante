@@ -2,7 +2,7 @@
 import { registerOwnerSession, isOwnerSessionActive, revokeOwnerSession } from "./owner-session-store.js";
 
 const FLOW = "__Host-piantee_flow", SESSION = "__Host-piantee_session";
-const MAX_FLOW = 300, MAX_SESSION = 3600;
+const MAX_FLOW = 300, MAX_SESSION = 30 * 24 * 60 * 60;
 const PROVIDER_TIMEOUT_MS = 10000, TOKEN_MAX_BYTES = 32000, JWKS_MAX_BYTES = 64000;
 const encoder = new TextEncoder();
 const encode = bytes => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
@@ -279,10 +279,12 @@ export async function handleKindeAuth(request, env, {
   catch { return invalid("token_json_invalid"); }
   const verified = await verifyId(tokenResponse?.id_token, cfg, flow.nonce, now, fetcher);
   if (!verified.claims) return invalid(verified.failure);
-  const { claims } = verified;
   let payload, sealed, previous;
   try {
-    const exp = Math.min(claims.exp, now + MAX_SESSION);
+    // The verified ID token establishes identity at login; the independently
+    // revocable Piantee session has its own absolute lifetime. Never reuse
+    // the provider token or extend the session on ordinary requests.
+    const exp = now + MAX_SESSION;
     payload = { purpose: "session", sub: cfg.owner, iat: now, exp, id: random() };
     sealed = await seal(cfg, payload);
     previous = await signedOwnerSession(request, cfg, now);

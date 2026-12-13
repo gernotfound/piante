@@ -92,17 +92,17 @@ test("valida input, origini, conflitti, associazioni cultivar e atomicità della
   assert.equal(variety.status,201);
   const found=await f.call("GET",p+"cultivars?taxon_id="+species.body.id);
   assert.equal(found.body.items.length,1);
-  assert.equal((await f.call("POST",p+"specimens",{taxon_id:other.body.id,
+  assert.equal((await f.call("POST",p+"specimens",{display_label:"Pianta sintetica",taxon_id:other.body.id,
     cultivar_id:variety.body.id})).status,409);
   assert.equal(f.sql.prepare("SELECT count(*) AS n FROM specimen_code_reservations").get().n,0,
     "Failed batch must roll back reservation");
-  assert.equal((await f.call("POST",p+"specimens",{taxon_id:species.body.id,
+  assert.equal((await f.call("POST",p+"specimens",{display_label:"Pianta sintetica",taxon_id:species.body.id,
     cultivar_id:variety.body.id,sown_on:"2026-02-31"})).status,400);
-  assert.equal((await f.call("POST",p+"specimens",{taxon_id:species.body.id},
+  assert.equal((await f.call("POST",p+"specimens",{display_label:"Pianta sintetica",taxon_id:species.body.id},
     {Origin:"https://malicious.invalid"})).status,403);
-  assert.equal((await f.call("POST",p+"specimens",{taxon_id:species.body.id},
+  assert.equal((await f.call("POST",p+"specimens",{display_label:"Pianta sintetica",taxon_id:species.body.id},
     {"Sec-Fetch-Site":"cross-site"})).status,403);
-  const plant=await f.call("POST",p+"specimens",{taxon_id:species.body.id,cultivar_id:variety.body.id});
+  const plant=await f.call("POST",p+"specimens",{display_label:"Pianta sintetica",taxon_id:species.body.id,cultivar_id:variety.body.id});
   assert.equal(plant.status,201);
   assert.equal((await f.call("PATCH",p+"specimens/"+plant.body.id,
     {version:1,private_location:"Balcone"})).status,200);
@@ -178,7 +178,7 @@ test("mesi di raccolta owner: CAS atomico, cultivar indipendente, ignoti e valid
   assert.deepEqual((await f.call("GET",taxonPath)).body.harvest_months,[1,7,12]);
   assert.equal((await f.call("PATCH",taxonPath,{version:3,harvest_months:[]})).status,200);
   assert.deepEqual((await f.call("GET",taxonPath)).body.harvest_months,[]);
-  const plant=await f.call("POST",base+"specimens",{taxon_id:taxon.body.id,cultivar_id:cultivar.body.id});
+  const plant=await f.call("POST",base+"specimens",{display_label:"Pianta sintetica",taxon_id:taxon.body.id,cultivar_id:cultivar.body.id});
   assert.equal((await f.call("PATCH",base+"specimens/"+plant.body.id,{version:1,harvest_months:[1]})).status,400);
   assert.equal((await f.call("PUT",base+"specimens/"+plant.body.id+"/publication",{version:1})).status,200);
   assert.deepEqual((await f.call("GET","/api/v1/catalog")).body.items[0].harvest_months,[3,4]);
@@ -215,7 +215,7 @@ test("profili botanici: enum, alias dichiarati e CAS atomico insieme ai mesi",as
   assert.equal((await f.call("PATCH",path,{version:1,aliases:[],harvest_months:[]})).status,409);
   assert.deepEqual((await f.call("GET",path)).body.aliases,response.body.aliases);
   const cultivar=await f.call("POST",base+"cultivars",{taxon_id:taxon.body.id,name:"Varietà"});
-  const plant=await f.call("POST",base+"specimens",{taxon_id:taxon.body.id,cultivar_id:cultivar.body.id});
+  const plant=await f.call("POST",base+"specimens",{display_label:"Pianta sintetica",taxon_id:taxon.body.id,cultivar_id:cultivar.body.id});
   assert.equal((await f.call("PUT",base+"specimens/"+plant.body.id+"/publication",{version:1})).status,200);
   const publicItem=(await f.call("GET","/api/v1/catalog?q=melia")).body.items[0];
   assert.equal(publicItem.id,plant.body.id);

@@ -16,7 +16,7 @@ test("workerd + D1: API scrittura owner, CAS, trigger pubblicazione, rollback su
   assert.equal((await post("POST",prefix+"taxa",{name:"Mango"},false)).status,403);
   const taxon=await post("POST",prefix+"taxa",{name:"Mango",category:"Fruttifere"});
   assert.equal(taxon.status,201);
-  const bad=await post("POST",prefix+"specimens",{taxon_id:"not-found"});
+  const bad=await post("POST",prefix+"specimens",{display_label:"Pianta sintetica",taxon_id:"not-found"});
   assert.equal(bad.status,409);
   const reservationCount=await db.prepare("SELECT count(*) AS n FROM specimen_code_reservations").first();
   assert.equal(reservationCount.n,0,"Failed transactional insert cannot reserve a code");
@@ -95,7 +95,7 @@ test("workerd + D1: pubblicazione e ritiro concorrenti hanno una sola ricevuta v
   },body:JSON.stringify(data)});
   const taxon=await write("POST",base+"taxa",{name:"Avocado"});
   assert.equal(taxon.status,201);
-  const plant=await write("POST",base+"specimens",{taxon_id:taxon.body.id});
+  const plant=await write("POST",base+"specimens",{display_label:"Pianta sintetica",taxon_id:taxon.body.id});
   assert.equal(plant.status,201);
   const id=plant.body.id,path=base+"specimens/"+id+"/publication";
   const publish=await Promise.all(["Prima","Seconda"].map(summary=>write("PUT",path,{version:1,summary})));
@@ -126,7 +126,7 @@ test("workerd + D1: il ritiro aggiorna il timestamp senza rompere CAS o paginazi
   },body:JSON.stringify(data)});
   const taxon=await write("POST",base+"taxa",{name:"Avocado"});
   assert.equal(taxon.status,201);
-  const plant=await write("POST",base+"specimens",{taxon_id:taxon.body.id});
+  const plant=await write("POST",base+"specimens",{display_label:"Pianta sintetica",taxon_id:taxon.body.id});
   assert.equal(plant.status,201);
   const id=plant.body.id;
   const old="2020-01-01T00:00:00.000Z",edited="2024-06-01T00:00:00.000Z";
@@ -156,7 +156,7 @@ test("workerd + D1: misurazioni datate, retry identico e privacy",async t=>{
     Cookie:cookie,Origin:"https://piantee.example.test","Content-Type":"application/json",...headers
   },body:JSON.stringify(data)});
   const taxon=await write(base+"taxa",{name:"Avocado"});
-  const plant=await write(base+"specimens",{taxon_id:taxon.body.id});
+  const plant=await write(base+"specimens",{display_label:"Pianta sintetica",taxon_id:taxon.body.id});
   const path=base+"specimens/"+plant.body.id+"/measurements";
   const body={id:crypto.randomUUID(),measured_on:"2026-01-15",height_cm:0,stem_diameter_mm:null,crown_width_cm:17.5};
   assert.equal((await get(worker,path)).status,403);
@@ -238,7 +238,7 @@ test("workerd + D1: profili pubblici, filtro combinato, alias e cultivar indipen
   const variety=await call("POST",base+"cultivars",{taxon_id:taxon.body.id,name:"Cultivar"});
   assert.equal(variety.status,201);
   const create=async cultivar_id=>{
-    const plant=await call("POST",base+"specimens",{taxon_id:taxon.body.id,...(cultivar_id?{cultivar_id}:{})});
+    const plant=await call("POST",base+"specimens",{display_label:"Pianta sintetica",taxon_id:taxon.body.id,...(cultivar_id?{cultivar_id}:{})});
     assert.equal(plant.status,201);
     assert.equal((await call("PUT",base+"specimens/"+plant.body.id+"/publication",{version:1})).status,200);
     return plant.body.id;

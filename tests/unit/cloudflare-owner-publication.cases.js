@@ -6,7 +6,7 @@ import { fixture } from "./cloudflare-owner-support.js";
 test("la ricevuta di pubblicazione appartiene alla transazione anche se un edit successivo precede la risposta",async t=>{
   const f=await fixture(t),base="/api/v1/admin/";
   const taxon=await f.call("POST",base+"taxa",{name:"Mango"});
-  const plant=await f.call("POST",base+"specimens",{taxon_id:taxon.body.id});
+  const plant=await f.call("POST",base+"specimens",{display_label:"Pianta sintetica",taxon_id:taxon.body.id});
   assert.equal(plant.status,201);
   const id=plant.body.id,path=base+"specimens/"+id+"/publication";
   let interleave=true,interleavings=0;
@@ -53,7 +53,7 @@ test("la ricevuta di pubblicazione appartiene alla transazione anche se un edit 
 test("il ritiro conserva la cronologia degli aggiornamenti e il 409 non tocca il record",async t=>{
   const f=await fixture(t),base="/api/v1/admin/";
   const taxon=await f.call("POST",base+"taxa",{name:"Mango"});
-  const plant=await f.call("POST",base+"specimens",{taxon_id:taxon.body.id});
+  const plant=await f.call("POST",base+"specimens",{display_label:"Pianta sintetica",taxon_id:taxon.body.id});
   const id=plant.body.id,old="2020-01-01T00:00:00.000Z";
   const edited="2024-06-01T00:00:00.000Z";
   fixtureWrite(f.sql,()=>{

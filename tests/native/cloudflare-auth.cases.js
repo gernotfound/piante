@@ -79,6 +79,7 @@ test("workerd: login Kinde mockato con verifica firma e limite risposta token re
   assert.equal(accepted.status, 303);
   const session = accepted.headers.getSetCookie().find(c => c.startsWith("__Host-piantee_session="));
   assert.ok(session);
+  assert.match(session,/; Max-Age=2592000$/);
   const cookie = session.split(";")[0];
   assert.equal((await get(worker, "/api/v1/admin/session", { headers: { Cookie: cookie } })).status, 200);
   const post = (path, data, extra = {}) => get(worker, path, {
@@ -91,7 +92,7 @@ test("workerd: login Kinde mockato con verifica firma e limite risposta token re
   assert.equal(denied.status, 403);
   const taxon = await post("/api/v1/admin/taxa", { name: "Specie di prova" });
   assert.equal(taxon.status, 201);
-  const plant = await post("/api/v1/admin/specimens", { taxon_id: taxon.body.id,
+  const plant = await post("/api/v1/admin/specimens", { display_label:"Pianta sintetica",taxon_id: taxon.body.id,
     internal_notes: "NOTA PRIVATA" });
   assert.equal(plant.status, 201);
   assert.equal((await db.prepare("SELECT count(*) AS n FROM specimens").first()).n, 1);

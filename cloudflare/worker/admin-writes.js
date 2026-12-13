@@ -41,7 +41,7 @@ function normalized(key,value,group) {
     return value;
   }
   if(["taxon_id","cultivar_id","seed_lot_id"].includes(key))
-    return value===null&&key!=="taxon_id"?null:ident(value);
+    return value===null&&(key!=="taxon_id"||group===PLANT)?null:ident(value);
   if(key==="sown_on")return parseDate(value);
   if(key.endsWith("_url")||key==="image_url")return uri(value);
   const result=text(value,group[key],key==="name");
@@ -86,7 +86,8 @@ async function addCultivar(db,data,now) {
 }
 function plantFields(content){
   const v=fields(content,PLANT,["taxon_id","cultivar_id","seed_lot_id"]);
-  return {taxon_id:v.taxon_id,cultivar_id:v.cultivar_id??null,seed_lot_id:v.seed_lot_id??null,
+  if(!v.display_label||(!v.taxon_id&&(v.cultivar_id||v.seed_lot_id)))throw new Invalid();
+  return {taxon_id:v.taxon_id??null,cultivar_id:v.cultivar_id??null,seed_lot_id:v.seed_lot_id??null,
     ...Object.fromEntries(Object.keys(PLANT).map(key=>[key,v[key]??null]))};
 }
 function plantStatements(db,id,expected,now){
@@ -102,21 +103,21 @@ function plantStatements(db,id,expected,now){
 async function addPlant(db,data,now){
   const allowed=["taxon_id","cultivar_id","seed_lot_id",...Object.keys(PLANT)];
   if(data&&typeof data==="object"&&Object.hasOwn(data,"quantity")){
-    const identity=createInput(data,[...allowed,"quantity"],["id","taxon_id","quantity"]);
+    const identity=createInput(data,[...allowed,"quantity"],["id","display_label","quantity"]);
     const quantity=batchQuantity(identity.content.quantity);
     const expected=plantFields(Object.fromEntries(Object.entries(identity.content).filter(([key])=>key!=="quantity")));
-    if(expected.display_label!==null&&expected.display_label.length+(" "+quantity+"/"+quantity).length>180)throw new Invalid();
+    if(expected.display_label.length+(" "+quantity+"/"+quantity).length>180)throw new Invalid();
     return commitCultivationBatch(db,{id:identity.id,kind:"specimens",canonical:{quantity,...expected},quantity,now,build:()=>{
       const items=[],statements=[];
       for(let index=0;index<quantity;index++){
-        const display_label=expected.display_label===null?null:expected.display_label+" "+(index+1)+"/"+quantity;
+        const display_label=expected.display_label+" "+(index+1)+"/"+quantity;
         const built=plantStatements(db,crypto.randomUUID(),{...expected,display_label},now);
         items.push(built.item);statements.push(...built.statements);
       }
       return {items,statements};
     }});
   }
-  const identity=createInput(data,allowed,["taxon_id"]);
+  const identity=createInput(data,allowed,["display_label"]);
   const expected=plantFields(identity.content);
   const {item,statements}=plantStatements(db,identity.id,expected,now);
   return insertCreate(db,identity,"specimens",expected,item,async()=>{

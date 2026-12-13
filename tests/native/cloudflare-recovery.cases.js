@@ -33,7 +33,7 @@ test("workerd + D1: ripristino isolato di ricevuta e righe, retry concorrenti se
     headers:{Cookie,Origin:"https://piantee.example.test","Content-Type":"application/json"},body:JSON.stringify(body)});
   const taxon=await write(original.worker,oldCookie,"taxa",{name:"Specie sintetica"});
   assert.equal(taxon.status,201);
-  const request={id:crypto.randomUUID(),quantity:2,taxon_id:taxon.body.id};
+  const request={id:crypto.randomUUID(),quantity:2,taxon_id:taxon.body.id,display_label:"Semenzale sintetico"};
   const committed=await write(original.worker,oldCookie,"specimens",request);
   assert.equal(committed.status,201);
   // Local fixture only, restore the committed set together; never copy only the receipt.
@@ -107,7 +107,7 @@ test("workerd + D1: verifica offline del digest di eventi batch realmente prodot
     headers:{Cookie,Origin:"https://piantee.example.test","Content-Type":"application/json"},body:JSON.stringify(body)});
   const taxon=await write("taxa",{name:"Specie prova digest"});
   assert.equal(taxon.status,201);
-  const plants=await write("specimens",{id:crypto.randomUUID(),quantity:2,taxon_id:taxon.body.id});
+  const plants=await write("specimens",{id:crypto.randomUUID(),quantity:2,taxon_id:taxon.body.id,display_label:"Semenzale sintetico"});
   assert.equal(plants.status,201);
   const batch=await write("cultivation-events/batch",{id:crypto.randomUUID(),kind:"watering",
     event_on:"2026-12-10",water_l:1.75,note:"Prova sintetica",specimen_ids:plants.body.items.map(x=>x.id).reverse()});

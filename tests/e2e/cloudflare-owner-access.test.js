@@ -82,6 +82,7 @@ test("logout admin: errore recuperabile e redirect Kinde solo dopo risposta vali
 
     await page.goto(url + "/admin.html");
     await page.getByText("Accesso verificato.").waitFor();
+    await page.getByRole("button", { name: "Panoramica", exact: true }).click();
     const logout = page.getByRole("button", { name: "Esci" });
     page.once("dialog", async dialog => {
       assert.equal(dialog.type(), "confirm");
@@ -144,8 +145,8 @@ test("admin mobile: aggiunta specie e pianta, reazione a conflitto senza perdere
     await page.getByRole("button",{name:"Salva specie"}).click();
     await page.waitForFunction(()=>document.querySelector("#new-specimen-taxon").options.length===2);
     await page.locator('[data-create="specimen-create"]').click();
-    await page.getByLabel("Specie",{exact:true}).selectOption(taxonId);
-    await page.getByLabel("Etichetta (facoltativa)").fill("Avocado balcone");
+    await page.getByLabel("Specie (facoltativa)",{exact:true}).selectOption(taxonId);
+    await page.getByLabel("Etichetta",{exact:true}).fill("Avocado balcone");
     await page.waitForFunction(()=>!document.querySelector("#new-specimen-cultivar").disabled && !document.querySelector("#new-specimen-lot").disabled);
     await page.getByRole("button",{name:"Salva pianta"}).click();
     await page.getByRole("button",{name:"Avocado balcone"}).waitFor();
@@ -231,6 +232,7 @@ test("logout: risposta persa dopo cancellazione cookie non lascia il gestionale 
     });
     await page.goto(url + "/admin.html");
     await page.getByText("Accesso verificato.").waitFor();
+    await page.getByRole("button", { name: "Panoramica", exact: true }).click();
     page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: "Esci" }).click();
     await page.getByText(/Sessione Piantee terminata; uscita dal servizio di accesso non confermata/).waitFor();
@@ -250,6 +252,7 @@ test("logout: destinazione Kinde inattesa non consente redirect esterno o riaper
       route.fulfill(json({ logoutUrl: "https://not-kinde.example/logout?redirect=https://evil.example" })));
     await page.goto(url + "/admin.html");
     await page.getByText("Accesso verificato.").waitFor();
+    await page.getByRole("button", { name: "Panoramica", exact: true }).click();
     page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: "Esci" }).click();
     await page.getByText(/Sessione Piantee terminata; uscita dal servizio di accesso non confermata/).waitFor();
@@ -340,6 +343,9 @@ test("login dedicato: verifica iniziale, errore recuperabile e ripristino senza 
     await page.getByRole("button", { name: "Verifica di nuovo" }).click();
     await page.getByText("Accesso verificato.").waitFor();
     await page.getByRole("heading", { name: "Le mie piante", exact: true }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Esci", exact: true }).isVisible(), false);
+    assert.equal(await page.locator("#auth-status").evaluate(node=>getComputedStyle(node).position),"absolute");
+    await page.getByRole("button", { name: "Panoramica", exact: true }).click();
     assert.equal(await page.getByRole("button", { name: "Esci", exact: true }).isVisible(), true);
     assert.equal(await page.locator("#admin-guest").isVisible(), false);
     assert.equal(await page.getByRole("heading", { name: "Accedi al gestionale" }).isVisible(), false);

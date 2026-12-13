@@ -15,6 +15,7 @@ const PUBLIC_ASSETS = Object.freeze({
   "cloudflare/site/photo-preparation.js": "photo-preparation.js",
   "cloudflare/site/admin-photos.js": "admin-photos.js",
   "cloudflare/site/admin-details.js": "admin-details.js",
+  "cloudflare/site/admin-classification.js": "admin-classification.js",
   "cloudflare/site/admin-editor.js": "admin-editor.js",
   "cloudflare/site/admin-events.js": "admin-events.js",
   "cloudflare/site/admin-measurements.js": "admin-measurements.js",

@@ -17,6 +17,7 @@ const MIME = {
   "/photo-backup-format.js": ["photo-backup-format.js", "text/javascript; charset=utf-8"],
   "/photo-preparation.js": ["photo-preparation.js", "text/javascript; charset=utf-8"],
   "/admin-photos.js": ["admin-photos.js", "text/javascript; charset=utf-8"],
+  "/admin-classification.js": ["admin-classification.js", "text/javascript; charset=utf-8"],
   "/admin-details.js": ["admin-details.js", "text/javascript; charset=utf-8"],
   "/admin-editor.js": ["admin-editor.js", "text/javascript; charset=utf-8"],
   "/admin-events.js": ["admin-events.js", "text/javascript; charset=utf-8"],
@@ -51,7 +52,10 @@ export function json(data, status = 200) {
 export function registerTestEnvironment() {
 test.before(async () => {
   directory = mkdtempSync(join(tmpdir(), "piantee-cf-e2e-"));
-  buildCloudflareSite(join(directory, "site"));
+  const assets=buildCloudflareSite(join(directory, "site"));
+  // Fail before launching Chrome if a client module is missing from the test server.
+  for(const name of assets.filter(name=>name.endsWith(".js")))
+    if(!MIME["/"+name])throw Error("Browser fixture missing client module: "+name);
   server = createServer((req, res) => {
     const path = new URL(req.url, "http://127.0.0.1").pathname;
     const asset = MIME[path];

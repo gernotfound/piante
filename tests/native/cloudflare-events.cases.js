@@ -10,7 +10,7 @@ test("workerd + D1: eventi strutturati, retry, filtri, privacy e immutabilità",
     Cookie:cookie,Origin:"https://piantee.example.test","Content-Type":"application/json",...headers
   },body:JSON.stringify(data)});
   const taxon=await write("taxa",{name:"Guava"});
-  const plant=await write("specimens",{taxon_id:taxon.body.id});
+  const plant=await write("specimens",{display_label:"Pianta sintetica",taxon_id:taxon.body.id});
   const path="specimens/"+plant.body.id+"/cultivation-events";
   const harvest={id:crypto.randomUUID(),kind:"harvest",event_on:"2026-10-10",fruit_count:3,weight_g:350.5,note:"PRIVATE EVENT"};
   assert.equal((await get(worker,base+path)).status,403);
@@ -58,7 +58,7 @@ test("workerd + D1: eventi strutturati, retry, filtri, privacy e immutabilità",
   assert.equal(detail.body.death_on,null);
   assert.equal((await write(path,event("death",{supersedes_id:death.id}))).status,409);
   assert.equal((await write(path,event("death",{voided:1}))).status,400);
-  const other=await write("specimens",{taxon_id:taxon.body.id});
+  const other=await write("specimens",{display_label:"Pianta sintetica",taxon_id:taxon.body.id});
   assert.equal((await write("specimens/"+other.body.id+"/cultivation-events",event("death",{supersedes_id:voidDeath.id}))).status,409);
   const fixes=await Promise.all([write(path,event("harvest",{supersedes_id:harvest.id,fruit_count:5})),write(path,event("harvest",{supersedes_id:harvest.id,fruit_count:6}))]);
   assert.deepEqual(fixes.map(x=>x.status).sort(),[201,409]);
