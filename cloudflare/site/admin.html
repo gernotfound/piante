@@ -50,9 +50,9 @@
     </section>
     <section id="admin-owner" hidden aria-label="Gestionale privato">
       <nav class="admin-navigation" aria-label="Navigazione del gestionale">
-        <button type="button" id="show-dashboard" aria-pressed="false" class="button button-secondary"><span>Panoramica</span></button>
-        <button type="button" id="show-inventory" aria-pressed="true" class="button button-primary"><span>Inventario</span></button>
-        <button type="button" id="show-create" aria-pressed="false" class="button button-secondary"><span>Aggiungi</span></button>
+        <button type="button" id="show-dashboard" aria-pressed="false" class="button button-secondary"><svg class="admin-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Panoramica</span></button>
+        <button type="button" id="show-inventory" aria-pressed="true" class="button button-primary"><svg class="admin-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 21v-9M12 15C5 15 3 10 3 5c6 0 9 4 9 10ZM12 12c0-6 4-9 9-9 0 5-3 9-9 9ZM8 21h8"/></svg><span>Inventario</span></button>
+        <button type="button" id="show-create" aria-pressed="false" class="button button-secondary"><svg class="admin-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>Aggiungi</span></button>
       </nav>
       <div class="admin-workspace">
       <p id="admin-write-status" role="status" aria-live="polite" class="admin-status"></p>
@@ -64,32 +64,26 @@
         </div>
         <p id="dashboard-status" role="status"></p>
         <div class="dashboard-metrics">
-          <div class="dashboard-metric"><span>Piante</span><strong id="metric-plants">—</strong></div>
-          <div class="dashboard-metric"><span>Pubblicate</span><strong id="metric-public">—</strong></div>
-          <div class="dashboard-metric"><span>Private</span><strong id="metric-private">—</strong></div>
+          <div class="dashboard-metric"><span class="dashboard-metric-label"><svg class="admin-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 21v-9M12 15C5 15 3 10 3 5c6 0 9 4 9 10ZM12 12c0-6 4-9 9-9 0 5-3 9-9 9ZM8 21h8"/></svg><span>Piante</span></span><strong id="metric-plants">—</strong></div>
+          <div class="dashboard-metric"><span class="dashboard-metric-label"><svg class="admin-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg><span>Pubblicate</span></span><strong id="metric-public">—</strong></div>
+          <div class="dashboard-metric"><span class="dashboard-metric-label"><svg class="admin-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg><span>Private</span></span><strong id="metric-private">—</strong></div>
         </div>
         <button id="dashboard-retry" type="button" class="button button-secondary" hidden>Riprova riepilogo</button>
-        <section class="admin-quick-actions" aria-label="Azioni rapide">
-          <h3>Da dove vuoi iniziare?</h3>
-          <div class="admin-quick-actions-list">
-            <button type="button" id="dashboard-open-inventory" class="admin-quick-action">
-              <strong>Esplora l’inventario</strong><span>Consulta esemplari, specie e lotti</span>
-            </button>
-            <button type="button" id="dashboard-add-specimen" class="admin-quick-action">
-              <strong>Registra una pianta</strong><span>Aggiungi un nuovo esemplare</span>
-            </button>
+        <details id="dashboard-settings" class="admin-disclosure">
+          <summary>Impostazioni e account</summary>
+          <div class="dashboard-settings-content">
+            <section aria-labelledby="backup-title">
+              <h3 id="backup-title">Backup dei dati</h3>
+              <p>Scarica una copia dei dati salvati, inclusi gli storici. Le sessioni di accesso non sono incluse. Il file contiene dati privati in chiaro: conservalo in un luogo protetto.</p>
+              <button type="button" class="button button-secondary" id="download-backup">Scarica backup</button>
+              <a id="save-backup" class="button button-secondary" hidden>Salva il file</a>
+              <p id="backup-status" role="status" aria-live="polite" class="admin-status"></p>
+            </section>
+            <div class="admin-session-actions">
+              <button type="button" id="logout" class="button button-secondary" hidden>Esci</button>
+            </div>
           </div>
-        </section>
-        <div class="admin-session-actions">
-          <button type="button" id="logout" class="button button-secondary" hidden>Esci</button>
-        </div>
-        <section class="admin-quick-actions" aria-labelledby="backup-title">
-          <h3 id="backup-title">Backup dei dati</h3>
-          <p>Scarica una copia dei dati salvati, inclusi gli storici. Le sessioni di accesso non sono incluse. Il file contiene dati privati in chiaro: conservalo in un luogo protetto.</p>
-          <button type="button" class="button button-secondary" id="download-backup">Scarica backup</button>
-          <a id="save-backup" class="button button-secondary" hidden>Salva il file</a>
-          <p id="backup-status" role="status" aria-live="polite" class="admin-status"></p>
-        </section>
+        </details>
       </section>
       <section id="create-panel" aria-labelledby="admin-create-title" hidden>
         <div class="admin-panel-heading">
@@ -248,13 +242,16 @@
           <button type="button" id="bulk-interventions" class="button button-secondary" aria-pressed="false">Interventi multipli</button>
         </div>
       </div>
-      <div class="admin-tabs inventory-tabs" role="group" aria-label="Archivio del vivaio">
+      <details id="inventory-archives" class="admin-disclosure inventory-archives">
+        <summary>Altri archivi</summary>
+        <div class="admin-tabs archive-options" role="group" aria-label="Archivio del vivaio">
         <button type="button" id="show-specimens" aria-pressed="true" class="button button-primary">Le mie piante</button>
         <button type="button" id="show-taxa" aria-pressed="false" class="button button-secondary">Specie e cultivar</button>
         <button type="button" id="show-lots" aria-pressed="false" class="button button-secondary">Lotti di semina</button>
         <button type="button" id="show-locations" aria-pressed="false" class="button button-secondary">Ubicazioni</button>
         <button type="button" id="show-containers" aria-pressed="false" class="button button-secondary">Vasi</button>
-      </div>
+        </div>
+      </details>
       <form class="inventory-tools" id="inventory-filters">
         <div class="inventory-field inventory-query-field">
           <label id="inventory-query-label" for="inventory-query">Cerca nell'inventario</label>

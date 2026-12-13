@@ -68,7 +68,10 @@ function focusPanelTitle() {
 function showPanel(next, focus = true) {
   if (editor.writing || loggingOut || next === panel) return;
   if (panel === "inventory" && !mayReplaceDetail()) return;
-  if (panel === "inventory") clearDetails();
+  if (panel === "inventory") {
+    clearDetails();
+    $("inventory-archives").open = false;
+  }
   panel = next;
   for (const name of ["dashboard","inventory","create"]) {
     $(name+"-panel").hidden = name !== next;
@@ -100,11 +103,6 @@ $("specimen-add-taxon").addEventListener("click", () => {
 });
 for (const button of owner.querySelectorAll("[data-create]")) button.addEventListener("click", () => chooseCreate(button.dataset.create));
 $("dashboard-retry").addEventListener("click", loadDashboard);
-$("dashboard-open-inventory").addEventListener("click", () => showPanel("inventory"));
-$("dashboard-add-specimen").addEventListener("click", () => {
-  showPanel("create");
-  if (panel === "create") chooseCreate("specimen-create");
-});
 $("inventory-new").addEventListener("click", () => {
   const createId = selected === "taxa" ? "taxon-create" :
     selected === "seed-lots" ? "lot-create" :
@@ -144,7 +142,7 @@ async function loadDashboard() {
     metrics[0].textContent=ids.size+suffix;
     metrics[1].textContent=published+suffix;
     metrics[2].textContent=(ids.size-published)+suffix;
-    status.textContent=next ? "Riepilogo parziale: limite di lettura raggiunto." : "Riepilogo dell'inventario al momento della lettura.";
+    status.textContent=next ? "Riepilogo parziale: limite di lettura raggiunto." : "";
   }catch{
     if(stamp !== dashboardRevision || panel !== "dashboard")return;
     status.textContent="Riepilogo non disponibile.";
@@ -450,6 +448,7 @@ $("admin-home-link").addEventListener("click", event => {
     if (selected !== "specimens") selectType("specimens");
     if (selected !== "specimens") return;
   }
+  $("inventory-archives").open = false;
   focusPanelTitle();
 });
 
@@ -696,7 +695,7 @@ function refreshSpecimenInventory(){
   });
 }
 function selectType(type, preserveDetail = false) {
-  if (!preserveDetail && !mayReplaceDetail()) return;
+  if (!preserveDetail && !mayReplaceDetail()) return false;
   generation++;
   busy = false;
   pendingSpecimenFilters=null;
@@ -720,13 +719,16 @@ function selectType(type, preserveDetail = false) {
     type === "seed-lots" ? "Nuovo lotto" : type==="locations"?"Nuova ubicazione":type==="containers"?"Nuovo vaso":"Nuova pianta";
   more.hidden = true;
   loadPage();
+  return true;
 }
 
-$("show-specimens").addEventListener("click", () => selectType("specimens"));
-$("show-taxa").addEventListener("click", () => selectType("taxa"));
-$("show-lots").addEventListener("click", () => selectType("seed-lots"));
-$("show-locations").addEventListener("click", () => selectType("locations"));
-$("show-containers").addEventListener("click", () => selectType("containers"));
+for (const [id,type] of [["show-specimens","specimens"],["show-taxa","taxa"],["show-lots","seed-lots"],["show-locations","locations"],["show-containers","containers"]]) {
+  $(id).addEventListener("click", () => {
+    if (!selectType(type)) return;
+    $("inventory-archives").open = false;
+    focusPanelTitle();
+  });
+}
 $("close-detail").addEventListener("click", () => {
   if (!mayReplaceDetail()) return;
   const previous = selectedDetailId;

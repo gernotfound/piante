@@ -42,6 +42,7 @@ test("area privata: guest bloccato, owner legge solo dati protetti anche su 320p
     await page.getByText("<script>private</script>").waitFor();
     assert.equal(await page.locator("script").count(), 1, "Private values must remain text");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.locator("#inventory-archives > summary").click();
     await page.getByRole("button", { name: "Specie e cultivar" }).click();
     await page.getByRole("button", { name: "Persea americana" }).waitFor();
     assert.deepEqual(pageErrors, []);
@@ -83,6 +84,7 @@ test("logout admin: errore recuperabile e redirect Kinde solo dopo risposta vali
     await page.goto(url + "/admin.html");
     await page.getByText("Accesso verificato.").waitFor();
     await page.getByRole("button", { name: "Panoramica", exact: true }).click();
+    await page.locator("#dashboard-settings > summary").click();
     const logout = page.getByRole("button", { name: "Esci" });
     page.once("dialog", async dialog => {
       assert.equal(dialog.type(), "confirm");
@@ -233,6 +235,7 @@ test("logout: risposta persa dopo cancellazione cookie non lascia il gestionale 
     await page.goto(url + "/admin.html");
     await page.getByText("Accesso verificato.").waitFor();
     await page.getByRole("button", { name: "Panoramica", exact: true }).click();
+    await page.locator("#dashboard-settings > summary").click();
     page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: "Esci" }).click();
     await page.getByText(/Sessione Piantee terminata; uscita dal servizio di accesso non confermata/).waitFor();
@@ -253,6 +256,7 @@ test("logout: destinazione Kinde inattesa non consente redirect esterno o riaper
     await page.goto(url + "/admin.html");
     await page.getByText("Accesso verificato.").waitFor();
     await page.getByRole("button", { name: "Panoramica", exact: true }).click();
+    await page.locator("#dashboard-settings > summary").click();
     page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: "Esci" }).click();
     await page.getByText(/Sessione Piantee terminata; uscita dal servizio di accesso non confermata/).waitFor();
@@ -346,6 +350,8 @@ test("login dedicato: verifica iniziale, errore recuperabile e ripristino senza 
     assert.equal(await page.getByRole("button", { name: "Esci", exact: true }).isVisible(), false);
     assert.equal(await page.locator("#auth-status").evaluate(node=>getComputedStyle(node).position),"absolute");
     await page.getByRole("button", { name: "Panoramica", exact: true }).click();
+    assert.equal(await page.locator("#logout").isVisible(), false);
+    await page.locator("#dashboard-settings > summary").click();
     assert.equal(await page.getByRole("button", { name: "Esci", exact: true }).isVisible(), true);
     assert.equal(await page.locator("#admin-guest").isVisible(), false);
     assert.equal(await page.getByRole("heading", { name: "Accedi al gestionale" }).isVisible(), false);

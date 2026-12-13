@@ -101,6 +101,7 @@ test("admin: un aggiornamento cultivar iniziato prima del PATCH non ripristina u
       return route.fulfill(json({id:"c1",version:++version,harvest_months:body.harvest_months}));
     });
     await page.goto(url+"/admin.html");
+    await page.locator("#inventory-archives > summary").click();
     await page.getByRole("button",{name:"Specie e cultivar",exact:true}).click();
     await page.getByRole("button",{name:"Avocado",exact:true}).click();
     await page.getByRole("button",{name:"Carica cultivar"}).click();
@@ -302,6 +303,7 @@ test("admin: cultivar con ACK perso richiede il taxon giusto e tutti i mesi; un 
       return route.fulfill(json({id:row.id,version:row.version,harvest_months:row.harvest_months}));
     });
     await page.goto(url+"/admin.html");
+    await page.locator("#inventory-archives > summary").click();
     await page.getByRole("button",{name:"Specie e cultivar",exact:true}).click();
     await page.getByRole("button",{name:"Avocado",exact:true}).click();
     await page.getByRole("button",{name:"Carica cultivar"}).click();
