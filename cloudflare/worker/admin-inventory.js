@@ -14,6 +14,7 @@ const SPECIMEN_LIST_FIELDS = [
   "id", "code", "taxon_id", "taxon_name", "cultivar_id", "cultivar_name",
   "seed_lot_id", "display_label", "life_stage", "image_url",
   "updated_at", "version", "published_at", "scientific_name", "propagation_method",
+  "cover_photo_id", "profile_cold_min_c",
   "cultivation_mode", "container_id", "container_name", "capacity_l", "location_id", "location_name",
   "height_cm", "height_measured_on", "health_status", "health_on", "death_on", "germinated_on"
 ];
@@ -34,12 +35,15 @@ const SPECIMEN_FROM = `FROM specimens AS s
   LEFT JOIN taxa AS t ON t.id = s.taxon_id
   LEFT JOIN cultivars AS c ON c.id = s.cultivar_id
   LEFT JOIN public_listings AS l ON l.specimen_id = s.id
+  LEFT JOIN specimen_photos AS cover ON cover.specimen_id = s.id AND cover.kind = 'cover'
   LEFT JOIN specimen_cultivation_state AS state ON state.specimen_id = s.id`;
 
 const STATE_COLUMNS = `t.scientific_name AS scientific_name, s.propagation_method AS propagation_method,
   state.cultivation_mode, state.container_id, state.container_name, state.capacity_l,
   state.location_id, state.location_name, state.height_cm, state.height_measured_on,
-  state.health_status, state.health_on, state.death_on, state.germinated_on`;
+  state.health_status, state.health_on, state.death_on, state.germinated_on,
+  cover.id AS cover_photo_id,
+  CASE WHEN s.cultivar_id IS NOT NULL THEN c.cold_min_c ELSE t.cold_min_c END AS profile_cold_min_c`;
 const SPECIMEN_LIST_SQL = `SELECT s.id AS id, s.code AS code, s.taxon_id AS taxon_id,
   t.name AS taxon_name, s.cultivar_id AS cultivar_id, c.name AS cultivar_name,
   s.seed_lot_id AS seed_lot_id, s.display_label AS display_label,

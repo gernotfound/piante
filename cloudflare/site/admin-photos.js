@@ -68,7 +68,7 @@ function imageLink(path,row,variant,label){
   link.target="_blank";link.rel="noopener noreferrer";return link;
 }
 
-export function renderPhotos({details,specimen,api,runPhotoWrite,isBusy,sessionStamp,isCurrent,formSnapshot,detailBaselines}){
+export function renderPhotos({details,specimen,api,runPhotoWrite,isBusy,sessionStamp,isCurrent,formSnapshot,detailBaselines,onCoverChange}){
   const path=photoPath(specimen.id);
   const section=node("section",undefined,"admin-photo-section");
   const heading=node("h3","Fotografie");
@@ -96,6 +96,7 @@ export function renderPhotos({details,specimen,api,runPhotoWrite,isBusy,sessionS
   section.append(heading,status,budget,reload,coverRoot,form,historyTitle,history,more);
   details.append(section);
   let currentCover=null,cursor=null,loaded=false,loading=false,generation=0,pending=null,previewUrl=null;
+  let observedCoverId=specimen.cover_photo_id??null;
   const seen=new Set();
   const valid=stamp=>section.isConnected&&isCurrent(stamp);
   function cleanPreview(){
@@ -198,6 +199,8 @@ export function renderPhotos({details,specimen,api,runPhotoWrite,isBusy,sessionS
       const wasClean=detailBaselines.get(form)===formSnapshot(form);
       if(reset){seen.clear();history.replaceChildren();}
       currentCover=list.cover;showCover();
+      const coverId=currentCover?.id??null;
+      if(coverId!==observedCoverId){observedCoverId=coverId;onCoverChange?.();}
       for(const row of list.archive)if(!seen.has(row.id)){seen.add(row.id);showArchive(row);}
       if(!seen.size)history.replaceChildren(node("p","Nessuna fotografia archiviata."));
       cursor=list.nextCursor;loaded=true;

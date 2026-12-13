@@ -42,6 +42,11 @@ test("owner photo HTTP: upload, retry, private bytes, explicit consent, withdraw
   assert.equal((await call(root,{method:"POST",body:createBody(),site:"https://other.example.test"})).status,403);
   const created=await body(await call(root,{method:"POST",body:createBody()}),201);
   assert.equal(created.id,id);assert.equal(created.version,1);assert.equal(created.width,64);assert.equal(created.is_public,0);
+  const inventory=await body(await call("/api/v1/admin/specimens"),200);
+  assert.equal(inventory.items.find(row=>row.id==="plant-1").cover_photo_id,id);
+  assert.equal(inventory.items.find(row=>row.id==="plant-2").cover_photo_id,null);
+  assert.equal(Object.hasOwn(inventory.items.find(row=>row.id==="plant-1"),"thumbnail"),false);
+  assert.equal((await call("/api/v1/admin/specimens",{auth:false})).status,403);
   assert.deepEqual(await body(await call(root,{method:"POST",body:createBody()}),201),created);
   assert.equal((await call(root,{method:"POST",body:createBody(id2)})).status,409);
   assert.equal((await call(root,{method:"POST",body:createBody(id,"cover","2026-12-02")})).status,409);
@@ -77,6 +82,7 @@ test("owner photo HTTP: upload, retry, private bytes, explicit consent, withdraw
   assert.deepEqual(await body(await call(root+"/"+id+"/archive",{method:"POST",body:archivedBody}),200),result);
   assert.equal((await call(publicPath(4),{auth:false})).status,404);
   assert.equal((await call(root+"/"+id+"/thumbnail")).status,404);
+  assert.equal((await body(await call("/api/v1/admin/specimens/plant-1"),200)).cover_photo_id,null);
   assert.equal((await call(root+"/"+id+"/visibility",{method:"PUT",body:json({version:4,is_public:true}),contentType:"application/json"})).status,409);
   assert.equal((await call(root,{method:"POST",body:createBody(id3)})).status,201);
   const list=await body(await call(root),200);
