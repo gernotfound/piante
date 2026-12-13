@@ -188,6 +188,7 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
       ["sown_on","Data semina"],["image_url","Foto HTTPS"]
     ];
     for (const [key,labelText,multi] of config) field(form,key,data[key],labelText,multi);
+    if(type==="specimens"&&data.taxon_id===null)form.elements.namedItem("display_label").required=true;
     if(type==="taxa") {
       if(!Array.isArray(data.aliases)||data.aliases.some(alias=>typeof alias!=="string"))throw new Error("invalid_response");
       field(form,"aliases",data.aliases.join("\n"),"Nomi alternativi pubblici",true);

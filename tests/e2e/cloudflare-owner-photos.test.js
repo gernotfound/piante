@@ -24,7 +24,7 @@ test("mobile photo creation: confirmed specimen survives a failed upload; retry 
     await page.route("**/api/v1/admin/specimens",r=>{
       posts++;const body=r.request().postDataJSON();
       assert.equal(body.taxon_id,null);assert.equal(body.cultivar_id,null);assert.equal(body.seed_lot_id,null);
-      plant={id:body.id,code:"ABC234",version:1,taxon_id:null,taxon_name:null,display_label:body.display_label,published_at:null};
+      plant={id:body.id,code:"ABC234",version:1,taxon_id:null,taxon_name:null,cultivar_id:null,cultivar_name:null,seed_lot_id:null,seed_lot_label:null,display_label:body.display_label,published_at:null};
       return r.fulfill(json({id:plant.id,code:plant.code,version:1},201));
     });
     await page.route("**/api/v1/admin/specimens/*",async r=>{
