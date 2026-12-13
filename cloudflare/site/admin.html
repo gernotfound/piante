@@ -20,8 +20,9 @@
         <img src="/favicon.svg" width="44" height="44" alt="">
         <span>Piantee</span>
       </a>
-      <nav aria-label="Navigazione">
+      <nav class="admin-header-actions" aria-label="Navigazione">
         <a href="/">Catalogo</a>
+        <button type="button" id="logout" class="button button-secondary" hidden>Esci</button>
       </nav>
     </div>
   </header>
@@ -55,15 +56,11 @@
         <button type="button" id="show-create" aria-pressed="false" class="button button-secondary"><span>Aggiungi</span></button>
       </nav>
       <div class="admin-workspace">
-      <div class="admin-utility-bar" id="admin-heading" hidden>
-        <h1 id="workspace-title" tabindex="-1">Il tuo vivaio</h1>
-        <button type="button" id="logout" class="button button-secondary">Esci</button>
-      </div>
       <p id="admin-write-status" role="status" aria-live="polite" class="admin-status"></p>
       <section id="dashboard-panel" hidden aria-labelledby="dashboard-title">
         <div class="admin-panel-heading">
           <div>
-            <h2 id="dashboard-title" tabindex="-1">Panoramica</h2>
+            <h1 id="dashboard-title" tabindex="-1">Panoramica</h1>
           </div>
         </div>
         <p id="dashboard-status" role="status"></p>
@@ -95,7 +92,7 @@
       <section id="create-panel" aria-labelledby="admin-create-title" hidden>
         <div class="admin-panel-heading">
           <div>
-            <h2 id="admin-create-title" tabindex="-1">Aggiungi</h2>
+            <h1 id="admin-create-title" tabindex="-1">Aggiungi</h1>
             <p class="admin-panel-description">Le bozze degli altri moduli rimangono in questa scheda.</p>
           </div>
         </div>
@@ -232,7 +229,7 @@
       <section id="inventory-panel" aria-labelledby="admin-list-title">
       <div class="admin-panel-heading admin-inventory-heading">
         <div>
-          <h2 id="admin-list-title" tabindex="-1">Le mie piante</h2>
+          <h1 id="admin-list-title" tabindex="-1">Le mie piante</h1>
         </div>
         <div class="inventory-heading-actions">
           <button type="button" id="inventory-new" class="button button-primary">Nuova pianta</button>

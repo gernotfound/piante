@@ -122,8 +122,9 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     let settled;
     writeSettled=new Promise(resolve=>{settled=resolve;});
     const controls = new Set([
+      $("logout"),
       ...owner.querySelectorAll("form input, form select, form textarea, form button, .admin-photo-section button"),
-      ...owner.querySelectorAll('button[type="submit"], .admin-navigation button, #logout, #inventory-new, #bulk-interventions, .admin-tabs button, #close-detail, .admin-row, #load-more, #inventory-filter-reset, .inventory-tools input, .inventory-tools select')
+      ...owner.querySelectorAll('button[type="submit"], .admin-navigation button, #inventory-new, #bulk-interventions, .admin-tabs button, #close-detail, .admin-row, #load-more, #inventory-filter-reset, .inventory-tools input, .inventory-tools select')
     ]);
     const enabled = [...controls].filter(control => !control.disabled);
     for (const control of enabled) control.disabled = true;

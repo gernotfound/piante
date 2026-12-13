@@ -15,7 +15,8 @@ test("area privata: guest bloccato, owner legge solo dati protetti anche su 320p
     await page.getByRole("link", { name: "Accedi" }).waitFor();
     assert.equal(await page.locator("#admin-owner").isVisible(), false);
     assert.equal(await page.getByRole("heading", { name: "Accedi al gestionale" }).isVisible(), true);
-    assert.equal(await page.getByRole("heading", { name: "Il tuo vivaio" }).isVisible(), false);
+    assert.equal(await page.getByRole("heading", { name: "Le mie piante", exact: true }).isVisible(), false);
+    assert.equal(await page.getByRole("button", { name: "Esci", exact: true }).isVisible(), false);
     assert.equal(await page.getByRole("button", { name: "Verifica di nuovo" }).isVisible(), false);
     assert.equal(await page.getByRole("link", { name: "Accedi" }).getAttribute("href"),
       "/api/auth/login");
@@ -338,7 +339,8 @@ test("login dedicato: verifica iniziale, errore recuperabile e ripristino senza 
     assert.doesNotMatch(await page.locator("body").innerText(), /kinde/i);
     await page.getByRole("button", { name: "Verifica di nuovo" }).click();
     await page.getByText("Accesso verificato.").waitFor();
-    await page.getByRole("heading", { name: "Il tuo vivaio" }).waitFor();
+    await page.getByRole("heading", { name: "Le mie piante", exact: true }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Esci", exact: true }).isVisible(), true);
     assert.equal(await page.locator("#admin-guest").isVisible(), false);
     assert.equal(await page.getByRole("heading", { name: "Accedi al gestionale" }).isVisible(), false);
     assert.equal(attempts, 2);
