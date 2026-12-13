@@ -130,9 +130,9 @@ test("Kinde: cookie firmati scaduti, origin alternativi e D1 assente restano chi
     { ...good, exp: now },
     // Dispatch uses the live clock, which can cross a one-second boundary after "now".
     { ...good, iat: now + 120 },
-    { ...good, iat: now - 3601, exp: now + 1 },
+    { ...good, iat: now - 2592001, exp: now + 1 },
     { ...good, iat: "not-an-integer" },
-    { ...good, exp: now + 3601 }
+    { ...good, exp: now + 2592001 }
   ]) {
     const cookie = await makeCookie(payload);
     assert.equal(await verifyKindeOwner(request(cookie), f.env, now), false);
@@ -299,4 +299,43 @@ test("Kinde: cookie anonimo o non verificabile non consuma il registro D1",async
     assert.equal((await f.dispatch("/api/v1/admin/specimens",{headers})).status,403);
   }
   assert.equal(queries,0);
+});
+
+
+test("Kinde: sessione locale assoluta di 30 giorni indipendente dal token iniziale, senza estensione implicita", async t => {
+  const f = await fixture(t);
+  const started = Math.floor(Date.now()/1000);
+  f.setClaims({ exp: started + 60 });
+  const result = await f.finish(await f.start());
+  assert.equal(result.status, 303);
+  const header = result.headers.getSetCookie().find(c=>c.startsWith("__Host-piantee_session="));
+  assert.match(header,/; Path=\/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000$/);
+  const cookie = header.split(";")[0];
+  const payload = JSON.parse(Buffer.from(cookie.split("=")[1].split(".")[0],"base64url").toString("utf8"));
+  assert.equal(payload.exp-payload.iat,2592000);
+  assert.ok(payload.iat>=started);
+  assert.equal(f.sql.prepare("SELECT expires_at FROM owner_sessions").get().expires_at,payload.exp);
+  const req = f.req("/api/v1/admin/session",{headers:{Cookie:cookie}});
+  for(const now of [started+61,payload.iat+3601,payload.exp-1])
+    assert.equal(await verifyKindeOwner(req,f.env,now),true);
+  assert.equal(await verifyKindeOwner(req,f.env,payload.exp),false);
+  assert.deepEqual(f.count(),{tokenRequests:1,jwksRequests:1});
+  assert.equal(f.sql.prepare("SELECT expires_at FROM owner_sessions").get().expires_at,payload.exp);
+  const logout=await f.dispatch("/api/auth/logout",{method:"POST",headers:{Cookie:cookie,Origin:SITE}});
+  assert.equal(logout.status,200);
+  assert.equal(await verifyKindeOwner(req,f.env,payload.iat+3601),false);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM owner_sessions").get().n,0);
+});
+
+test("Kinde: anche una sessione firmata e registrata oltre 30 giorni è negata", async t => {
+  const f=await fixture(t);
+  const now=Math.floor(Date.now()/1000);
+  const payload={purpose:"session",sub:OWNER,iat:now,exp:now+2592001,id:Buffer.alloc(32,23).toString("base64url")};
+  const key=await crypto.subtle.importKey("raw",Buffer.alloc(32,21),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const encoded=Buffer.from(JSON.stringify(payload)).toString("base64url");
+  const sig=await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(encoded));
+  const hash=Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(payload.id))).toString("hex");
+  fixtureWrite(f.sql,()=>f.sql.prepare("INSERT INTO owner_sessions(session_hash,expires_at) VALUES (?,?)").run(hash,payload.exp));
+  const cookie="__Host-piantee_session="+encoded+"."+Buffer.from(sig).toString("base64url");
+  assert.equal(await verifyKindeOwner(f.req("/api/v1/admin/session",{headers:{Cookie:cookie}}),f.env,now),false);
 });

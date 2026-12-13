@@ -79,6 +79,7 @@ test("workerd: login Kinde mockato con verifica firma e limite risposta token re
   assert.equal(accepted.status, 303);
   const session = accepted.headers.getSetCookie().find(c => c.startsWith("__Host-piantee_session="));
   assert.ok(session);
+  assert.match(session,/; Max-Age=2592000$/);
   const cookie = session.split(";")[0];
   assert.equal((await get(worker, "/api/v1/admin/session", { headers: { Cookie: cookie } })).status, 200);
   const post = (path, data, extra = {}) => get(worker, path, {
