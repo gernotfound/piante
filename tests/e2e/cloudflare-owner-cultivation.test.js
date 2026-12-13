@@ -52,10 +52,12 @@ test("mobile: lotto privato e diario append-only senza esposizione nel catalogo"
     await page.getByRole("button",{name:"Salva lotto"}).click();
     await page.getByText("Salvato correttamente.").waitFor();
     await page.getByRole("button",{name:"Inventario",exact:true}).click();
+    await page.locator("#inventory-archives > summary").click();
     await page.getByRole("button",{name:"Lotti di semina"}).click();
     await page.getByRole("button",{name:"Semi passiflora"}).waitFor();
     await page.getByRole("button",{name:"Semi passiflora"}).click();
     await page.getByText("RISERVATO").waitFor();
+    await page.locator("#inventory-archives > summary").click();
     await page.getByRole("button",{name:"Le mie piante"}).click();
     await page.getByRole("button",{name:"Passiflora vaso"}).click();
     await page.getByText("Diario di coltivazione").waitFor();
@@ -110,6 +112,7 @@ test("admin: cambio sezione e dettagli concorrenti ignorano le risposte obsolete
     await page.waitForLoadState("networkidle");
     assert.equal(await page.locator("#admin-detail").isVisible(),false);
     assert.equal(await page.locator("#admin-detail-fields").innerText(),"");
+    await page.locator("#inventory-archives > summary").click();
     await page.getByRole("button",{name:"Specie e cultivar"}).click();
     await page.getByRole("button",{name:"Avocado",exact:true}).waitFor();
     assert.equal(await page.locator("#show-taxa").getAttribute("aria-pressed"),"true");

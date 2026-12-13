@@ -37,6 +37,7 @@ test("backup browser mobile 320px: download verificato, rifiuto hash errato e fi
     await page.route("**/api/v1/admin/photo-backup/page",r=>r.fulfill(json({revision:0,bytesUsed:0,items:[],nextCursor:null})));
     await page.goto(url+"/admin.html");
     await page.getByRole("button",{name:"Panoramica",exact:true}).click();
+    await page.locator("#dashboard-settings > summary").click();
     const button=page.getByRole("button",{name:"Scarica backup",exact:true});
     await button.waitFor();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
@@ -71,6 +72,7 @@ test("backup browser: risposta tardiva dopo logout o revoca non scarica dati",as
     await page.route("**/api/auth/logout",r=>{active=false;return r.fulfill(json({error:{code:"service_unavailable"}},503));});
     await page.goto(url+"/admin.html");
     await page.getByRole("button",{name:"Panoramica",exact:true}).click();
+    await page.locator("#dashboard-settings > summary").click();
     await page.getByRole("button",{name:"Scarica backup",exact:true}).click();
     await waiting;
     page.once("dialog",dialog=>dialog.accept());
