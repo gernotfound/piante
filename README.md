@@ -16,6 +16,8 @@ Per i contratti e le istruzioni operative consultare l'[indice della documentazi
 
 `npm run check`, `npm run build`, `npm test`, `npm run test:browser`, `npm run build:cloudflare:cf`, `npm run test:cloudflare`.
 
+Per i test browser locali installare i motori di Playwright con `npx playwright install chromium webkit` (su Linux, se necessario, aggiungere `--with-deps`). La CI usa Chrome preinstallato e WebKit dalla versione Playwright fissata.
+
 La build locale Cloudflare non pubblica risorse. Su GitHub, il workflow su `main` pubblica il solo Worker `piantee` **dopo** Canonical Verification, oppure salta il deploy se il rilascio live è verificato e invariato; non esegue migrazioni D1. Nessun sito di sviluppo pubblico. Per lo stato live e le limitazioni dei collaudi consultare il [registro servizi](docs/operations/external-services-register.md); codice, CI e deployment non provano da soli il funzionamento autenticato.
 
 L'accesso amministrativo usa Kinde, email/password e **un solo account** creato manualmente. Il prodotto **non prevede** registrazioni pubbliche: self-signup da mantenere disabilitato nel tenant, il cui stato corrente va ricontrollato dal provider. Campi botanici sconosciuti non vengono inventati, note private non entrano nella vista pubblica e le fotografie devono corrispondere alla pianta reale.

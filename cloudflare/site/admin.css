@@ -77,7 +77,7 @@
   margin: 0; padding: 7px max(8px, env(safe-area-inset-right, 0px))
     calc(7px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;
-  background: rgba(255,255,255,.97); border-top: 1px solid #d2ded0;
+  background: white; border-top: 1px solid #d2ded0;
   box-shadow: 0 -12px 32px rgba(23,59,45,.07);
 }
 .admin-navigation .button {
@@ -99,6 +99,14 @@
 }
 .admin-tabs .button[aria-pressed="true"] { background: white; color: var(--forest); box-shadow: 0 2px 6px rgba(23,59,45,.09); border-color: #d3ddd0; }
 .admin-tabs .button[aria-pressed="false"] { background: transparent; color: #466451; }
+#create-panel > .admin-tabs {
+  display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); grid-auto-rows: 1fr;
+  max-width: 780px;
+}
+#create-panel > .admin-tabs .button { padding-inline: 5px; overflow-wrap: anywhere; }
+@media (min-width: 760px) {
+  #create-panel > .admin-tabs { grid-template-columns: repeat(6,minmax(0,1fr)); }
+}
 .admin-icon { display: block; flex: 0 0 auto; width: 20px; height: 20px; }
 .admin-disclosure { border: 1px solid #d5dfd1; border-radius: 12px; background: white; }
 .admin-disclosure > summary { cursor: pointer; min-height: 44px; padding: 12px; font-size: .9rem; font-weight: 650; color: var(--forest); }
@@ -138,10 +146,10 @@
 }
 .inventory-query-field { grid-column: 1 / -1; }
 .inventory-field { display: grid; align-content: start; gap: 7px; min-width: 0; }
-.inventory-tools label { color: #3c5a45; font-weight: 700; font-size: .81rem; }
+.inventory-tools label { color: #3c5a45; font-weight: 700; font-size: .81rem; overflow-wrap: anywhere; }
 .inventory-tools input, .inventory-tools select {
-  min-width: 0; width: 100%; min-height: 46px; border: 1px solid #9db5a0;
-  border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 1rem;
+  min-width: 0; width: 100%; max-width: 100%; min-height: 46px; border: 1px solid #9db5a0;
+  border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 1rem; line-height: 1.375;
   color: var(--forest); background: #fff;
 }
 .inventory-filter-status { margin: 6px 2px 9px; font-size: .82rem; color: #55705c; }
@@ -178,11 +186,11 @@
 .specimen-row-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .specimen-row-temperature { display: flex; align-items: center; gap: 4px; font-size: .78rem; color: #395c45; }
 .specimen-row-temperatures { display: flex; flex-wrap: wrap; gap: 4px 12px; }
-.specimen-ranges { min-width: 0; margin: 0; border: 1px solid #d6e0d1; border-radius: 12px; padding: 12px; }
-.specimen-ranges legend { font-weight: 700; }
+.specimen-ranges { min-width: 0; max-width: 100%; margin: 0; border: 1px solid #d6e0d1; border-radius: 12px; padding: 12px; }
+.specimen-ranges legend { max-width: 100%; font-weight: 700; overflow-wrap: anywhere; }
 .specimen-range-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin-top: 10px; }
 .specimen-range-pair > div { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.specimen-range-pair input { width: 100%; min-width: 0; box-sizing: border-box; }
+.specimen-range-pair input { margin-top: auto; }
 .specimen-row-cover img:not(.is-loaded) { opacity: 0; }
 .specimen-row-temperature svg { width: 16px; height: 16px; flex: 0 0 16px; }
 #load-more { min-width: 140px; }
@@ -198,21 +206,32 @@
 .admin-detail dl { display: grid; grid-template-columns: minmax(0,1fr); gap: 5px; margin: 0; }
 .admin-detail dt { font-weight: 750; color: #4b6b52; margin-top: 13px; font-size: .82rem; }
 .admin-detail dd { margin: 0; white-space: pre-wrap; font-size: .94rem; line-height: 1.5; }
-.admin-forms { display: block; max-width: 780px; }
+.admin-forms { display: block; min-width: 0; max-width: 780px; }
 .admin-form {
   display: flex; flex-direction: column; gap: 10px; min-width: 0;
   background: white; border: 1px solid #d2dfcf; border-radius: 17px;
   padding: clamp(17px, 3vw, 28px); margin-bottom: 12px;
 }
-.admin-form h3 { margin: 0 0 12px; font-size: 1.13rem; }
-.admin-form label { font-weight: 700; font-size: .87rem; color: #35533f; }
+.admin-form h3 { margin: 0 0 4px; font-size: 1.13rem; }
+.admin-form label { font-weight: 700; font-size: .87rem; color: #35533f; overflow-wrap: anywhere; }
+.admin-form p { margin-block: 0; line-height: 1.5; font-size: .875rem; overflow-wrap: anywhere; }
 .admin-form input, .admin-form textarea, .admin-form select {
-  width: 100%; min-width: 0; min-height: 46px; border: 1px solid #a3baa5;
-  border-radius: 10px; background: #fff; padding: 11px 12px;
-  font: inherit; font-size: 1rem; color: var(--forest);
+  width: 100%; min-width: 0; max-width: 100%; min-height: 46px; border: 1px solid #a3baa5;
+  border-radius: 10px; background: #fff; padding: 10px 12px;
+  font: inherit; font-size: 1rem; line-height: 1.375; color: var(--forest);
+}
+/* WebKit's native date widget can exceed its declared width in flex/grid forms.
+   Normalize the control box without replacing the native date picker or value. */
+.admin-form input[type="date"], .inventory-tools input[type="date"] {
+  -webkit-appearance: none; appearance: none; display: block;
+  box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%;
+  text-align: left;
+}
+.admin-shell input[type="date"]::-webkit-date-and-time-value {
+  margin: 0; min-height: 1.375em; text-align: left;
 }
 .admin-form textarea { resize: vertical; }
-.admin-form button { margin-top: 10px; min-height: 46px; align-self: flex-start; }
+.admin-form button { margin-top: 4px; min-height: 46px; max-width: 100%; align-self: flex-start; overflow-wrap: anywhere; }
 .admin-classification-fields { display: grid; gap: 8px; min-width: 0; }
 .admin-form-status { margin: 0; color: #476653; font-size: .9rem; line-height: 1.45; }
 .admin-form-status:empty, #specimen-association-status:empty, #new-specimen-photo-status:empty { display: none; }
@@ -289,7 +308,7 @@
 @media (min-width:1000px) { .inventory-advanced-fields { grid-template-columns: repeat(3,minmax(0,1fr)); } }
 
 .harvest-months { min-width: 0; margin: 0; padding: 10px; border: 1px solid var(--sage); border-radius: 12px; }
-.harvest-months legend { font-weight: 700; color: var(--forest); }
+.harvest-months legend { max-width: 100%; font-weight: 700; color: var(--forest); overflow-wrap: anywhere; }
 .harvest-month-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(88px,100%),1fr)); gap: 6px; }
 .harvest-month-grid label { display: flex; align-items: center; gap: 6px; min-height: 44px; cursor: pointer; }
 .admin-form .harvest-month-grid input { flex: 0 0 18px; width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; accent-color: var(--forest); }
@@ -304,5 +323,4 @@
 .photo-history { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
 .photo-history-card img { aspect-ratio:4/3; object-fit:contain; max-height:220px; }
 .photo-budget { overflow-wrap:anywhere; }
-.admin-photo-upload input[type="file"], #new-specimen-photo { max-width:100%; min-width:0; }
 @media (min-width:600px) { .photo-history { grid-template-columns:repeat(2,minmax(0,1fr)); } }
