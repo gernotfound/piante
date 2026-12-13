@@ -406,6 +406,10 @@ test("workspace: i link al catalogo proteggono bozze nascoste e salvataggi in co
     await logo.click();
     assert.equal(await page.locator("#edit-display_label").inputValue(),"Bozza pianta");
     await page.locator("#edit-display_label").fill("Avocado");
+    await page.getByRole("button",{name:"Specie e cultivar",exact:true}).click();
+    await logo.click();
+    assert.equal(await page.locator("#show-specimens").getAttribute("aria-pressed"),"true");
+    assert.equal(await page.locator("#admin-detail").isVisible(),false);
     await catalog.click();
     await page.waitForURL(url+"/");
   } finally {if(releaseWrite)releaseWrite();await page.close();}

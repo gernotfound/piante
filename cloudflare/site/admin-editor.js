@@ -146,6 +146,7 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
   let cultivarPending = false, lotPending = false;
   let cultivarReady = false, lotReady = false;
   let taxaState = "idle";
+  const taxaLoadError = "Impossibile caricare le specie. Le informazioni già inserite sono state conservate.";
   const RECORD_ID = /^[A-Za-z0-9_-]{1,96}$/;
   function syncAssociationControls() {
     const hasTaxon = Boolean($("new-specimen-taxon").value);
@@ -166,7 +167,8 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
     $("specimen-taxa-status").textContent = taxaState === "loading" && !hasTaxon ? "Caricamento delle specie…" :
       taxaState === "error" ? "Impossibile aggiornare le specie. Riprova." :
       taxaState === "ready" && $("new-specimen-taxon").options.length === 1 ?
-        "Nessuna specie registrata. Aggiungine una, poi torna alla pianta." : "";
+        "Nessuna specie registrata. Aggiungine una, poi torna alla pianta." :
+      !hasTaxon && taxaState === "ready" ? "Seleziona la specie della pianta (obbligatoria)." : "";
     $("specimen-taxa-retry").hidden = taxaState !== "error";
     $("specimen-taxa-retry").disabled = locked || Boolean(pendingPhoto);
     $("specimen-add-taxon").disabled = locked || Boolean(pendingPhoto);
@@ -266,12 +268,13 @@ export function createAdminEditor({ $, owner, details, api, isLoggingOut,
       choices($("new-specimen-taxon"), records, "Seleziona specie");
       choices($("new-lot-taxon"), records, "Seleziona specie");
       taxaState = "ready";
+      if (writeStatus.textContent === taxaLoadError) writeMessage("");
       refreshCultivars();
       refreshLots();
     } catch {
       if (stamp === taxaRevision) {
         taxaState = "error";
-        writeMessage("Impossibile caricare le specie. Le informazioni già inserite sono state conservate.");
+        writeMessage(taxaLoadError);
       }
     } finally {
       if (stamp === taxaRevision) syncAssociationControls();

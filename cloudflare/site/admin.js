@@ -388,14 +388,14 @@ $("admin-home-link").addEventListener("click", event => {
   if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
   if (editor.writing || loggingOut || !authenticated) return;
-  if (panel === "inventory") {
+  if (panel === "inventory" && selected === "specimens") {
     if (!mayReplaceDetail()) return;
-    if (selected === "specimens") clearDetails();
-    else selectType("specimens");
+    clearDetails();
   } else {
-    showPanel("inventory", false);
+    if (panel !== "inventory") showPanel("inventory", false);
     if (panel !== "inventory") return;
     if (selected !== "specimens") selectType("specimens");
+    if (selected !== "specimens") return;
   }
   focusPanelTitle();
 });
