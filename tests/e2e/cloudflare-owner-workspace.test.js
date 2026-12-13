@@ -130,7 +130,7 @@ test("admin: associazioni indisponibili o incoerenti impediscono di salvare e il
       posts++;
       const payload=route.request().postDataJSON();
       assert.deepEqual({...payload,id:null},{taxon_id:"t1",cultivar_id:"c1",seed_lot_id:"l1",
-        display_label:"Bozza avocado",private_location:null,internal_notes:null,id:null});
+        display_label:"Bozza avocado",temperature_min_c:-4.5,temperature_max_c:35,soil_ph_min:5.5,soil_ph_max:7,wind_min_kmh:0,wind_max_kmh:45,private_location:null,internal_notes:null,id:null});
       if(createId)assert.equal(payload.id,createId,"uncertain retry must keep its UUID");
       else createId=payload.id;
       if(malformedCode)return route.fulfill(json({id:payload.id,code:234567,version:1},201));
@@ -141,6 +141,8 @@ test("admin: associazioni indisponibili o incoerenti impediscono di salvare e il
     await page.getByRole("button",{name:"Aggiungi",exact:true}).click();
     await page.locator("#new-specimen-taxon").selectOption("t1");
     await page.locator("#new-specimen-label").fill("Bozza avocado");
+    const ranges={temperature_min_c:-4.5,temperature_max_c:35,soil_ph_min:5.5,soil_ph_max:7,wind_min_kmh:0,wind_max_kmh:45};
+    for(const [key,value] of Object.entries(ranges))await page.locator("#new-specimen-"+key).fill(String(value));
     const retry=page.getByRole("button",{name:"Riprova associazioni"});
     const save=page.getByRole("button",{name:"Salva pianta"});
     await retry.waitFor();
@@ -168,16 +170,23 @@ test("admin: associazioni indisponibili o incoerenti impediscono di salvare e il
     assert.equal(await page.locator("#new-specimen-cultivar").inputValue(),"c1");
     assert.equal(await page.locator("#new-specimen-label").inputValue(),"Bozza avocado");
     await page.locator("#new-specimen-lot").selectOption("l1");
+    await page.locator("#new-specimen-temperature_min_c").fill("36");
+    await save.click();
+    await page.getByText("Il limite minimo non può superare quello massimo.").waitFor();
+    assert.equal(posts,0);
+    await page.locator("#new-specimen-temperature_min_c").fill("-4.5");
     await save.click();
     await page.getByText(/Esito del salvataggio non confermato/).waitFor();
     assert.equal(await page.locator("#new-specimen-label").inputValue(),"Bozza avocado");
     assert.equal(await page.locator("#new-specimen-lot").inputValue(),"l1");
     assert.equal(posts,1);
+    for(const [key,value] of Object.entries(ranges))assert.equal(await page.locator("#new-specimen-"+key).inputValue(),String(value));
     // Synthetic response did not create a record: explicitly retry with a valid receipt.
     malformedCode=false;
     await save.click();
     await page.getByRole("button",{name:"Bozza avocado"}).waitFor();
     assert.equal(posts,2);
+    for(const key of Object.keys(ranges))assert.equal(await page.locator("#new-specimen-"+key).inputValue(),"");
   }finally{await page.close();}
 });
 

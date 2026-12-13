@@ -228,7 +228,7 @@ function profileTemperature(value,label="Min. profilo: "){
   const shape=document.createElementNS(ns,"path");
   shape.setAttribute("d","M9 14.5V5a3 3 0 0 1 6 0v9.5a5 5 0 1 1-6 0ZM12 10v7");
   icon.append(shape);
-  element.append(icon,document.createTextNode(label+new Intl.NumberFormat("it-IT",{maximumFractionDigits:2}).format(value)+" °C"));
+  element.append(icon,document.createTextNode(label+String(value).replace(".",",")+" °C"));
   return element;
 }
 function renderInventory() {

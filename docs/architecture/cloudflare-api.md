@@ -80,4 +80,4 @@ I test in `tests/contracts/`, `tests/native/` e `tests/e2e/` esercitano contratt
 
 Build e deploy non applicano migration D1 automaticamente: consultare la [procedura di rilascio](../operations/automatic-deploy.md).
 
-Gli esemplari accettano e restituiscono nelle mutazioni POST/PATCH e nelle letture owner i campi nullable `temperature_min_c`, `temperature_max_c`, `soil_ph_min`, `soil_ph_max`, `wind_min_kmh`, `wind_max_kmh`. Sono numeri finiti con unità °C, pH e km/h; entrambi gli estremi sono facoltativi e zero è valido. Se entrambi valorizzati, minimo ≤ massimo. Non fanno parte della proiezione pubblica. Il backup fotografico schema 13 usa una proiezione versionata che include i sei valori.
+Le mutazioni POST/PATCH degli esemplari accettano e le letture owner restituiscono i campi nullable `temperature_min_c`, `temperature_max_c`, `soil_ph_min`, `soil_ph_max`, `wind_min_kmh`, `wind_max_kmh`. Sono numeri finiti con unità °C, pH e km/h; entrambi gli estremi sono facoltativi e zero è valido. Se entrambi valorizzati, minimo ≤ massimo. Non fanno parte della proiezione pubblica. Il backup fotografico schema 13 usa una proiezione versionata che include i sei valori.
