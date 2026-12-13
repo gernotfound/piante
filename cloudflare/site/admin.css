@@ -83,7 +83,11 @@
 .admin-navigation .button {
   display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; padding: 7px 2px;
   min-width: 0; min-height: 56px; font-size: clamp(.72rem, 3.2vw, .8rem); font-weight: 700; border-radius: 12px;
-  overflow-wrap: anywhere;
+}
+/* Size the label to the whole grid cell rather than its shrink-to-fit flex width.
+   Break only when enlarged user text genuinely cannot fit. */
+.admin-navigation .button > span {
+  width: 100%; max-width: 100%; overflow-wrap: break-word; letter-spacing: -.025em;
 }
 /* Keep all four labels readable on the narrowest supported viewport. */
 @media (max-width: 359px) {
@@ -91,7 +95,7 @@
     padding-inline: max(4px, env(safe-area-inset-left, 0px)) max(4px, env(safe-area-inset-right, 0px));
     gap: 2px;
   }
-  .admin-navigation .button { padding-inline: 1px; font-size: .6875rem; font-weight: 650; }
+  .admin-navigation .button { padding-inline: 0; font-size: .6875rem; font-weight: 650; }
 }
 .admin-navigation .button[aria-pressed="false"] { border-color: transparent; background: transparent; }
 .admin-navigation .button[aria-pressed="true"] { background: var(--forest); color: white; }
@@ -278,6 +282,7 @@
   }
   .admin-navigation .button { flex-direction: row; gap: 10px; justify-content: flex-start; text-align: left; min-height: 47px; font-size: .94rem; padding: 11px 14px; }
   .admin-navigation .button[aria-pressed="true"] { background: var(--forest); }
+  .admin-navigation .button > span { width: auto; letter-spacing: normal; }
   .inventory-browser.has-detail { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0,1.1fr); gap: 17px; align-items: start; }
   .inventory-browser.has-detail .inventory-results { grid-column: 1; grid-row: 1; }
   .inventory-browser.has-detail .admin-detail {
