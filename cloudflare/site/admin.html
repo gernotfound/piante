@@ -51,6 +51,7 @@
     <section id="admin-owner" hidden aria-label="Gestionale privato">
       <nav class="admin-navigation" aria-label="Navigazione del gestionale">
         <button type="button" id="show-dashboard" aria-pressed="false" class="button button-secondary"><svg class="admin-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Panoramica</span></button>
+        <button type="button" id="show-functions" aria-pressed="false" class="button button-secondary"><svg class="admin-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="10" cy="18" r="2" fill="currentColor" stroke="none"/></svg><span>Funzioni</span></button>
         <button type="button" id="show-inventory" aria-pressed="true" class="button button-primary"><svg class="admin-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 21v-9M12 15C5 15 3 10 3 5c6 0 9 4 9 10ZM12 12c0-6 4-9 9-9 0 5-3 9-9 9ZM8 21h8"/></svg><span>Inventario</span></button>
         <button type="button" id="show-create" aria-pressed="false" class="button button-secondary"><svg class="admin-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>Aggiungi</span></button>
       </nav>
@@ -84,6 +85,19 @@
             </div>
           </div>
         </details>
+      </section>
+      <section id="functions-panel" aria-labelledby="functions-title" hidden>
+        <div class="admin-panel-heading">
+          <h1 id="functions-title" tabindex="-1">Funzioni</h1>
+        </div>
+        <div id="functions-menu" class="functions-menu">
+          <button type="button" id="bulk-interventions" class="function-card" aria-label="Interventi multipli" aria-describedby="bulk-description">
+            <svg class="admin-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="10" cy="18" r="2" fill="currentColor" stroke="none"/></svg>
+            <span class="function-card-copy"><strong>Interventi multipli</strong><span id="bulk-description">Registra lo stesso intervento su più piante.</span></span>
+            <svg class="admin-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg>
+          </button>
+        </div>
+        <div id="functions-workspace" hidden></div>
       </section>
       <section id="create-panel" aria-labelledby="admin-create-title" hidden>
         <div class="admin-panel-heading">
@@ -233,14 +247,8 @@
         </div>
       </section>
       <section id="inventory-panel" aria-labelledby="admin-list-title">
-      <div class="admin-panel-heading admin-inventory-heading">
-        <div>
-          <h1 id="admin-list-title" tabindex="-1">Le mie piante</h1>
-        </div>
-        <div class="inventory-heading-actions">
-          <button type="button" id="inventory-new" class="button button-primary">Nuova pianta</button>
-          <button type="button" id="bulk-interventions" class="button button-secondary" aria-pressed="false">Interventi multipli</button>
-        </div>
+      <div class="admin-panel-heading">
+        <h1 id="admin-list-title" tabindex="-1">Le mie piante</h1>
       </div>
       <details id="inventory-archives" class="admin-disclosure inventory-archives">
         <summary>Altri archivi</summary>
@@ -252,6 +260,7 @@
         <button type="button" id="show-containers" aria-pressed="false" class="button button-secondary">Vasi</button>
         </div>
       </details>
+      <div id="inventory-content">
       <form class="inventory-tools" id="inventory-filters">
         <div class="inventory-field inventory-query-field">
           <label id="inventory-query-label" for="inventory-query">Cerca nell'inventario</label>
@@ -333,7 +342,7 @@
       <div class="inventory-browser" id="inventory-browser">
         <section id="admin-detail" class="admin-detail" hidden aria-labelledby="admin-detail-title">
           <div class="admin-detail-heading">
-            <p class="eyebrow">Scheda selezionata</p>
+            <p class="eyebrow" id="admin-detail-label">Scheda selezionata</p>
             <button type="button" id="close-detail" class="button button-secondary">Chiudi dettaglio</button>
           </div>
           <h2 id="admin-detail-title" tabindex="-1">Dettaglio</h2>
@@ -344,6 +353,7 @@
           <ul id="admin-list" class="admin-list"></ul>
           <button type="button" id="load-more" class="button button-secondary" hidden>Carica altre</button>
         </div>
+      </div>
       </div>
       </section>
       </div>

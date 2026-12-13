@@ -22,6 +22,7 @@ let selectedDetailId = null, selectedDetailType = null;
 let bulkSelection=null;
 const detailBaselines = new WeakMap();
 const seenIds = new Set(), seenCursors = new Set();
+const PANEL_TITLES={dashboard:"dashboard-title",functions:"functions-title",inventory:"admin-list-title",create:"admin-create-title"};
 let panel = "inventory", inventoryRows = [];
 let dashboardRevision = 0;
 const filterDrafts = new Map();
@@ -63,17 +64,18 @@ function activate(button, active) {
   button.classList.toggle("button-secondary", !active);
 }
 function focusPanelTitle() {
-  $(panel === "inventory" ? "admin-list-title" : panel === "create" ? "admin-create-title" : "dashboard-title").focus();
+  $(PANEL_TITLES[panel]).focus();
 }
 function showPanel(next, focus = true) {
   if (editor.writing || loggingOut || next === panel) return;
-  if (panel === "inventory" && !mayReplaceDetail()) return;
+  if ((panel === "inventory" || bulkSelection) && !mayReplaceDetail()) return;
   if (panel === "inventory") {
     clearDetails();
     $("inventory-archives").open = false;
   }
+  if (bulkSelection) finishBulk();
   panel = next;
-  for (const name of ["dashboard","inventory","create"]) {
+  for (const name of Object.keys(PANEL_TITLES)) {
     $(name+"-panel").hidden = name !== next;
     activate($("show-"+name), name === next);
   }
@@ -93,9 +95,9 @@ function chooseCreate(id) {
   }
   if(id==="location-create")editor.refreshPlaces();
 }
-$("show-dashboard").addEventListener("click", () => showPanel("dashboard"));
-$("show-inventory").addEventListener("click", () => showPanel("inventory"));
-$("show-create").addEventListener("click", () => showPanel("create"));
+for (const name of Object.keys(PANEL_TITLES)) {
+  $("show-"+name).addEventListener("click", () => showPanel(name));
+}
 $("specimen-add-taxon").addEventListener("click", () => {
   if (!authenticated || editor.writing || loggingOut || panel !== "create") return;
   chooseCreate("taxon-create");
@@ -103,13 +105,6 @@ $("specimen-add-taxon").addEventListener("click", () => {
 });
 for (const button of owner.querySelectorAll("[data-create]")) button.addEventListener("click", () => chooseCreate(button.dataset.create));
 $("dashboard-retry").addEventListener("click", loadDashboard);
-$("inventory-new").addEventListener("click", () => {
-  const createId = selected === "taxa" ? "taxon-create" :
-    selected === "seed-lots" ? "lot-create" :
-    selected === "locations" ? "location-create" : selected === "containers" ? "container-create" : "specimen-create";
-  showPanel("create");
-  if (panel === "create") chooseCreate(createId);
-});
 
 async function loadDashboard() {
   const stamp = ++dashboardRevision;
@@ -162,7 +157,6 @@ function syncInventoryFilters() {
   setFilters(filterDrafts.get(selected)||emptyFilters());
   const specimen=selected==="specimens";
   $("inventory-publication-field").hidden=!specimen;
-  $("bulk-interventions").hidden=!specimen;
   $("inventory-advanced").hidden=!specimen;
   $("inventory-apply-actions").hidden=!specimen;
   $("inventory-query-label").textContent=specimen?"Cerca nell'inventario":"Cerca nei risultati caricati";
@@ -368,7 +362,6 @@ function message(text) { listStatus.textContent = text; }
 function clearDetails() {
   const wasBulk=Boolean(bulkSelection);
   bulkSelection=null;
-  $("bulk-interventions").setAttribute("aria-pressed","false");
   detailRevision++;
   selectedDetailId = null;
   selectedDetailType = null;
@@ -389,19 +382,36 @@ function toggleBulkTarget(item){
   bulkSelection.update();renderInventory();
 }
 function startBulk(){
-  if(selected!=="specimens"||bulkSelection||!mayReplaceDetail())return;
+  if(!authenticated||panel!=="functions"||bulkSelection||!mayReplaceDetail())return;
+  const returnType=selected;
+  if(selected!=="specimens")selectType("specimens",true);
   clearDetails();
+  // Move the existing browser, rather than cloning its filters, pending reads or selection state.
+  $("functions-workspace").append($("inventory-content"));
+  $("functions-menu").hidden=true;
+  $("functions-workspace").hidden=false;
+  $("admin-detail-label").textContent="Operazione";
+  $("close-detail").textContent="Chiudi interventi";
   const targets=new Map();
   const controller=renderBulkEvents({details,targets,sendWrite,formSnapshot,detailBaselines,
     isBusy:()=>editor.writing||loggingOut,
     remove:id=>{if(!bulkSelection||editor.writing||loggingOut)return;targets.delete(id);bulkSelection.update();renderInventory();},
     onSaved:()=>{targets.clear();bulkSelection.update();renderInventory();refreshSpecimenInventory();}});
-  bulkSelection={targets,...controller};
+  bulkSelection={targets,returnType,...controller};
   $("admin-detail-title").textContent="Interventi multipli";
-  $("bulk-interventions").setAttribute("aria-pressed","true");
   $("inventory-browser").classList.add("has-detail");
   details.hidden=false;trackDetailForms();renderInventory();
   $("admin-detail-title").focus();
+}
+function finishBulk(){
+  const returnType=bulkSelection.returnType;
+  clearDetails();
+  $("inventory-panel").append($("inventory-content"));
+  $("functions-workspace").hidden=true;
+  $("functions-menu").hidden=false;
+  $("admin-detail-label").textContent="Scheda selezionata";
+  $("close-detail").textContent="Chiudi dettaglio";
+  if(selected!==returnType)selectType(returnType,true);
 }
 $("bulk-interventions").addEventListener("click",startBulk);
 function formSnapshot(form) {
@@ -715,8 +725,6 @@ function selectType(type, preserveDetail = false) {
   }
   $("admin-list-title").textContent = type === "taxa" ? "Specie e cultivar" :
     type === "seed-lots" ? "Lotti di semina" : type==="locations"?"Ubicazioni":type==="containers"?"Vasi e contenitori":"Le mie piante";
-  $("inventory-new").textContent = type === "taxa" ? "Nuova specie" :
-    type === "seed-lots" ? "Nuovo lotto" : type==="locations"?"Nuova ubicazione":type==="containers"?"Nuovo vaso":"Nuova pianta";
   more.hidden = true;
   loadPage();
   return true;
@@ -731,6 +739,11 @@ for (const [id,type] of [["show-specimens","specimens"],["show-taxa","taxa"],["s
 }
 $("close-detail").addEventListener("click", () => {
   if (!mayReplaceDetail()) return;
+  if (bulkSelection) {
+    finishBulk();
+    $("bulk-interventions").focus();
+    return;
+  }
   const previous = selectedDetailId;
   clearDetails();
   const row = [...list.querySelectorAll(".admin-row")].find(node => node.dataset.recordId === previous);

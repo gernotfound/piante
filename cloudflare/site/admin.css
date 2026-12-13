@@ -76,13 +76,26 @@
   position: fixed; bottom: 0; left: 0; right: 0; z-index: 5;
   margin: 0; padding: 7px max(8px, env(safe-area-inset-right, 0px))
     calc(7px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px;
   background: white; border-top: 1px solid #d2ded0;
   box-shadow: 0 -12px 32px rgba(23,59,45,.07);
 }
 .admin-navigation .button {
-  display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; padding: 7px 4px;
-  min-height: 56px; font-size: .8rem; font-weight: 700; border-radius: 12px;
+  display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; padding: 7px 2px;
+  min-width: 0; min-height: 56px; font-size: clamp(.72rem, 3.2vw, .8rem); font-weight: 700; border-radius: 12px;
+}
+/* Size the label to the whole grid cell rather than its shrink-to-fit flex width.
+   Break only when enlarged user text genuinely cannot fit. */
+.admin-navigation .button > span {
+  width: 100%; max-width: 100%; overflow-wrap: break-word; letter-spacing: -.025em;
+}
+/* Keep all four labels readable on the narrowest supported viewport. */
+@media (max-width: 359px) {
+  .admin-navigation {
+    padding-inline: max(4px, env(safe-area-inset-left, 0px)) max(4px, env(safe-area-inset-right, 0px));
+    gap: 2px;
+  }
+  .admin-navigation .button { padding-inline: 0; font-size: .6875rem; font-weight: 650; }
 }
 .admin-navigation .button[aria-pressed="false"] { border-color: transparent; background: transparent; }
 .admin-navigation .button[aria-pressed="true"] { background: var(--forest); color: white; }
@@ -91,7 +104,17 @@
   padding: 0 0 12px;
 }
 .admin-panel-heading h1 { font-size: clamp(1.45rem, 3vw, 1.85rem); }
-.admin-inventory-heading .button { flex: 0 0 auto; }
+.functions-menu { display: grid; gap: 10px; max-width: 780px; min-width: 0; }
+.function-card {
+  display: grid; grid-template-columns: 24px minmax(0,1fr) 20px; align-items: center; gap: 12px;
+  width: 100%; min-width: 0; min-height: 76px; padding: 14px; text-align: left;
+  border: 1px solid #d4dfd1; border-radius: 13px; background: white; color: var(--forest);
+}
+.function-card:hover, .function-card:focus-visible { background: #eff5ec; border-color: var(--leaf); }
+.function-card-copy { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.function-card-copy strong { font-size: 1rem; }
+.function-card-copy > span { color: #506d59; font-size: .85rem; line-height: 1.4; }
+#inventory-content, #functions-workspace { min-width: 0; }
 .admin-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 5px; background: #e8eee5; border-radius: 14px; margin: 0 0 12px; }
 .admin-tabs .button {
   flex: 1 1 112px; min-width: 0; border: 1px solid transparent; padding: 10px 8px;
@@ -114,11 +137,6 @@
 .archive-options { display: grid; grid-template-columns: minmax(0,1fr); margin: 0 6px 6px; background: transparent; padding: 0; gap: 4px; }
 .archive-options .button { text-align: left; justify-content: flex-start; padding-inline: 12px; }
 .archive-options .button[aria-pressed="true"] { background: var(--sage); box-shadow: none; }
-@media (max-width: 559px) {
-  .inventory-heading-actions { width: 100%; }
-  .admin-inventory-heading .inventory-heading-actions .button { flex: 1 1 120px; min-width: 0; padding-inline: 8px; }
-  .admin-inventory-heading { gap: 8px; padding-bottom: 8px; }
-}
 .dashboard-metrics {
   display: grid; grid-template-columns: repeat(3, minmax(0,1fr));
   gap: 8px; margin: 8px 0 18px;
@@ -264,6 +282,7 @@
   }
   .admin-navigation .button { flex-direction: row; gap: 10px; justify-content: flex-start; text-align: left; min-height: 47px; font-size: .94rem; padding: 11px 14px; }
   .admin-navigation .button[aria-pressed="true"] { background: var(--forest); }
+  .admin-navigation .button > span { width: auto; letter-spacing: normal; }
   .inventory-browser.has-detail { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0,1.1fr); gap: 17px; align-items: start; }
   .inventory-browser.has-detail .inventory-results { grid-column: 1; grid-row: 1; }
   .inventory-browser.has-detail .admin-detail {
@@ -290,8 +309,7 @@
 .inventory-advanced summary { min-height: 44px; padding: 10px 0; cursor: pointer; color: var(--forest); font-weight: 750; font-size: .9rem; }
 .inventory-advanced-fields { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; }
 .inventory-advanced p { font-size: .85rem; margin-bottom: 0; }
-.inventory-apply-actions,.inventory-heading-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.inventory-heading-actions .button { min-height: 44px; max-width: 100%; }
+.inventory-apply-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .admin-row[aria-pressed="true"] { border-color: var(--leaf); box-shadow: inset 0 0 0 2px var(--leaf); }
 .bulk-selection-list { display: grid; gap: 6px; padding-left: 20px; overflow-wrap: anywhere; }
 .bulk-selection-list li { margin: 0; }
