@@ -8,7 +8,7 @@ import {readBounded,publishLocalDatabase} from "./d1-local-restore.mjs";
 import {parseLogicalBackup,populateLogicalDatabase} from "./restore-piantee-backup.mjs";
 import {validateBackup} from "./verify-d1-recovery.mjs";
 import {inspectPhotoBackup,PHOTO_BACKUP_MAX_MANIFEST_BYTES,PHOTO_BACKUP_MAX_BYTES} from "../cloudflare/site/photo-backup-format.js";
-import {verifyPhotoCandidateSchema,PHOTO_SCHEMA_ADDITION_SHA256,CLASSIFICATION_SCHEMA_VERSION,CLASSIFICATION_SCHEMA_SHA256} from "../cloudflare/worker/photo-backup-snapshot.js";
+import {verifyPhotoCandidateSchema,PHOTO_SCHEMA_ADDITION_SHA256,CLASSIFICATION_SCHEMA_VERSION,CLASSIFICATION_SCHEMA_SHA256,TOLERANCE_SCHEMA_VERSION,TOLERANCE_SCHEMA_SHA256} from "../cloudflare/worker/photo-backup-snapshot.js";
 
 const migration=new URL("../cloudflare/migrations/0011_specimen_photos.sql",import.meta.url);
 const columns=["id","specimen_id","kind","is_public","taken_on","note","created_at","version","width","height","sha256",
@@ -27,9 +27,9 @@ export async function validatePhotoDatabase(db) {
 export async function populatePhotoDatabase(db,backup) {
   const {manifest,readPhotos}=backup;
   const fingerprint=manifest.start.photoSchemaSha256;
-  if(![PHOTO_SCHEMA_ADDITION_SHA256,CLASSIFICATION_SCHEMA_SHA256].includes(fingerprint))fail();
-  const current=fingerprint===CLASSIFICATION_SCHEMA_SHA256;
-  const contract=current?{schemaVersion:CLASSIFICATION_SCHEMA_VERSION,schemaSha256:CLASSIFICATION_SCHEMA_SHA256}:{};
+  if(![PHOTO_SCHEMA_ADDITION_SHA256,CLASSIFICATION_SCHEMA_SHA256,TOLERANCE_SCHEMA_SHA256].includes(fingerprint))fail();
+  const current=fingerprint!==PHOTO_SCHEMA_ADDITION_SHA256;
+  const contract=current?{schemaVersion:fingerprint===TOLERANCE_SCHEMA_SHA256?TOLERANCE_SCHEMA_VERSION:CLASSIFICATION_SCHEMA_VERSION,schemaSha256:fingerprint}:{};
   // Reconstruct from the exact reviewed schema declared by the backup.
   // Schema 12 already includes the photo tables; schema 11's original
   // botanical snapshot is the schema 10 projection with the additive photo DDL.

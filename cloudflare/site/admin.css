@@ -181,6 +181,13 @@
 .specimen-row-cover { position: relative; display: grid; place-items: center; aspect-ratio: 1; background: #e3eadc; color: #395c45; border-radius: 9px; overflow: hidden; font-size: .73rem; font-weight: 600; text-align: center; }
 .specimen-row-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .specimen-row-temperature { display: flex; align-items: center; gap: 4px; font-size: .78rem; color: #395c45; }
+.specimen-row-temperatures { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.specimen-ranges { min-width: 0; margin: 0; border: 1px solid #d6e0d1; border-radius: 12px; padding: 12px; }
+.specimen-ranges legend { font-weight: 700; }
+.specimen-range-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin-top: 10px; }
+.specimen-range-pair > div { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.specimen-range-pair input { width: 100%; min-width: 0; box-sizing: border-box; }
+.specimen-row-cover img:not(.is-loaded) { opacity: 0; }
 .specimen-row-temperature svg { width: 16px; height: 16px; flex: 0 0 16px; }
 #load-more { min-width: 140px; }
 .admin-detail {

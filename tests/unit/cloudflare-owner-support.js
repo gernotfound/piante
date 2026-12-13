@@ -1,16 +1,11 @@
 import { fixtureWrite } from "../support/sqlite-fixture-grant.js";
-import { readFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
+import { expectedRecoverySchema } from "../../scripts/verify-d1-recovery.mjs";
 import worker from "../../cloudflare/worker/index.js";
 
-const v1=readFileSync(new URL("../../cloudflare/migrations/0001_initial.sql",import.meta.url),"utf8");
-const v2=readFileSync(new URL("../../cloudflare/migrations/0002_publication_version.sql",import.meta.url),"utf8");
 export const ORIGIN="https://piantee.example.test";
 export const OWNER="kp_owner_test_12345678";
 export function database(){
-  const sql=new DatabaseSync(":memory:");
-  sql.exec("PRAGMA foreign_keys=ON;");
-  sql.exec([v1,v2,readFileSync(new URL("../../cloudflare/migrations/0003_specimen_measurements.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0004_cultivation_places.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0005_cultivation_events.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0006_specimen_inventory_state.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0007_cultivation_batches.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0008_public_botanical_profiles.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0009_owner_sessions.sql",import.meta.url),"utf8"),readFileSync(new URL("../../cloudflare/migrations/0010_recovery_write_fence.sql",import.meta.url),"utf8")].join("\n"));
+  const sql=expectedRecoverySchema();
   const executors=new WeakMap();
   const d1={
     prepare(text){

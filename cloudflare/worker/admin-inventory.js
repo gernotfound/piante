@@ -14,7 +14,7 @@ const SPECIMEN_LIST_FIELDS = [
   "id", "code", "taxon_id", "taxon_name", "cultivar_id", "cultivar_name",
   "seed_lot_id", "display_label", "life_stage", "image_url",
   "updated_at", "version", "published_at", "scientific_name", "propagation_method",
-  "cover_photo_id", "profile_cold_min_c",
+  "cover_photo_id", "profile_cold_min_c", "temperature_min_c", "temperature_max_c", "soil_ph_min", "soil_ph_max", "wind_min_kmh", "wind_max_kmh",
   "cultivation_mode", "container_id", "container_name", "capacity_l", "location_id", "location_name",
   "height_cm", "height_measured_on", "health_status", "health_on", "death_on", "germinated_on"
 ];
@@ -43,6 +43,7 @@ const STATE_COLUMNS = `t.scientific_name AS scientific_name, s.propagation_metho
   state.location_id, state.location_name, state.height_cm, state.height_measured_on,
   state.health_status, state.health_on, state.death_on, state.germinated_on,
   cover.id AS cover_photo_id,
+  s.temperature_min_c, s.temperature_max_c, s.soil_ph_min, s.soil_ph_max, s.wind_min_kmh, s.wind_max_kmh,
   CASE WHEN s.cultivar_id IS NOT NULL THEN c.cold_min_c ELSE t.cold_min_c END AS profile_cold_min_c`;
 const SPECIMEN_LIST_SQL = `SELECT s.id AS id, s.code AS code, s.taxon_id AS taxon_id,
   t.name AS taxon_name, s.cultivar_id AS cultivar_id, c.name AS cultivar_name,

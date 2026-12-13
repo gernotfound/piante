@@ -1,5 +1,5 @@
 import {captureBotanicalBackup} from "./admin-backup.js";
-import {BACKUP_SCHEMA_OBJECTS,BACKUP_SCHEMA_SHA256} from "./backup-contract.js";
+import {BACKUP_SCHEMA_OBJECTS,BACKUP_SCHEMA_SHA256,BACKUP_SCHEMA_QUERY,backupTablesForSchema} from "./backup-contract.js";
 import {normalizedSchema,sqlTokens} from "./d1-schema-tokens.js";
 import {PHOTO_BACKUP_BUDGET_SQL} from "./photo-backup-parts.js";
 import {photoDigest,validatePhotoBackupStart} from "../site/photo-backup-format.js";
@@ -14,11 +14,16 @@ export const PHOTO_SCHEMA_ADDITION_SHA256="93f1cedc329a5a257312365a368abb1bf2797
 export const CLASSIFICATION_SCHEMA_VERSION=12;
 export const CLASSIFICATION_SCHEMA_SHA256="1d5ac6e14171e1ea5797f2d1790a92869238020f19ceb1f051fe3a7d96bade3a";
 
+export const TOLERANCE_SCHEMA_VERSION=13;
+export const TOLERANCE_SCHEMA_SHA256="e29aaab29787671fa97bb636fef10effb50a7bb2ec8658887421486c073d3afe";
+
 export async function verifyPhotoCandidateSchema(schema) {
   const normalized=normalizedSchema(schema);
   const hash=rows=>photoDigest(new TextEncoder().encode(JSON.stringify(rows)));
   if(normalized.length===139){
-    if(await hash(normalized)!==CLASSIFICATION_SCHEMA_SHA256)throw new Error("backup_schema_mismatch");
+    const fingerprint=await hash(normalized);
+    if(fingerprint===TOLERANCE_SCHEMA_SHA256)return {schemaVersion:TOLERANCE_SCHEMA_VERSION,schemaSha256:fingerprint,photoSchemaSha256:fingerprint};
+    if(fingerprint!==CLASSIFICATION_SCHEMA_SHA256)throw new Error("backup_schema_mismatch");
     return {schemaVersion:CLASSIFICATION_SCHEMA_VERSION,schemaSha256:CLASSIFICATION_SCHEMA_SHA256,photoSchemaSha256:CLASSIFICATION_SCHEMA_SHA256};
   }
   const added=normalized.filter(o=>ADDED_NAMES.has(o.name));
@@ -39,8 +44,18 @@ export async function verifyPhotoCandidateSchema(schema) {
 }
 
 export async function readPhotoBackupStart(db) {
+  // Select the versioned projection, then recheck the full schema inside the
+  // snapshot transaction so a migration between reads cannot omit new data.
+  const schema=await db.prepare(BACKUP_SCHEMA_QUERY).all();
+  if(schema?.success!==true||!Array.isArray(schema.results))throw new Error("backup_query_failed");
+  const contract=await verifyPhotoCandidateSchema(schema.results);
   const snapshot=await captureBotanicalBackup(db,{
-    verifySchema:verifyPhotoCandidateSchema,
+    tables:backupTablesForSchema(contract.schemaVersion),
+    verifySchema:async rows=>{
+      const verified=await verifyPhotoCandidateSchema(rows);
+      if(verified.schemaSha256!==contract.schemaSha256)throw new Error("backup_schema_mismatch");
+      return verified;
+    },
     additional:[db.prepare(PHOTO_BACKUP_BUDGET_SQL)]
   });
   const rows=snapshot.additional[0].results;

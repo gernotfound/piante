@@ -210,14 +210,14 @@ function specimenCover(item) {
   if(typeof item.cover_photo_id==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(item.cover_photo_id)){
     const image=document.createElement("img");
     image.alt="";image.width=72;image.height=72;image.loading="lazy";image.decoding="async";
-    image.addEventListener("load",()=>{placeholder.hidden=true;image.hidden=false;},{once:true});
+    image.addEventListener("load",()=>{placeholder.hidden=true;image.classList.add("is-loaded");},{once:true});
     image.addEventListener("error",()=>{image.remove();placeholder.hidden=false;},{once:true});
     image.src="/api/v1/admin/specimens/"+encodeURIComponent(item.id)+"/photos/"+item.cover_photo_id+"/thumbnail";
     frame.append(image);
   }
   return frame;
 }
-function profileTemperature(value){
+function profileTemperature(value,label="Min. profilo: "){
   const element=document.createElement("span");
   element.className="specimen-row-temperature";
   const ns="http://www.w3.org/2000/svg";
@@ -228,7 +228,7 @@ function profileTemperature(value){
   const shape=document.createElementNS(ns,"path");
   shape.setAttribute("d","M9 14.5V5a3 3 0 0 1 6 0v9.5a5 5 0 1 1-6 0ZM12 10v7");
   icon.append(shape);
-  element.append(icon,document.createTextNode("Min. profilo: "+new Intl.NumberFormat("it-IT",{maximumFractionDigits:2}).format(value)+" °C"));
+  element.append(icon,document.createTextNode(label+new Intl.NumberFormat("it-IT",{maximumFractionDigits:2}).format(value)+" °C"));
   return element;
 }
 function renderInventory() {
@@ -283,11 +283,18 @@ function renderInventory() {
       button.setAttribute("aria-describedby",descriptions.join(" "));
       content.append(sub);
     }
-    if(isSpecimen&&Number.isFinite(item.profile_cold_min_c)){
-      const temperature=profileTemperature(item.profile_cold_min_c);
-      temperature.id="admin-row-temperature-"+item.id;
-      button.setAttribute("aria-describedby",[button.getAttribute("aria-describedby"),temperature.id].filter(Boolean).join(" "));
-      content.append(temperature);
+    if(isSpecimen){
+      const values=Number.isFinite(item.temperature_min_c)||Number.isFinite(item.temperature_max_c)
+        ? [[item.temperature_min_c,"Min. "],[item.temperature_max_c,"Max. "]]
+        : [[item.profile_cold_min_c,"Min. profilo: "]];
+      const temperatures=values.filter(([value])=>Number.isFinite(value));
+      if(temperatures.length){
+        const line=document.createElement("span");line.className="specimen-row-temperatures";
+        line.id="admin-row-temperature-"+item.id;
+        for(const [value,label] of temperatures)line.append(profileTemperature(value,label));
+        button.setAttribute("aria-describedby",[button.getAttribute("aria-describedby"),line.id].filter(Boolean).join(" "));
+        content.append(line);
+      }
     }
     button.addEventListener("click",()=>{
       if(bulkSelection&&type==="specimens")toggleBulkTarget(item);
@@ -335,6 +342,7 @@ const fieldNames = {
  code:"Codice identificativo", name:"Nome comune", scientific_name:"Nome scientifico",
  kind:"Tipo botanico", category:"Categoria", description:"Descrizione", growth_habit:"Portamento",
  light:"Esposizione", water:"Irrigazione", pollination:"Impollinazione", cold_min_c:"Temperatura minima (°C)",
+ temperature_min_c:"Temperatura minima (°C)", temperature_max_c:"Temperatura massima (°C)", soil_ph_min:"pH minimo del terreno", soil_ph_max:"pH massimo del terreno", wind_min_kmh:"Vento minimo (km/h)", wind_max_kmh:"Vento massimo (km/h)",
  cold_notes:"Note sulla resistenza al freddo", cold_source_url:"Fonte della temperatura",
  taxon_name:"Specie", cultivar_name:"Cultivar", display_label:"Etichetta", life_stage:"Stato della pianta",
  propagation_method:"Metodo di propagazione", source_details:"Provenienza", private_location:"Posizione privata",

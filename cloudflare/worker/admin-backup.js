@@ -17,15 +17,15 @@ export async function readAdminBackup(db) {
 
 // Internal snapshot helper, not a configurable HTTP export. The photo
 // candidate supplies an additional schema verifier and read-only statements.
-export async function captureBotanicalBackup(db,{verifySchema,additional=[]}={}) {
+export async function captureBotanicalBackup(db,{verifySchema,additional=[],tables=BACKUP_TABLES}={}) {
   const startedAt = new Date().toISOString();
   // D1 batch runs all statements in one SQLite transaction. Independent page
   // reads could mix a receipt or publication with a different committed state.
   const results = await db.readBatch([db.prepare(BACKUP_SCHEMA_QUERY),
     db.prepare("SELECT count(*) AS n FROM recovery_write_grant"),
-    ...BACKUP_TABLES.map(table => db.prepare(backupTableQuery(table))),...additional]);
+    ...tables.map(table => db.prepare(backupTableQuery(table))),...additional]);
   const capturedAt = new Date().toISOString();
-  if (!Array.isArray(results) || results.length !== BACKUP_TABLES.length+2+additional.length ||
+  if (!Array.isArray(results) || results.length !== tables.length+2+additional.length ||
       results.some(result => result?.success !== true || !Array.isArray(result.results)))
     throw new Error("backup_query_failed");
   const schema = results[0].results;
@@ -37,7 +37,7 @@ export async function captureBotanicalBackup(db,{verifySchema,additional=[]}={})
     throw new Error("backup_write_grant_present");
   const parts = [];
   let bytes = 0;
-  for (const [index, table] of BACKUP_TABLES.entries()) {
+  for (const [index, table] of tables.entries()) {
     const rows = results[index+2].results;
     const row = rows[0];
     if (rows.length !== 1 || !Number.isSafeInteger(row?.n) || row.n < 0 ||
@@ -58,5 +58,5 @@ export async function captureBotanicalBackup(db,{verifySchema,additional=[]}={})
   if (new TextEncoder().encode(payload).length > MAX_BACKUP_PAYLOAD_BYTES) throw new BackupTooLarge();
   const body = JSON.stringify({format:BACKUP_FORMAT,sha256:await digest(payload),payload});
   if (new TextEncoder().encode(body).length > MAX_BACKUP_FILE_BYTES) throw new BackupTooLarge();
-  return {...(additional.length?{additional:results.slice(BACKUP_TABLES.length+2),schemaMetadata}:{}),body,filename:"piantee-backup-"+capturedAt.replace(/[:.]/g,"-")+".json"};
+  return {...(additional.length?{additional:results.slice(tables.length+2),schemaMetadata}:{}),body,filename:"piantee-backup-"+capturedAt.replace(/[:.]/g,"-")+".json"};
 }

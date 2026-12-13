@@ -32,7 +32,11 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
     lbl.htmlFor = control.id;
     if (multiline) control.rows = 3;
     if (key === "sown_on") control.type = "date";
-    if (key === "cold_min_c") { control.type = "number"; control.step = "any"; control.min = "-90"; control.max = "70"; }
+    const rangeLimits={"temperature_min_c":[-90,70],"temperature_max_c":[-90,70],"soil_ph_min":[0,14],"soil_ph_max":[0,14],"wind_min_kmh":[0,1000],"wind_max_kmh":[0,1000]};
+    if(key==="cold_min_c"||Object.hasOwn(rangeLimits,key)){
+      control.type="number";control.step="any";
+      [control.min,control.max]=rangeLimits[key]||[-90,70];
+    }
     if (key.endsWith("_url") || key === "image_url" || key === "photo_url") control.type = "url";
     control.value = value === null || value === undefined ? (key === "kind" && form.dataset.editType === "taxa" ? "unverified" : "") : String(value);
     if (key === "pollination") {
@@ -185,7 +189,13 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
       ["display_label","Etichetta"],["life_stage","Stato della pianta"],
       ["propagation_method","Metodo di propagazione"],["source_details","Provenienza",true],
       ["private_location","Posizione privata"],["internal_notes","Note interne",true],
-      ["sown_on","Data semina"],["image_url","Foto HTTPS"]
+      ["sown_on","Data semina"],["image_url","Foto HTTPS"],
+      ["temperature_min_c","Temperatura minima (°C)"],
+      ["temperature_max_c","Temperatura massima (°C)"],
+      ["soil_ph_min","pH minimo del terreno"],
+      ["soil_ph_max","pH massimo del terreno"],
+      ["wind_min_kmh","Vento minimo (km/h)"],
+      ["wind_max_kmh","Vento massimo (km/h)"]
     ];
     for (const [key,labelText,multi] of config) field(form,key,data[key],labelText,multi);
     if(type==="specimens"&&data.taxon_id===null)form.elements.namedItem("display_label").required=true;
@@ -194,6 +204,9 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
       field(form,"aliases",data.aliases.join("\n"),"Nomi alternativi pubblici",true);
       harvestField(form,data.harvest_months);
     }
+    if(type==="specimens")form.addEventListener("input",()=>{
+      for(const key of ["temperature_min_c","soil_ph_min","wind_min_kmh"])form.elements.namedItem(key).setCustomValidity("");
+    });
     formAction(form,"Salva modifiche");
     form.addEventListener("submit", async event => {
       event.preventDefault();
@@ -203,8 +216,19 @@ export function createAdminDetails({ $, details, detailBaselines, api, isBusy,
       delete fields.harvest_months;
       delete fields.aliases;
       for (const [key,value] of Object.entries(fields)) {
-        if (key === "cold_min_c") fields[key] = value === "" ? null : Number(value);
+        if (["cold_min_c","temperature_min_c","temperature_max_c","soil_ph_min","soil_ph_max","wind_min_kmh","wind_max_kmh"].includes(key)) {
+          if(key!=="cold_min_c"&&value===""&&data[key]==null)delete fields[key];
+          else fields[key]=value===""?null:Number(value);
+        }
         else fields[key] = String(value).trim() || null;
+      }
+      if(type==="specimens"){
+        for(const [min,max] of [["temperature_min_c","temperature_max_c"],["soil_ph_min","soil_ph_max"],["wind_min_kmh","wind_max_kmh"]]){
+          if(fields[min]!=null&&fields[max]!=null&&fields[min]>fields[max]){
+            form.elements.namedItem(min).setCustomValidity("Il limite minimo non può superare quello massimo.");
+            form.elements.namedItem(min).reportValidity();return;
+          }
+        }
       }
       if(type==="taxa") {
         fields.harvest_months=harvestValues(formData);

@@ -190,7 +190,7 @@ test("workspace: navigazione mobile essenziale, scheda affiancata su desktop e a
   try{
     await page.route("**/api/v1/admin/session",route=>route.fulfill(json({authenticated:true})));
     await page.route("**/api/v1/admin/specimens?*",route=>route.fulfill(json({items:[
-      {id:"plant-1",display_label:"Avocado in vaso",taxon_name:"Avocado",code:"ABC234",published_at:null,version:1,cover_photo_id:"30000000-0000-4000-8000-000000000001",profile_cold_min_c:0,location_name:"Ubicazione dettagliata",height_cm:150},
+      {id:"plant-1",display_label:"Avocado in vaso",taxon_name:"Avocado",code:"ABC234",published_at:null,version:1,cover_photo_id:"30000000-0000-4000-8000-000000000001",profile_cold_min_c:0,temperature_min_c:-4.5,temperature_max_c:35,location_name:"Ubicazione dettagliata",height_cm:150},
       {id:"plant-2",display_label:"Mango",taxon_name:"Mango",code:"DEF234",published_at:"2026-12-01T10:00:00Z",version:1}
     ],nextCursor:null})));
     await page.route("**/api/v1/admin/specimens/plant-1",route=>route.fulfill(json({
@@ -210,7 +210,8 @@ test("workspace: navigazione mobile essenziale, scheda affiancata su desktop e a
     assert.match(await page.locator("#"+descriptionParts[1]).innerText(),/#ABC234/);
     const compact=page.locator('[data-record-id="plant-1"]');
     assert.match(await compact.innerText(),/Avocado/);
-    assert.match(await compact.innerText(),/Min\. profilo: 0 °C/);
+    assert.match(await compact.innerText(),/Min\. -4,5 °C/);
+    assert.match(await compact.innerText(),/Max\. 35 °C/);
     assert.doesNotMatch(await compact.innerText(),/Ubicazione dettagliata|150 cm/);
     assert.equal(await page.locator('[data-record-id="plant-2"] .specimen-row-temperature').count(),0);
     assert.equal(await page.locator('[data-record-id="plant-2"] .specimen-row-cover').innerText(),"Senza foto");

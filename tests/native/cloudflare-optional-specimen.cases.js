@@ -71,3 +71,26 @@ test("owner API: creates, searches and classifies an unclassified specimen witho
   assert.equal((await db.prepare("SELECT count(*) n FROM specimens WHERE taxon_id IS NULL").first()).n,3);
   assert.equal((await get(worker,"/api/v1/catalog")).body.items.length,0);
 });
+
+
+test("owner API: optional private ranges, zero, batch retry and ordered limits",async t=>{
+  const {worker,db}=await setup(t,{owner:true});
+  const Cookie=await ownerSessionCookie(db),base="/api/v1/admin/";
+  const call=(method,path,body)=>get(worker,base+path,{method,headers:{Cookie,Origin:"https://piantee.example.test","Content-Type":"application/json"},...(body?{body:JSON.stringify(body)}:{})});
+  const values={temperature_min_c:-4.5,temperature_max_c:35,soil_ph_min:5.5,soil_ph_max:7,wind_min_kmh:0,wind_max_kmh:45};
+  const payload={id:crypto.randomUUID(),display_label:"Prova intervalli",...values};
+  for(const invalid of [{temperature_min_c:36},{soil_ph_min:15},{wind_min_kmh:-1},{wind_max_kmh:"45"}])
+    assert.equal((await call("POST","specimens",{...payload,...invalid})).status,400);
+  const created=await call("POST","specimens",payload);assert.equal(created.status,201);
+  assert.deepEqual((await call("POST","specimens",payload)).body,created.body);
+  const path="specimens/"+created.body.id;
+  const detail=await call("GET",path);assert.equal(detail.status,200);
+  for(const [key,value] of Object.entries(values))assert.equal(detail.body[key],value);
+  const list=await call("GET","specimens");assert.equal(list.body.items.find(row=>row.id===created.body.id).wind_min_kmh,0);
+  assert.equal((await call("PATCH",path,{version:1,temperature_min_c:36})).status,409);
+  assert.equal((await call("PATCH",path,{version:1,temperature_min_c:null})).status,200);
+  assert.equal((await call("GET",path)).body.temperature_min_c,null);
+  const batch={id:crypto.randomUUID(),quantity:2,display_label:"Lotto intervalli",...values};
+  const receipt=await call("POST","specimens",batch);assert.equal(receipt.status,201);
+  assert.deepEqual((await call("POST","specimens",batch)).body,receipt.body);
+});

@@ -150,19 +150,19 @@ test("full 250 MB synthetic archive: physical SQLite size, paged backup, restore
 });
 
 
-test("schema 12 photo backup preserves an unclassified specimen and its private bytes",async t=>{
+test("schema 13 photo backup preserves an unclassified specimen, tolerance ranges and private bytes",async t=>{
   const db=expectedRecoverySchema();
   t.after(()=>db.close());
   seed(db);
   const plant="10000000-0000-4000-8000-000000000099";
   fixtureWrite(db,()=>{
     db.prepare("INSERT INTO specimen_code_reservations VALUES ('ZZZ234',?,?)").run(plant,now);
-    db.prepare("INSERT INTO specimens(id,code,display_label,created_at,updated_at) VALUES (?,'ZZZ234','Da classificare',?,?)").run(plant,now,now);
+    db.prepare("INSERT INTO specimens(id,code,display_label,created_at,updated_at,temperature_min_c,temperature_max_c,soil_ph_min,soil_ph_max,wind_min_kmh,wind_max_kmh) VALUES (?,'ZZZ234','Da classificare',?,?,-4.5,35,5.5,7,0,45)").run(plant,now,now);
     db.prepare(`INSERT INTO specimen_photos(id,specimen_id,kind,created_at,width,height,sha256,image,thumb_width,thumb_height,thumb_sha256,thumbnail,byte_count)
       VALUES (?,?,'cover',?,64,48,?,?,32,24,?,?,?)`).run(id,plant,now,hashes[0],image,hashes[1],thumb,image.length+thumb.length);
   });
   const a=adapter(db),start=await readPhotoBackupStart(a);
-  assert.equal(JSON.parse(start.botanical.payload).schemaVersion,12);
+  assert.equal(JSON.parse(start.botanical.payload).schemaVersion,13);
   assert.equal(JSON.parse(start.botanical.payload).schemaSha256,start.photoSchemaSha256);
   const blob=await createPhotoBackup(start,{readPage:q=>readPhotoBackupPage(a,q),readPart:q=>readPhotoBackupPart(a,q)});
   const dir=await mkdtemp(join(tmpdir(),"piantee-unclassified-"));

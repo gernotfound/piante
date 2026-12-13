@@ -42,7 +42,7 @@ function simulator({ withDb = true, owner = false, fetchMock, recoveryLock } = {
   });
 }
 
-export async function setup(t, { withDb = true, owner = false, fetchMock, recoveryLock, withPhotos=true, withOptionalTaxon=withPhotos } = {}) {
+export async function setup(t, { withDb = true, owner = false, fetchMock, recoveryLock, withPhotos=true, withOptionalTaxon=withPhotos, withToleranceRanges=withOptionalTaxon } = {}) {
   const worker = simulator({ withDb, owner, fetchMock, recoveryLock });
   t.after(() => worker.dispose());
   if (!withDb) return { worker };
@@ -65,6 +65,13 @@ export async function setup(t, { withDb = true, owner = false, fetchMock, recove
   if(withOptionalTaxon){
     assert.ok(withPhotos,"Schema 12 requires schema 11");
     await applyOptionalTaxon(db);
+  }
+  if(withToleranceRanges){
+    assert.ok(withOptionalTaxon,"Schema 13 requires schema 12");
+    const migration=readFileSync(new URL("../../cloudflare/migrations/0013_specimen_tolerance_ranges.sql",import.meta.url),"utf8");
+    const statements=migration.split("\n").filter(line=>line.startsWith("ALTER TABLE "));
+    assert.equal(statements.length,6);
+    assert.ok((await db.batch(statements.map(sql=>db.prepare(sql)))).every(result=>result.success===true));
   }
   // Fixture SQL writes use the same guarded batch contract as the Worker.
   return { worker, db:requestEnvironment({DB:db}).DB, rawDb:db };

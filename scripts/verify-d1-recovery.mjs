@@ -17,7 +17,7 @@ export function applyRecoverySchema(db,{through=Infinity}={}) {
     const sql=readFileSync(new URL(name, migrations), "utf8");
     // 0012 defers foreign keys while rebuilding related tables. The local
     // loader must use a transaction, just as D1 does for its migration batch.
-    if(Number(name.slice(0,4))===12&&!db.isTransaction){
+    if([12,13].includes(Number(name.slice(0,4)))&&!db.isTransaction){
       db.exec("BEGIN");
       try{db.exec(sql);if(db.prepare("PRAGMA foreign_key_check").get())throw new RecoveryError("Chiavi esterne non valide");db.exec("COMMIT");}
       catch(error){if(db.isTransaction)db.exec("ROLLBACK");throw error;}
