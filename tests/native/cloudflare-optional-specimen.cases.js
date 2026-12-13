@@ -23,9 +23,9 @@ test("workerd: candidate 0012 transaction preserves populated schema and support
     return [o.name,(await rawDb.prepare("SELECT * FROM "+o.name+" ORDER BY "+columns.filter(c=>c.pk).sort((a,b)=>a.pk-b.pk).map(c=>c.name).join(",")).all()).results];
   })));
   const before=await snapshot(),oldSchema=await schema();
-  const statements=migration.split(/\\r?\\n/).filter(l=>!l.startsWith("--")).join("\n").trim().split(/\\n\\s*\\n/).map(x=>x.trim());
+  const statements=migration.split(/\r?\n/).filter(l=>!l.startsWith("--")).join("\n").trim().split(/\n\s*\n/).map(x=>x.trim());
   assert.ok(statements.every(x=>x.endsWith(";")));
-  const result=await rawDb.batch(statements.map(x=>rawDb.prepare(x.replace(/\\r?\\n/g," "))));
+  const result=await rawDb.batch(statements.map(x=>rawDb.prepare(x.replace(/\r?\n/g," "))));
   assert.ok(result.every(x=>x.success));
   assert.deepEqual(await snapshot(),before);
   const added=new Set(["specimen_classification_publication_guard","public_listing_classification_insert","public_listing_classification_update"]);
