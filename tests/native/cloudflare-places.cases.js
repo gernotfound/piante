@@ -39,7 +39,7 @@ test("workerd + D1: ubicazioni, contenitori condivisi, storico e isolamento owne
   assert.equal((await create("containers/"+pot.id+"/placements",move)).status,201);
   assert.equal((await read("containers/"+pot.id+"/placements")).body.items.length,1);
   const taxon=await create("taxa",{name:"Passiflora"});
-  const a=await create("specimens",{taxon_id:taxon.body.id}),b=await create("specimens",{taxon_id:taxon.body.id});
+  const a=await create("specimens",{display_label:"Pianta sintetica",taxon_id:taxon.body.id}),b=await create("specimens",{display_label:"Pianta sintetica",taxon_id:taxon.body.id});
   const placement={id:crypto.randomUUID(),placed_on:"2026-04-01",mode:"container",container_id:pot.id,location_id:null};
   const aPath="specimens/"+a.body.id+"/placements",bPath="specimens/"+b.body.id+"/placements";
   assert.equal((await create(aPath,{...placement,location_id:child.id})).status,400);

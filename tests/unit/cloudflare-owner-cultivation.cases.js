@@ -30,10 +30,10 @@ test("lotti: creazione e modifica CAS, specie corretta, dati privati e associazi
   assert.equal(stale.status,409);
   assert.equal(f.sql.prepare("SELECT label FROM seed_lots WHERE id=?").get(lot.body.id).label,"Semina lotto B");
   const invalidLink=await f.call("POST",base+"specimens",{
-    taxon_id:another.body.id,seed_lot_id:lot.body.id});
+    display_label:"Pianta sintetica",taxon_id:another.body.id,seed_lot_id:lot.body.id});
   assert.equal(invalidLink.status,409);
   const valid=await f.call("POST",base+"specimens",{
-    taxon_id:taxon.body.id,seed_lot_id:lot.body.id});
+    display_label:"Pianta sintetica",taxon_id:taxon.body.id,seed_lot_id:lot.body.id});
   assert.equal(valid.status,201);
   assert.equal((await f.call("GET","/api/v1/catalog")).body.items.length,0);
   assert.equal((await f.call("POST",base+"seed-lots",{taxon_id:taxon.body.id,label:"X"},{},false)).status,403);
@@ -41,7 +41,7 @@ test("lotti: creazione e modifica CAS, specie corretta, dati privati e associazi
 test("diario: inserimento manuale append-only, lettura privata, vincolo esemplare",async t=>{
   const f=await fixture(t),base="/api/v1/admin/";
   const taxon=await f.call("POST",base+"taxa",{name:"Tamarillo"});
-  const plant=await f.call("POST",base+"specimens",{taxon_id:taxon.body.id});
+  const plant=await f.call("POST",base+"specimens",{display_label:"Pianta sintetica",taxon_id:taxon.body.id});
   const url=base+"specimens/"+plant.body.id+"/journal";
   assert.equal((await f.call("POST",url,{kind:"Annaffiatura",event_on:"2026-12-31"} ,{},false)).status,403);
   assert.equal((await f.call("POST",url,{kind:"Annaffiatura",event_on:"2026-02-31"})).status,400);

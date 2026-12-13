@@ -92,7 +92,7 @@ test("workerd: login Kinde mockato con verifica firma e limite risposta token re
   assert.equal(denied.status, 403);
   const taxon = await post("/api/v1/admin/taxa", { name: "Specie di prova" });
   assert.equal(taxon.status, 201);
-  const plant = await post("/api/v1/admin/specimens", { taxon_id: taxon.body.id,
+  const plant = await post("/api/v1/admin/specimens", { display_label:"Pianta sintetica",taxon_id: taxon.body.id,
     internal_notes: "NOTA PRIVATA" });
   assert.equal(plant.status, 201);
   assert.equal((await db.prepare("SELECT count(*) AS n FROM specimens").first()).n, 1);

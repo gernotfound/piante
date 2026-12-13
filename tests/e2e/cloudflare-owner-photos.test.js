@@ -27,6 +27,18 @@ test("mobile photo creation: confirmed specimen survives a failed upload; retry 
       plant={id:body.id,code:"ABC234",version:1,taxon_id:null,taxon_name:null,display_label:body.display_label,published_at:null};
       return r.fulfill(json({id:plant.id,code:plant.code,version:1},201));
     });
+    await page.route("**/api/v1/admin/specimens/*",async r=>{
+      const target=new URL(r.request().url()).pathname.split("/").at(-1);
+      if(!plant||target!==plant.id)return r.fulfill(json({error:{code:"not_found"}},404));
+      if(r.request().method()==="PATCH"){
+        const body=r.request().postDataJSON();
+        assert.deepEqual(body,{version:1,taxon_id:"t1",cultivar_id:null,seed_lot_id:null});
+        plant={...plant,taxon_id:"t1",taxon_name:"Avocado",version:2};
+        return r.fulfill(json({id:plant.id,version:2}));
+      }
+      return r.fulfill(json(plant));
+    });
+    await page.route("**/api/v1/admin/specimens/*/journal?*",r=>r.fulfill(json({items:[],nextCursor:null})));
     await page.route("**/api/v1/admin/specimens/*/photos",async r=>{
       if(r.request().method()==="GET")return r.fulfill(json({cover:photo,archive:[],nextCursor:null,
         budget:{photo_count:photo?1:0,bytes_used:photo?.byte_count??0,revision:photo?1:0}}));
@@ -65,6 +77,18 @@ test("mobile photo creation: confirmed specimen survives a failed upload; retry 
     await retry.click();
     await page.getByRole("button",{name:"Avocado foto",exact:true}).waitFor();
     assert.equal(posts,1);assert.equal(uploads,2);assert.equal(photo.id,photoId);
+    failTaxa=false;taxa=[{id:"t1",name:"Avocado",version:1}];
+    const row=page.getByRole("button",{name:"Avocado foto",exact:true});
+    await row.click();
+    await page.getByText("Per pubblicare la pianta, associa prima la specie.").waitFor();
+    assert.equal(await page.getByRole("button",{name:"Pubblica pianta",exact:true}).count(),0);
+    await page.getByRole("button",{name:"Modifica classificazione",exact:true}).click();
+    await page.locator("#classification-taxon_id").selectOption("t1");
+    await page.getByRole("button",{name:"Salva classificazione",exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector("#admin-detail").hidden);
+    await row.click();
+    await page.getByRole("button",{name:"Pubblica pianta",exact:true}).waitFor();
+    assert.equal(plant.version,2);assert.equal(photo.id,photoId);assert.equal(posts,1);
   }finally{await page.close();}
 });
 test("public catalog selects thumbnail and high-quality image only from a public photo reference",async()=>{
