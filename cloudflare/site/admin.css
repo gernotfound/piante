@@ -120,7 +120,7 @@
   background: white; border: 1px solid #d4dfd1; border-radius: 16px;
   padding: clamp(12px, 2.3vw, 24px); box-shadow: 0 5px 18px rgba(23,59,45,.025);
 }
-.dashboard-metric-label { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; color: #506d59; font-size: clamp(.74rem,2vw,.91rem); font-weight: 700; overflow-wrap: anywhere; }
+.dashboard-metric-label { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; color: #506d59; font-size: clamp(.74rem,2vw,.91rem); font-weight: 700; overflow-wrap: anywhere; }
 .dashboard-metric-label .admin-icon { width: 18px; height: 18px; }
 .dashboard-metric strong { font-size: clamp(1.55rem,4vw,2.4rem); line-height: 1; font-variant-numeric: tabular-nums; }
 .dashboard-metric:first-child { border-top: 3px solid var(--forest); }

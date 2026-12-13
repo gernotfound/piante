@@ -87,6 +87,15 @@ test("gestionale responsive: pannelli, bozze, filtri globali, dashboard e modifi
     await page.waitForFunction(()=>document.querySelector("#metric-plants").textContent==="2");
     assert.equal(await page.locator("#metric-public").innerText(),"1");
     assert.equal(await page.locator("#metric-private").innerText(),"1");
+    for(const width of [320,390,768,1440]){
+      await page.setViewportSize({width,height:740});
+      const layout=await page.evaluate(()=>{
+        const numbers=[...document.querySelectorAll(".dashboard-metric strong")].map(node=>node.getBoundingClientRect().top);
+        return {overflow:document.documentElement.scrollWidth>innerWidth+1,aligned:Math.max(...numbers)-Math.min(...numbers)<=1};
+      });
+      assert.deepEqual(layout,{overflow:false,aligned:true},"Contatori leggibili e allineati a "+width+"px");
+    }
+    await page.setViewportSize({width:320,height:740});
     await page.getByRole("button",{name:"Inventario",exact:true}).click();
     assert.equal(await page.locator("#inventory-publication").inputValue(),"private");
     await page.locator("#inventory-archives > summary").click();
@@ -434,8 +443,13 @@ test("workspace: i link al catalogo proteggono bozze nascoste e salvataggi in co
     page.once("dialog",dialog=>{assert.match(dialog.message(),/modifiche non salvate/);return dialog.dismiss();});
     await logo.click();
     assert.equal(await page.locator("#edit-display_label").inputValue(),"Bozza pianta");
-    await page.locator("#edit-display_label").fill("Avocado");
     await page.locator("#inventory-archives > summary").click();
+    page.once("dialog",dialog=>{assert.match(dialog.message(),/modifiche non salvate/);return dialog.dismiss();});
+    await page.getByRole("button",{name:"Specie e cultivar",exact:true}).click();
+    assert.equal(await page.locator("#inventory-archives").evaluate(node=>node.open),true);
+    assert.equal(await page.locator("#edit-display_label").inputValue(),"Bozza pianta");
+    assert.equal(await page.locator("#show-specimens").getAttribute("aria-pressed"),"true");
+    await page.locator("#edit-display_label").fill("Avocado");
     await page.getByRole("button",{name:"Specie e cultivar",exact:true}).click();
     await logo.click();
     assert.equal(await page.locator("#show-specimens").getAttribute("aria-pressed"),"true");
