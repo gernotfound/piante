@@ -27,13 +27,13 @@ function decode(value,type){
   return number;
 }
 
-export function parseLogicalBackup(bytes){
+export function parseLogicalBackup(bytes,{schemaVersion=BACKUP_SCHEMA_VERSION,schemaSha256=BACKUP_SCHEMA_SHA256}={}){
   requireValid(bytes.length<=MAX_BACKUP_FILE_BYTES);
   const file=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
   requireValid(file?.format===BACKUP_FORMAT&&typeof file.payload==="string"&&
     Buffer.byteLength(file.payload)<=MAX_BACKUP_PAYLOAD_BYTES&&hash(file.payload)===file.sha256);
   const snapshot=JSON.parse(file.payload);
-  requireValid(snapshot?.schemaVersion===BACKUP_SCHEMA_VERSION&&snapshot.schemaSha256===BACKUP_SCHEMA_SHA256&&
+  requireValid(snapshot?.schemaVersion===schemaVersion&&snapshot.schemaSha256===schemaSha256&&
     snapshot.sessionsIncluded===false&&iso(snapshot.startedAt)&&iso(snapshot.capturedAt)&&
     snapshot.startedAt<=snapshot.capturedAt&&Array.isArray(snapshot.tables)&&snapshot.tables.length===BACKUP_TABLES.length);
   for(const [i,table] of BACKUP_TABLES.entries()){
@@ -49,12 +49,13 @@ export function parseLogicalBackup(bytes){
   return snapshot;
 }
 
-export function populateLogicalDatabase(db,snapshot){
+export function populateLogicalDatabase(db,snapshot,{schemaVersion=BACKUP_SCHEMA_VERSION,schemaSha256=BACKUP_SCHEMA_SHA256}={}){
   // Use only reviewed migration DDL and parameterized inserts into fixed tables.
   // Never run SQL supplied by a backup. Install historical/publication triggers
   // after loading rows so restored versions and timestamps cannot be incremented.
-  applyRecoverySchema(db,{through:BACKUP_SCHEMA_VERSION});
-  requireValid(hash(JSON.stringify(recoverySchema(db)))===BACKUP_SCHEMA_SHA256);
+  requireValid(snapshot.schemaVersion===schemaVersion&&snapshot.schemaSha256===schemaSha256);
+  applyRecoverySchema(db,{through:schemaVersion});
+  requireValid(hash(JSON.stringify(recoverySchema(db)))===schemaSha256);
   const triggers=db.prepare("SELECT name,sql FROM main.sqlite_schema WHERE type='trigger' ORDER BY name").all();
   db.exec("BEGIN; PRAGMA defer_foreign_keys=ON");
   try{

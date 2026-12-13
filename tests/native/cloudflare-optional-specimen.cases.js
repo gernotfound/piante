@@ -1,12 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
 import {setup,seed} from "./support.js";
+import {applyOptionalTaxon} from "./optional-taxon-fixture.js";
 import {normalizedSchema} from "../../cloudflare/worker/d1-schema-tokens.js";
 
-const migration=readFileSync(new URL("../fixtures/0012_optional_specimen_taxon.sql",import.meta.url),"utf8");
 test("workerd: candidate 0012 transaction preserves populated schema and supports private unclassified plants",async t=>{
-  const {db,rawDb}=await setup(t);
+  const {db,rawDb}=await setup(t,{withOptionalTaxon:false});
   await seed(db);
   const now="2026-12-01T10:00:00Z";
   const photo="30000000-0000-4000-8000-000000000001";
@@ -23,10 +22,7 @@ test("workerd: candidate 0012 transaction preserves populated schema and support
     return [o.name,(await rawDb.prepare("SELECT * FROM "+o.name+" ORDER BY "+columns.filter(c=>c.pk).sort((a,b)=>a.pk-b.pk).map(c=>c.name).join(",")).all()).results];
   })));
   const before=await snapshot(),oldSchema=await schema();
-  const statements=migration.split(/\r?\n/).filter(l=>!l.startsWith("--")).join("\n").trim().split(/\n\s*\n/).map(x=>x.trim());
-  assert.ok(statements.every(x=>x.endsWith(";")));
-  const result=await rawDb.batch(statements.map(x=>rawDb.prepare(x.replace(/\r?\n/g," "))));
-  assert.ok(result.every(x=>x.success));
+  await applyOptionalTaxon(rawDb);
   assert.deepEqual(await snapshot(),before);
   const added=new Set(["specimen_classification_publication_guard","public_listing_classification_insert","public_listing_classification_update"]);
   assert.deepEqual((await schema()).filter(o=>o.name!=="specimens"&&!added.has(o.name)),oldSchema.filter(o=>o.name!=="specimens"));

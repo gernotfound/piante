@@ -6,7 +6,7 @@ import { expectedRecoverySchema, recoverySchema } from "../../scripts/verify-d1-
 import { fixtureWrite } from "../support/sqlite-fixture-grant.js";
 import { seed,p1,p2,now } from "./cloudflare-recovery-fixture.js";
 
-const migration=readFileSync(new URL("../fixtures/0012_optional_specimen_taxon.sql",import.meta.url),"utf8");
+const migration=readFileSync(new URL("../../cloudflare/migrations/0012_optional_specimen_taxon.sql",import.meta.url),"utf8");
 const id="30000000-0000-4000-8000-000000000001";
 const bytes=Buffer.from("synthetic photo");
 const digest=createHash("sha256").update(bytes).digest("hex");

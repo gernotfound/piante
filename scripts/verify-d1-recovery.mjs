@@ -14,7 +14,14 @@ const migrations = new URL("../cloudflare/migrations/", import.meta.url);
 export function applyRecoverySchema(db,{through=Infinity}={}) {
   db.exec("PRAGMA foreign_keys=ON");
   for (const name of readdirSync(migrations).filter(name => /^\d{4}_.+\.sql$/.test(name)&&Number(name.slice(0,4))<=through).sort()) {
-    db.exec(readFileSync(new URL(name, migrations), "utf8"));
+    const sql=readFileSync(new URL(name, migrations), "utf8");
+    // 0012 defers foreign keys while rebuilding related tables. The local
+    // loader must use a transaction, just as D1 does for its migration batch.
+    if(Number(name.slice(0,4))===12&&!db.isTransaction){
+      db.exec("BEGIN");
+      try{db.exec(sql);if(db.prepare("PRAGMA foreign_key_check").get())throw new RecoveryError("Chiavi esterne non valide");db.exec("COMMIT");}
+      catch(error){if(db.isTransaction)db.exec("ROLLBACK");throw error;}
+    }else db.exec(sql);
   }
 }
 
@@ -45,6 +52,10 @@ function checkDatabase(db, expected, label) {
   const invalid = invalidHistory(db);
   if (invalid) throw new RecoveryError(label + ": storico non coerente in " + invalid);
   checkBatchReceipts(db, label);
+  // A restored dump may install the classification triggers after loading rows.
+  if(expected.some(o=>o.name==="public_listing_classification_insert")&&
+      db.prepare("SELECT 1 FROM main.public_listings l JOIN main.specimens s ON s.id=l.specimen_id WHERE s.taxon_id IS NULL LIMIT 1").get())
+    throw new RecoveryError(label + ": pubblicazione priva di classificazione");
   if(expected.some(o=>o.name==="specimen_photos"&&o.type==="table"))checkPhotos(db,label);
 }
 

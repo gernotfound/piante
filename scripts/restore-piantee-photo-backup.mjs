@@ -8,7 +8,7 @@ import {readBounded,publishLocalDatabase} from "./d1-local-restore.mjs";
 import {parseLogicalBackup,populateLogicalDatabase} from "./restore-piantee-backup.mjs";
 import {validateBackup} from "./verify-d1-recovery.mjs";
 import {inspectPhotoBackup,PHOTO_BACKUP_MAX_MANIFEST_BYTES,PHOTO_BACKUP_MAX_BYTES} from "../cloudflare/site/photo-backup-format.js";
-import {verifyPhotoCandidateSchema,PHOTO_SCHEMA_ADDITION_SHA256} from "../cloudflare/worker/photo-backup-snapshot.js";
+import {verifyPhotoCandidateSchema,PHOTO_SCHEMA_ADDITION_SHA256,CLASSIFICATION_SCHEMA_VERSION,CLASSIFICATION_SCHEMA_SHA256} from "../cloudflare/worker/photo-backup-snapshot.js";
 
 const migration=new URL("../cloudflare/migrations/0011_specimen_photos.sql",import.meta.url);
 const columns=["id","specimen_id","kind","is_public","taken_on","note","created_at","version","width","height","sha256",
@@ -19,21 +19,28 @@ const schema=db=>db.prepare("SELECT type,name,tbl_name,sql FROM main.sqlite_sche
 // Recheck byte accounting and publication on the restored database. The
 // import temporarily removes triggers, so their presence alone is not proof.
 export async function validatePhotoDatabase(db) {
-  await verifyPhotoCandidateSchema(schema(db));
-  validateBackup(db);
+  const contract=await verifyPhotoCandidateSchema(schema(db));
+  validateBackup(db,{through:contract.schemaVersion===10?11:contract.schemaVersion});
   if(db.prepare("SELECT 1 FROM main.owner_sessions LIMIT 1").get())fail();
 }
 
 export async function populatePhotoDatabase(db,backup) {
   const {manifest,readPhotos}=backup;
-  if(manifest.start.photoSchemaSha256!==PHOTO_SCHEMA_ADDITION_SHA256)fail();
-  // Reuse the reviewed logical import for the original schema, not DDL
-  // supplied by the file. The candidate migration is additive only.
-  const snapshot=parseLogicalBackup(Buffer.from(JSON.stringify(manifest.start.botanical)));
-  populateLogicalDatabase(db,snapshot);
-  validateBackup(db,{through:10});
-  db.exec(readFileSync(migration,"utf8"));
-  await verifyPhotoCandidateSchema(schema(db));
+  const fingerprint=manifest.start.photoSchemaSha256;
+  if(![PHOTO_SCHEMA_ADDITION_SHA256,CLASSIFICATION_SCHEMA_SHA256].includes(fingerprint))fail();
+  const current=fingerprint===CLASSIFICATION_SCHEMA_SHA256;
+  const contract=current?{schemaVersion:CLASSIFICATION_SCHEMA_VERSION,schemaSha256:CLASSIFICATION_SCHEMA_SHA256}:{};
+  // Reconstruct from the exact reviewed schema declared by the backup.
+  // Schema 12 already includes the photo tables; schema 11's original
+  // botanical snapshot is the schema 10 projection with the additive photo DDL.
+  const snapshot=parseLogicalBackup(Buffer.from(JSON.stringify(manifest.start.botanical)),contract);
+  populateLogicalDatabase(db,snapshot,contract);
+  if(!current){
+    validateBackup(db,{through:10});
+    db.exec(readFileSync(migration,"utf8"));
+  }
+  const verified=await verifyPhotoCandidateSchema(schema(db));
+  if(verified.photoSchemaSha256!==fingerprint)fail();
   const triggers=db.prepare("SELECT name,sql FROM main.sqlite_schema WHERE type='trigger' AND tbl_name IN ('specimen_photos','specimen_photo_budget') ORDER BY name").all();
   db.exec("BEGIN; PRAGMA defer_foreign_keys=ON");
   try{

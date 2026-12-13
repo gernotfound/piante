@@ -1,4 +1,4 @@
--- Candidate migration 0012: run all statements in ONE transaction (D1 batch).
+-- Migration 0012: run all statements in ONE transaction (D1 batch).
 -- Defer FK checks, never disable them. Snapshot child rows before dropping tables:
 -- ON DELETE CASCADE still executes even when FK checks are deferred.
 -- Restore rows before installing triggers, preserving versions, photo budget and histories.
