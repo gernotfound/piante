@@ -9,7 +9,7 @@ async function openAdvancedFilters(page) {
   if (!await panel.evaluate(element => element.open)) await panel.locator("summary").click();
 }
 
-test("vetrina mobile e desktop senza overflow; scheda dettaglio e chiusura", async () => {
+test("catalogo mobile e desktop senza overflow; pagina dettaglio e ritorno", async () => {
   const page = await browser.newPage({ viewport: { width: 320, height: 740 } });
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -42,15 +42,15 @@ test("vetrina mobile e desktop senza overflow; scheda dettaglio e chiusura", asy
       "La rotazione non deve creare overflow");
     await page.setViewportSize({ width: 390, height: 740 });
     assert.equal(await page.locator(".plant-card").count(), 1);
-    await page.getByRole("button", { name: "Dettagli di Pianta di prova" }).click();
-    await page.locator("#plant-dialog[open]").waitFor();
-    // Il dialog si apre prima della risposta HTTP: attendere il dettaglio effettivo,
+    await page.getByRole("link", { name: /Dettagli di Pianta di prova/ }).click();
+    await page.locator("#plant-detail:not([hidden])").waitFor();
+    // La pagina di dettaglio si apre prima della risposta HTTP: attendere il dettaglio effettivo,
     // non scambiare lo stato di caricamento per un risultato definitivo.
-    await page.locator("#dialog-body").getByText("#A00000", { exact: true }).waitFor();
-    await page.locator("#dialog-body").getByText("0 °C", { exact: true }).waitFor();
-    await page.locator("#dialog-body").getByText("Impollinazione incrociata", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "Chiudi dettagli" }).click();
-    assert.equal(await page.locator("#plant-dialog").evaluate(element => element.open), false);
+    await page.locator("#detail-body").getByText("#A00000", { exact: true }).waitFor();
+    await page.locator("#detail-body").getByText("0 °C", { exact: true }).first().waitFor();
+    await page.locator("#detail-body").getByText("Impollinazione incrociata", { exact: true }).waitFor();
+    await page.getByRole("link", { name: /Torna al catalogo/ }).first().click();
+    await page.locator("#plant-detail").waitFor({ state: "hidden" });
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
@@ -103,7 +103,11 @@ test("testo pubblico non è interpretato come HTML eseguibile", async () => {
     await page.locator(".plant-card").first().waitFor();
     assert.equal(await page.evaluate(() => window.injectedByCatalog === true), false);
     assert.equal(await page.locator(".plant-card img").count(), 0);
-    assert.ok((await page.locator(".plant-description").innerText()).includes("<img"));
+    await page.route("**/api/v1/catalog/plant-000", route => route.fulfill(json(malicious)));
+    await page.locator(".plant-link").click();
+    await page.locator(".detail-summary").getByText(/<img/).waitFor();
+    assert.equal(await page.locator("#detail-body img").count(), 0);
+    assert.equal(await page.evaluate(() => window.injectedByCatalog === true), false);
   } finally { await page.close(); }
 });
 
@@ -249,7 +253,7 @@ test("risposta lenta di un vecchio filtro non sovrascrive il filtro successivo",
 });
 
 
-test("il dettaglio obsoleto non riapre il dialog né sovrascrive una nuova pianta", async () => {
+test("il dettaglio obsoleto non riapre la pagina di dettaglio né sovrascrive una nuova pianta", async () => {
   const page = await browser.newPage();
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -266,7 +270,7 @@ test("il dettaglio obsoleto non riapre il dialog né sovrascrive una nuova piant
         startSlow();
         await new Promise(resolve => { releaseSlow = resolve; });
         try { await route.fulfill(json({ ...specimen(0), summary: "DETTAGLIO OBSOLETO" })); }
-        catch { /* Il dialog chiuso ha annullato questa richiesta. */ }
+        catch { /* La pagina di dettaglio chiuso ha annullato questa richiesta. */ }
         finally { finishSlow(); }
       } else if (path.endsWith("/plant-001")) {
         await route.fulfill(json({ ...specimen(1), summary: "DETTAGLIO CORRENTE" }));
@@ -276,17 +280,17 @@ test("il dettaglio obsoleto non riapre il dialog né sovrascrive una nuova piant
     });
     await page.goto(url + "/");
     await page.locator(".plant-card").nth(1).waitFor();
-    await page.locator(".plant-card").nth(0).getByRole("button", { name: /Dettagli/ }).click();
+    await page.locator(".plant-card").nth(0).getByRole("link", { name: /Dettagli/ }).click();
     await started;
-    await page.getByRole("button", { name: "Chiudi dettagli" }).click();
-    assert.equal(await page.locator("#plant-dialog").evaluate(element => element.open), false);
-    await page.locator(".plant-card").nth(1).getByRole("button", { name: /Dettagli/ }).click();
-    await page.locator("#dialog-body").getByText("DETTAGLIO CORRENTE", { exact: true }).waitFor();
+    await page.getByRole("link", { name: /Torna al catalogo/ }).first().click();
+    await page.locator("#plant-detail").waitFor({ state: "hidden" });
+    await page.locator(".plant-card").nth(1).getByRole("link", { name: /Dettagli/ }).click();
+    await page.locator("#detail-body").getByText("DETTAGLIO CORRENTE", { exact: true }).waitFor();
     releaseSlow();
     await settled;
-    assert.equal(await page.locator("#plant-dialog").evaluate(element => element.open), true);
-    assert.equal(await page.locator("#dialog-body").getByText("DETTAGLIO CORRENTE", { exact: true }).count(), 1);
-    assert.equal(await page.locator("#dialog-body").getByText("DETTAGLIO OBSOLETO").count(), 0);
+    assert.equal(await page.locator("#plant-detail").evaluate(element => element.hidden), false);
+    assert.equal(await page.locator("#detail-body").getByText("DETTAGLIO CORRENTE", { exact: true }).count(), 1);
+    assert.equal(await page.locator("#detail-body").getByText("DETTAGLIO OBSOLETO").count(), 0);
     assert.deepEqual(errors, []);
   } finally {
     releaseSlow?.();
@@ -404,12 +408,13 @@ test("filtri botanici combinati, cronologia e dettaglio a 320 pixel",async()=>{
     await page.waitForFunction(()=>!document.querySelector("#catalog-grid").matches('[aria-busy="true"]'));
     assert.equal(queries.at(-1).harvest_month,"2");
     assert.equal(queries.at(-1).pot_suitability,"conditional");
-    await page.locator(".plant-card button").first().click();
-    await page.getByText("Febbraio, Novembre",{exact:true}).waitFor();
+    await page.locator(".plant-card .plant-link").first().click();
+    await page.getByText("Febbraio, Novembre",{exact:true}).first().waitFor();
     assert.ok(await page.getByText("Considerare il portainnesto",{exact:true}).isVisible());
     assert.ok(await page.getByText("Mélia",{exact:true}).isVisible());
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-    await page.locator("#close-dialog").click();
+    await page.locator("#back-catalog").click();
+    await page.locator("#plant-detail").waitFor({ state: "hidden" });
     await page.goBack();
     assert.equal(await page.locator("#harvest-filter").inputValue(),"11");
     await page.locator("#clear-filters").click();
@@ -489,13 +494,14 @@ test("catalogo e filtri a sette viewport, dettaglio con tastiera e testo lungo",
       assert.equal(result.controls,true,"Dimensione controlli alla larghezza "+width);
     }
     await page.setViewportSize({width:320,height:740});
-    const details=page.locator(".plant-card button");
+    const details=page.locator(".plant-card .plant-link");
     await details.focus();
     await page.keyboard.press("Enter");
     await page.getByText(item.pot_notes,{exact:true}).waitFor();
-    assert.equal(await page.locator("#plant-dialog").evaluate(x=>x.scrollWidth<=x.clientWidth+1),true);
-    await page.keyboard.press("Escape");
-    await page.locator("#plant-dialog").waitFor({state:"hidden"});
+    assert.equal(await page.locator("#plant-detail").evaluate(x=>x.scrollWidth<=x.clientWidth+1),true);
+    await page.locator("#back-catalog").focus();
+    await page.keyboard.press("Enter");
+    await page.locator("#plant-detail").waitFor({state:"hidden"});
     assert.equal(await details.evaluate(x=>document.activeElement===x),true);
   }finally{await page.close();}
 });
@@ -554,5 +560,48 @@ test("vetrina: accessi per categoria e filtri avanzati richiudibili senza perder
     assert.equal(await page.locator("#advanced-filters").evaluate(x => x.open), true);
     assert.equal(await page.locator("#cold-filter").inputValue(), "-5");
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  } finally { await page.close(); }
+});
+
+test("pagina condivisibile: apertura diretta, retry, URL e ritorno ai filtri", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 740 } });
+  let calls = 0;
+  try {
+    await page.route("**/api/v1/catalog/categories", route => route.fulfill(json({ categories: [] })));
+    await page.route("**/api/v1/catalog?*", route => route.fulfill(json({ items: [specimen(0)], nextCursor: null })));
+    await page.route("**/api/v1/catalog/plant-000", route => route.fulfill(++calls === 1 ? json({}, 503) : json(specimen(0))));
+    await page.goto(url + "/?q=Pianta&pianta=plant-000");
+    await page.getByRole("button", { name: "Riprova dettagli" }).click();
+    await page.getByRole("heading", { name: "Pianta di prova", exact: true }).waitFor();
+    assert.equal(await page.locator("#catalogo").isVisible(), false);
+    await page.reload();
+    await page.getByRole("heading", { name: "Pianta di prova", exact: true }).waitFor();
+    await page.locator("#back-catalog").click();
+    await page.locator(".plant-card").first().waitFor();
+    assert.equal(await page.locator("#search-query").inputValue(), "Pianta");
+    await page.locator("#search-query").fill("Bozza non applicata");
+    await page.locator(".plant-link").click();
+    await page.getByRole("heading", { name: "Pianta di prova", exact: true }).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("pianta"), "plant-000");
+    await page.goBack();
+    await page.locator(".plant-card").first().waitFor();
+    assert.equal(await page.locator("#search-query").inputValue(), "Bozza non applicata");
+    await page.goForward();
+    await page.getByRole("heading", { name: "Pianta di prova", exact: true }).waitFor();
+  } finally { await page.close(); }
+});
+
+test("pagina non pubblicata o URL non valido non mostra dati inventati", async () => {
+  const page = await browser.newPage();
+  let requests = 0;
+  try {
+    await page.route("**/api/v1/catalog/categories", route => route.fulfill(json({ categories: [] })));
+    await page.route("**/api/v1/catalog/plant-000", route => { requests++; return route.fulfill(json({}, 404)); });
+    await page.goto(url + "/?pianta=plant-000");
+    await page.getByText("Questa pianta non è più disponibile nel catalogo.").waitFor();
+    assert.equal(await page.locator("#retry-detail").isVisible(), false);
+    await page.goto(url + "/?pianta=plant-000&pianta=other");
+    await page.getByText("Il collegamento alla pianta non è valido.").waitFor();
+    assert.equal(requests, 1);
   } finally { await page.close(); }
 });

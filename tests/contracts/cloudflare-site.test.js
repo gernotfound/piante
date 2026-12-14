@@ -77,7 +77,8 @@ test("tutte le risorse statiche HTML hanno un asset pubblicato", () => {
   assert.match(html, /viewport-fit=cover/);
   assert.match(html, /<main>/);
   assert.match(html, /aria-live="polite"/);
-  assert.match(html, /<dialog\b/);
+  assert.match(html, /<section id="plant-detail"[^>]*hidden>/);
+  assert.doesNotMatch(html, /<dialog\b/);
   assert.match(html, /href="\/favicon.svg"/);
   assert.ok(html.includes('rel="canonical" href="https://piantee.califano-ger.workers.dev/"'));
   assert.ok(html.includes('property="og:type" content="website"'));
@@ -135,7 +136,7 @@ test("gli stili del gestionale non vengono caricati nella vetrina e le regole pu
   const adminCss = read("cloudflare/site/admin.css");
   assert.match(adminHtml, /href="\/styles\.css">\s*<link rel="stylesheet" href="\/admin\.css"/);
   assert.doesNotMatch(publicHtml, /admin\.css/);
-  for (const rule of [".intro", ".intro-link", ".plant-category", ".plant-content, .dialog-body"]) {
+  for (const rule of [".category-nav", ".plant-link", ".plant-category", ".detail-page"]) {
     assert.ok(publicCss.includes(rule), "Regola pubblica mancante: " + rule);
   }
   assert.doesNotMatch(publicCss, /\.admin-(?:shell|navigation|workspace|form)/);

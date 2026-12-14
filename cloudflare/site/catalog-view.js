@@ -32,7 +32,7 @@ function plantImage(record, detail = false) {
   }
   const image = document.createElement("img");
   image.alt = "Fotografia di " + (text(record.taxon_name) || "pianta");
-  image.loading = "lazy";
+  image.loading = detail ? "eager" : "lazy";
   image.decoding = "async";
   image.referrerPolicy = "no-referrer";
   image.addEventListener("error", () => {
@@ -58,37 +58,111 @@ function botanicalName(record) {
 
 function plantCard(record, onDetails) {
   const article = node("article", "plant-card");
+  const link = node("a", "plant-link");
+  const url = new URL(location.href);
+  url.searchParams.set("pianta", record.id);
+  url.hash = "";
+  link.href = url.href;
+  link.setAttribute("aria-label", "Dettagli di " + (text(record.taxon_name) || "questa pianta") + (text(record.code) ? ", #" + record.code : ""));
+  link.addEventListener("click", event => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    onDetails(record.id, link);
+  });
   const content = node("div", "plant-content");
-  const title = node("h3", "", text(record.taxon_name) || "Nome non disponibile");
-  const category = classLabel(record.catalog_class) || text(record.category);
-  if (category) content.append(node("p", "plant-category", category));
-  content.append(title);
+  content.append(node("h2", "", text(record.taxon_name) || "Nome non disponibile"));
   const subtitle = botanicalName(record);
   if (subtitle) content.append(node("p", "plant-subtitle", subtitle));
-  const description = text(record.summary) || text(record.taxon_description);
-  if (description) content.append(node("p", "plant-description", description));
-  if (text(record.code)) content.append(node("span", "plant-code", "#" + record.code));
-  const details = node("button", "button button-secondary", "Dettagli");
-  details.type = "button";
-  details.setAttribute("aria-label", "Dettagli di " + (text(record.taxon_name) || "questa pianta"));
-  details.addEventListener("click", () => onDetails(record.id));
-  content.append(details);
-  article.append(plantImage(record), content);
+  const category = classLabel(record.catalog_class) || text(record.category);
+  if (category) content.append(node("p", "plant-category", category));
+  const cold = temperature(text(record.cultivar_name) ? record.cultivar_cold_min_c : record.taxon_cold_min_c);
+  if (cold) content.append(node("span", "plant-temperature", "Min. " + cold));
+  const meta = node("div", "plant-meta");
+  if (text(record.code)) meta.append(node("span", "plant-code", "#" + record.code));
+  const arrow = node("span", "plant-arrow", "↗");
+  arrow.setAttribute("aria-hidden", "true");
+  meta.append(arrow);
+  content.append(meta);
+  link.append(plantImage(record), content);
+  article.append(link);
   return article;
 }
-
 
 function temperature(value) {
   return typeof value === "number" && Number.isFinite(value)
     ? new Intl.NumberFormat("it-IT", { maximumFractionDigits: 2 }).format(value) + " °C" : "";
 }
 
-function detailField(label, value) {
-  const valueText = text(value);
-  if (!valueText) return null;
-  const fragment = document.createDocumentFragment();
-  fragment.append(node("p", "detail-label", label), node("p", "", valueText));
-  return fragment;
-} 
+function detailSection(title, fields) {
+  const rows = fields.filter(([, value]) => text(value));
+  if (!rows.length) return null;
+  const section = node("section", "detail-section");
+  section.append(node("h2", "", title));
+  const list = node("dl", "detail-specs");
+  for (const [label, value] of rows) {
+    const row = node("div", "spec-row");
+    row.append(node("dt", "", label), node("dd", "", value));
+    list.append(row);
+  }
+  section.append(list);
+  return section;
+}
 
-export { node, text, plantImage, plantCard, temperature, detailField, CLASS_LABELS, POT_LABELS, MONTH_LABELS, classLabel, potLabel, harvestLabel };
+function plantDetail(item) {
+  const fragment = document.createDocumentFragment();
+  const top = node("div", "detail-top");
+  const intro = node("div", "detail-intro");
+  const category = classLabel(item.catalog_class) || text(item.category);
+  if (category) intro.append(node("p", "eyebrow", category));
+  if (text(item.scientific_name)) intro.append(node("p", "detail-scientific", item.scientific_name));
+  if (text(item.cultivar_name)) intro.append(node("p", "detail-cultivar", "Cultivar: " + item.cultivar_name));
+  if (text(item.code)) intro.append(node("p", "plant-code", "#" + item.code));
+  if (text(item.summary)) intro.append(node("p", "detail-summary", item.summary));
+  const facts = node("div", "detail-facts");
+  const cultivar = Boolean(text(item.cultivar_name));
+  for (const [label, value] of [
+    [cultivar ? "Minima della cultivar" : "Minima della specie o gruppo", temperature(cultivar ? item.cultivar_cold_min_c : item.taxon_cold_min_c)],
+    ["Luce", text(item.light)],
+    ["Coltivazione in vaso", potLabel(item.pot_suitability)],
+    ["Mesi indicativi di raccolta", harvestLabel(item.harvest_months)]
+  ]) {
+    if (!value) continue;
+    const fact = node("div", "detail-fact");
+    fact.append(node("span", "", label), node("strong", "", value));
+    facts.append(fact);
+  }
+  if (facts.childElementCount) intro.append(facts);
+  top.append(plantImage(item, true), intro);
+  fragment.append(top);
+  const sections = node("div", "detail-sections");
+  const story = node("div", "detail-story");
+  if (text(item.taxon_description) && text(item.taxon_description) !== text(item.summary)) {
+    const description = node("section", "detail-section");
+    description.append(node("h2", "", "Descrizione botanica"), node("p", "", item.taxon_description));
+    story.append(description);
+  }
+  for (const section of [
+    detailSection("Coltivazione", [
+      ["Crescita", item.growth_habit], ["Luce", item.light], ["Acqua", item.water],
+      ["Coltivazione in vaso", potLabel(item.pot_suitability)],
+      ["Accorgimenti per la coltivazione in vaso", item.pot_notes],
+      ["Mesi indicativi di raccolta", harvestLabel(item.harvest_months)]
+    ]),
+    detailSection("Caratteristiche del frutto", [["Frutto", item.cultivar_fruit_notes]])
+  ]) if (section) story.append(section);
+  const specs = detailSection("Caratteristiche botaniche", [
+    ["Nome scientifico", item.scientific_name], ["Cultivar", item.cultivar_name],
+    ["Gruppo del catalogo", classLabel(item.catalog_class)], ["Categoria", item.category],
+    ["Nomi alternativi", Array.isArray(item.taxon_aliases) ? item.taxon_aliases.join(", ") : ""],
+    ["Impollinazione della specie o gruppo", item.taxon_pollination],
+    ["Temperatura minima indicata per la specie o gruppo", temperature(item.taxon_cold_min_c)],
+    ["Impollinazione della cultivar", item.cultivar_pollination],
+    ["Temperatura minima indicata per la cultivar", temperature(item.cultivar_cold_min_c)]
+  ]);
+  if (story.childElementCount) sections.append(story);
+  if (specs) sections.append(specs);
+  if (sections.childElementCount) fragment.append(sections);
+  return fragment;
+}
+
+export { node, text, plantImage, plantCard, plantDetail, temperature, CLASS_LABELS, POT_LABELS, MONTH_LABELS, classLabel, potLabel, harvestLabel };
