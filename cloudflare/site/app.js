@@ -185,7 +185,8 @@ function applyUrlFilters() {
   const {filters,problem}=filtersFromUrl();
   const key = JSON.stringify([filters, problem]);
   if (loadedFilterKey === key) return;
-  if (problem || ADVANCED_KEYS.some(key => filters[key])) advancedFilters.open = true;
+  if (problem || ADVANCED_KEYS.some(key => filters[key]) ||
+      (filters.catalog_class && !Array.from(categoryLinks).some(link => link.dataset.class === filters.catalog_class))) advancedFilters.open = true;
   applyFilters(filters,{syncControls:true,urlProblem:problem});
 }
 

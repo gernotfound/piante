@@ -26,6 +26,10 @@ test("catalogo mobile e desktop senza overflow; pagina dettaglio e ritorno", asy
     });
     await page.goto(url + "/", { waitUntil: "networkidle" });
     await page.locator(".plant-card").first().waitFor();
+    assert.equal(await page.locator("#advanced-filters").evaluate(x => x.open), false);
+    assert.ok(await page.locator(".plant-card").first().evaluate(x => x.getBoundingClientRect().top < innerHeight),
+      "Il catalogo deve iniziare nella prima schermata mobile");
+    assert.equal(await page.locator(".intro").count(), 0);
     for (const width of [320, 360, 390, 430, 768, 1024, 1440]) {
       await page.setViewportSize({ width, height: 740 });
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -105,7 +109,8 @@ test("testo pubblico non è interpretato come HTML eseguibile", async () => {
     assert.equal(await page.locator(".plant-card img").count(), 0);
     await page.route("**/api/v1/catalog/plant-000", route => route.fulfill(json(malicious)));
     await page.locator(".plant-link").click();
-    await page.locator(".detail-summary").getByText(/<img/).waitFor();
+    await page.locator(".detail-summary").waitFor();
+    assert.ok((await page.locator(".detail-summary").innerText()).includes("<img"));
     assert.equal(await page.locator("#detail-body img").count(), 0);
     assert.equal(await page.evaluate(() => window.injectedByCatalog === true), false);
   } finally { await page.close(); }

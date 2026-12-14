@@ -34,21 +34,16 @@
   <main>
     <section id="catalogo" class="container catalog" aria-labelledby="catalog-title">
       <div class="section-heading"><h1 id="catalog-title" tabindex="-1">Catalogo delle piante</h1></div>
-      <nav id="collezioni" class="category-nav" aria-label="Gruppi botanici">
-        <a href="/" data-class="">Tutte</a>
-        <a href="/?catalog_class=fruit" data-class="fruit">Da frutto</a>
-        <a href="/?catalog_class=fruit_tropical" data-class="fruit_tropical">Tropicali e subtropicali</a>
-        <a href="/?catalog_class=fruit_citrus" data-class="fruit_citrus">Agrumi</a>
-        <a href="/?catalog_class=other" data-class="other">Altre piante</a>
-      </nav>
-
       <div class="catalog-layout">
       <form id="catalog-filters" class="filter-form" role="search" aria-label="Cerca nel catalogo" action="/" method="get">
         <div class="filter-field">
-          <label for="search-query">Nome, sinonimo o codice</label>
+          <label class="catalog-search-label" for="search-query">Nome, sinonimo o codice</label>
           <input id="search-query" name="q" type="search" maxlength="80" placeholder="Es. Avocado o #ABC123" autocomplete="off" aria-describedby="search-hint">
-          <span id="search-hint" class="filter-hint">Fino a 12 parole; # limita la ricerca al codice. Nomi alternativi solo se dichiarati.</span>
+          <span id="search-hint" class="filter-hint catalog-search-hint">Fino a 12 parole; # limita la ricerca al codice. Nomi alternativi solo se dichiarati.</span>
         </div>
+        <details id="advanced-filters" class="advanced-filters">
+          <summary>Filtri avanzati</summary>
+          <div class="advanced-fields">
         <div class="filter-field">
           <label for="class-filter">Gruppo del catalogo</label>
           <select id="class-filter" name="catalog_class">
@@ -65,9 +60,6 @@
             <option value="other">Altre piante</option>
           </select>
         </div>
-        <details id="advanced-filters" class="advanced-filters">
-          <summary>Filtri botanici</summary>
-          <div class="advanced-fields">
         <div class="filter-field">
           <label for="category-filter">Categoria specifica</label>
           <select id="category-filter" name="category">
@@ -124,6 +116,14 @@
         <p id="category-hint" class="filter-hint" role="status" aria-live="polite"></p>
       </form>
       <div class="catalog-results">
+      <nav id="collezioni" class="category-nav" aria-label="Gruppi botanici">
+        <a href="/" data-class="">Tutte</a>
+        <a href="/?catalog_class=fruit" data-class="fruit">Da frutto</a>
+        <a href="/?catalog_class=fruit_tropical" data-class="fruit_tropical">Tropicali e subtropicali</a>
+        <a href="/?catalog_class=fruit_citrus" data-class="fruit_citrus">Agrumi</a>
+        <a href="/?catalog_class=other" data-class="other">Altre piante</a>
+      </nav>
+
       <div id="catalog-status" class="feedback" role="status" aria-live="polite">Caricamento del catalogo…</div>
       <div id="catalog-grid" class="plant-grid" aria-busy="true"></div>
       <div class="catalog-actions">
