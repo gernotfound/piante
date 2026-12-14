@@ -77,3 +77,13 @@ test("Manutenzione: dispatch esplicito, stesso gate, archivio distinto e divieto
   assert.match(deploy,/buildContext\?\.mode.*= production/);
   assert.doesNotMatch(deploy,/--force|secrets-file|migrations apply/);
 });
+
+test("Preparazione WebKit distinta, limitata e obbligatoria", () => {
+  const browser = ci.split(/  browser-e2e:\r?\n/)[1].split(/  cloudflare-native:\r?\n/)[0];
+  assert.match(browser, /name: Installa dipendenze di sistema WebKit\s+timeout-minutes: 5[\s\S]*?playwright install-deps webkit/);
+  assert.match(browser, /name: Installa WebKit dalla versione Playwright fissata\s+timeout-minutes: 3[\s\S]*?playwright install webkit/);
+  assert.match(browser, /Acquire::Retries "2";/);
+  assert.match(browser, /PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT: '30000'/);
+  assert.match(browser, /run: npm run test:browser/);
+  assert.doesNotMatch(browser, /continue-on-error|\|\|\s*true/);
+});
