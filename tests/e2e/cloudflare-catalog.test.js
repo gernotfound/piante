@@ -163,7 +163,11 @@ test("ricerca e categoria da URL, applicazione esplicita, navigazione Indietro",
     assert.equal(await page.locator("#category-filter").inputValue(), "Fruttifere");
     assert.deepEqual(requests[0], { q: "Pianta", category: "Fruttifere" });
 
+    const applyButton = page.getByRole("button", { name: "Applica filtri" });
+    const beforeFocus = await applyButton.boundingBox();
     await page.locator("#search-query").fill("Altro");
+    const afterFocus = await applyButton.boundingBox();
+    assert.equal(afterFocus.y, beforeFocus.y, "La ricerca non deve spostare il pulsante al focus");
     await openAdvancedFilters(page);
     await page.locator("#category-filter").selectOption("Ornamentali");
     assert.equal(requests.length, 1, "Modifiche non applicate non devono inviare richieste");
@@ -504,6 +508,10 @@ test("catalogo e filtri a sette viewport, dettaglio con tastiera e testo lungo",
     await page.keyboard.press("Enter");
     await page.getByText(item.pot_notes,{exact:true}).waitFor();
     assert.equal(await page.locator("#plant-detail").evaluate(x=>x.scrollWidth<=x.clientWidth+1),true);
+    await page.locator(".skip-link").focus();
+    await page.keyboard.press("Enter");
+    assert.equal(new URL(page.url()).hash, "");
+    assert.equal(await page.locator("#detail-title").evaluate(x => document.activeElement === x), true);
     await page.locator("#back-catalog").focus();
     await page.keyboard.press("Enter");
     await page.locator("#plant-detail").waitFor({state:"hidden"});

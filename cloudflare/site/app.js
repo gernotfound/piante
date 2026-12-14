@@ -392,6 +392,14 @@ clearFilters.addEventListener("click", () => {
 });
 window.addEventListener("popstate", () => renderRoute());
 backCatalog.addEventListener("click", returnToCatalog);
+skipLink.addEventListener("click", event => {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  // Moving focus within a page must not add a history entry between catalog and detail.
+  const heading = detail.hidden ? document.getElementById("catalog-title") : detailTitle;
+  heading.focus({ preventScroll: true });
+  heading.scrollIntoView({ block: "start" });
+});
 retryDetail.addEventListener("click", () => showDetails(new URL(location.href).searchParams.get("pianta")));
 
 advancedFilters.open = false;
