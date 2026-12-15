@@ -104,8 +104,8 @@ test("public catalog selects thumbnail and high-quality image only from a public
     const card=page.locator(".plant-card img");
     await card.waitFor();
     assert.equal(await card.getAttribute("src"),ref+"thumbnail");
-    await page.getByRole("button",{name:"Dettagli di Avocado"}).click();
-    const image=page.locator("dialog img");
+    await page.getByRole("link",{name:/Dettagli di Avocado/}).click();
+    const image=page.locator("#plant-detail img");
     await image.waitFor();
     assert.equal(await image.getAttribute("src"),ref+"image");
   }finally{await page.close();}

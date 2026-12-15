@@ -1,4 +1,4 @@
-import { node, text, plantImage, plantCard, temperature, detailField, CLASS_LABELS, POT_LABELS, classLabel, potLabel, harvestLabel } from "./catalog-view.js";
+import { node, plantCard, plantDetail, CLASS_LABELS, POT_LABELS } from "./catalog-view.js";
 
 "use strict";
 
@@ -6,9 +6,18 @@ const grid = document.getElementById("catalog-grid");
 const status = document.getElementById("catalog-status");
 const moreButton = document.getElementById("more-button");
 const retryButton = document.getElementById("retry-button");
-const dialog = document.getElementById("plant-dialog");
-const dialogBody = document.getElementById("dialog-body");
-const closeDialog = document.getElementById("close-dialog");
+const catalog = document.getElementById("catalogo");
+const detail = document.getElementById("plant-detail");
+const detailTitle = document.getElementById("detail-title");
+const detailBody = document.getElementById("detail-body");
+const backCatalog = document.getElementById("back-catalog");
+const retryDetail = document.getElementById("retry-detail");
+const skipLink = document.querySelector(".skip-link");
+const categoryLinks = document.querySelectorAll(".category-nav [data-class]");
+const pageTitle = document.title;
+let lastCatalogFocus = null;
+let lastCatalogScroll = 0;
+let loadedFilterKey = null;
 const filterForm = document.getElementById("catalog-filters");
 const searchQuery = document.getElementById("search-query");
 const categoryFilter = document.getElementById("category-filter");
@@ -117,7 +126,7 @@ async function loadPage() {
       }
     }
     state.items.push(...added);
-    for (const item of added) grid.append(plantCard(item, showDetails));
+    for (const item of added) grid.append(plantCard(item, openDetails));
     if (cursor) state.seenCursors.add(cursor);
     state.nextCursor = body.nextCursor;
     state.hasLoaded = true;
@@ -174,7 +183,10 @@ function filtersFromUrl() {
 
 function applyUrlFilters() {
   const {filters,problem}=filtersFromUrl();
-  if (problem || ADVANCED_KEYS.some(key => filters[key])) advancedFilters.open = true;
+  const key = JSON.stringify([filters, problem]);
+  if (loadedFilterKey === key) return;
+  if (problem || ADVANCED_KEYS.some(key => filters[key]) ||
+      (filters.catalog_class && !Array.from(categoryLinks).some(link => link.dataset.class === filters.catalog_class))) advancedFilters.open = true;
   applyFilters(filters,{syncControls:true,urlProblem:problem});
 }
 
@@ -191,6 +203,11 @@ function applyFilters(filters, { writeHistory = false, syncControls = false, url
   state.seenIds.clear();
   state.seenCursors.clear();
   state.applied = { ...emptyFilters(), ...filters };
+  loadedFilterKey = JSON.stringify([state.applied, urlProblem]);
+  for (const link of categoryLinks) {
+    if (link.dataset.class === filters.catalog_class && !urlProblem) link.setAttribute("aria-current", "true");
+    else link.removeAttribute("aria-current");
+  }
   grid.replaceChildren();
   if (syncControls) {
     searchQuery.value = filters.q;
@@ -240,48 +257,107 @@ async function loadCategories() {
 }
 
 
+function catalogUrl() {
+  const url = new URL(location.href);
+  url.searchParams.delete("pianta");
+  url.hash = "";
+  return url;
+}
+
+function openDetails(id, link) {
+  lastCatalogFocus = link;
+  lastCatalogScroll = window.scrollY;
+  const url = catalogUrl();
+  url.searchParams.set("pianta", id);
+  history.pushState({ catalogDetail: true }, "", url);
+  renderRoute();
+}
+
+function returnToCatalog(event) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  if (history.state?.catalogDetail) history.back();
+  else {
+    history.replaceState(null, "", catalogUrl());
+    renderRoute();
+  }
+}
+
+function renderRoute({ initial = false } = {}) {
+  const params = new URL(location.href).searchParams;
+  if (params.has("pianta")) {
+    catalog.hidden = true;
+    detail.hidden = false;
+    skipLink.href = "#plant-detail";
+    skipLink.textContent = "Vai ai dettagli";
+    backCatalog.href = catalogUrl().href;
+    showDetails(params.getAll("pianta").length === 1 ? params.get("pianta") : "");
+    if (!initial) {
+      detailTitle.focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
+  } else {
+    const wasDetail = !detail.hidden;
+    detailRequest?.abort();
+    detailRequest = null;
+    detail.hidden = true;
+    detailBody.replaceChildren();
+    catalog.hidden = false;
+    skipLink.href = "#catalogo";
+    skipLink.textContent = "Vai al catalogo";
+    document.title = pageTitle;
+    applyUrlFilters();
+    if (wasDetail) {
+      if (lastCatalogFocus?.isConnected) {
+        lastCatalogFocus.focus({ preventScroll: true });
+        window.scrollTo({ top: lastCatalogScroll, behavior: "instant" });
+      } else {
+        document.getElementById("catalog-title").focus({ preventScroll: true });
+        window.scrollTo({ top: 0, behavior: "instant" });
+      }
+    }
+  }
+}
+
 async function showDetails(id) {
-  if (detailRequest) detailRequest.abort();
+  detailRequest?.abort();
+  detailRequest = null;
+  detailTitle.textContent = "Dettagli della pianta";
+  document.title = pageTitle;
+  retryDetail.hidden = true;
+  detailBody.setAttribute("aria-busy", "false");
+  // Use the same identifier contract as the public Worker route.
+  if (!/^[A-Za-z0-9_-]{1,96}$/.test(id || "")) {
+    detailBody.replaceChildren(node("p", "detail-notice", "Il collegamento alla pianta non è valido."));
+    return;
+  }
   const controller = new AbortController();
   detailRequest = controller;
-  dialogBody.replaceChildren(node("p", "", "Caricamento dettagli…"));
-  if (!dialog.open) dialog.showModal();
+  detailBody.setAttribute("aria-busy", "true");
+  detailBody.replaceChildren(node("p", "detail-notice", "Caricamento dettagli…"));
   try {
     const response = await fetch("/api/v1/catalog/" + encodeURIComponent(id), {
       signal: controller.signal, cache: "no-store", headers: { Accept: "application/json" }
     });
+    if (controller.signal.aborted || detailRequest !== controller || detail.hidden) return;
+    if (response.status === 404) {
+      detailBody.replaceChildren(node("p", "detail-notice", "Questa pianta non è più disponibile nel catalogo."));
+      return;
+    }
     if (!response.ok) throw new Error("Detail HTTP error");
     const item = await response.json();
     if (!item || item.id !== id) throw new Error("Invalid detail response");
-    if (!dialog.open || controller.signal.aborted || detailRequest !== controller) return;
-    const contents = document.createDocumentFragment();
-    contents.append(plantImage(item,true), node("h3", "", text(item.taxon_name) || "Nome non disponibile"));
-    for (const [label, value] of [
-      ["Nome scientifico", item.scientific_name],
-      ["Cultivar", item.cultivar_name],
-      ["Gruppo del catalogo", classLabel(item.catalog_class)],
-      ["Categoria", item.category],
-      ["Nomi alternativi", Array.isArray(item.taxon_aliases) ? item.taxon_aliases.join(", ") : ""],
-      ["Mesi indicativi di raccolta", harvestLabel(item.harvest_months)],
-      ["Coltivazione in vaso", potLabel(item.pot_suitability)],
-      ["Accorgimenti per la coltivazione in vaso", item.pot_notes],
-      ["Descrizione", item.summary || item.taxon_description],
-      ["Caratteristiche del frutto", item.cultivar_fruit_notes],
-      ["Crescita", item.growth_habit],
-      ["Luce", item.light], ["Acqua", item.water],
-      ["Impollinazione della specie o gruppo", item.taxon_pollination],
-      ["Temperatura minima indicata per la specie o gruppo", temperature(item.taxon_cold_min_c)],
-      ["Impollinazione della cultivar", item.cultivar_pollination],
-      ["Temperatura minima indicata per la cultivar", temperature(item.cultivar_cold_min_c)],
-      ["Codice identificativo", text(item.code) ? "#" + item.code : ""]
-    ]) {
-      const section = detailField(label, value);
-      if (section) contents.append(section);
-    }
-    dialogBody.replaceChildren(contents);
+    if (controller.signal.aborted || detailRequest !== controller || detail.hidden) return;
+    const name = typeof item.taxon_name === "string" && item.taxon_name.trim() ? item.taxon_name.trim() : "Nome non disponibile";
+    detailTitle.textContent = name;
+    document.title = name + " — Piantee";
+    detailBody.replaceChildren(plantDetail(item));
   } catch {
     if (controller.signal.aborted || detailRequest !== controller) return;
-    dialogBody.replaceChildren(node("p", "", "Impossibile caricare i dettagli. Chiudi e riprova."));
+    detailBody.replaceChildren(node("p", "detail-notice", "Impossibile caricare i dettagli. Riprova."));
+    retryDetail.hidden = false;
+  } finally {
+    if (detailRequest === controller) detailBody.setAttribute("aria-busy", "false");
   }
 }
 
@@ -314,14 +390,18 @@ filterForm.addEventListener("submit", event => {
 clearFilters.addEventListener("click", () => {
   applyFilters(emptyFilters(), { writeHistory: true, syncControls: true });
 });
-window.addEventListener("popstate", applyUrlFilters);
-closeDialog.addEventListener("click", () => dialog.close());
-dialog.addEventListener("close", () => {
-  if (detailRequest) detailRequest.abort();
-  detailRequest = null;
-  dialogBody.replaceChildren();
+window.addEventListener("popstate", () => renderRoute());
+backCatalog.addEventListener("click", returnToCatalog);
+skipLink.addEventListener("click", event => {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  // Moving focus within a page must not add a history entry between catalog and detail.
+  const heading = detail.hidden ? document.getElementById("catalog-title") : detailTitle;
+  heading.focus({ preventScroll: true });
+  heading.scrollIntoView({ block: "start" });
 });
+retryDetail.addEventListener("click", () => showDetails(new URL(location.href).searchParams.get("pianta")));
 
-advancedFilters.open = window.matchMedia("(min-width: 1000px)").matches;
-applyUrlFilters();
+advancedFilters.open = false;
+renderRoute({ initial: true });
 loadCategories();
