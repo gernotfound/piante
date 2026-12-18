@@ -14,7 +14,7 @@
   },
   "devDependencies": {
     "playwright": "1.65.2",
-    "cf": "1.0.0-rc.9",
+    "cf": "1.1.0",
     "@cloudflare/vite-plugin": "2.0.0-rc.10",
     "vite": "8.4.2"
   },
